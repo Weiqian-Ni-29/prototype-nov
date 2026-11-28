@@ -67,6 +67,24 @@ const PRICE_MULTIPLIERS = [1, 2, 3, 5, 8]
 const SLOT_PRICES = {"weapon": 18, "armor": 21, "accessory": 24}
 const LEGACY_PRICES = {"trail_blade": 12, "padded_coat": 15, "lamp_charm": 18}
 const MAX_LEVEL = 5
+const ARMOR_CARDS = {
+	"stone_vow_armor": {"name": "磐纹重铠", "cost": 5, "damage_reduction": 2,
+		"trait": "装备期间，敌方攻击和伤害法术的伤害减少 2 点。"},
+	"frontier_guard_armor": {"name": "叠盾守甲", "cost": 5, "armor": 5, "damage_reduction": 1,
+		"trait": "装备时，立即获得 5 点护甲。装备期间，敌方攻击和伤害法术的伤害减少 1 点。"},
+	"padded_coat": {"name": "缀铁旅衣", "cost": 2, "damage_reduction": 1,
+		"trait": "装备期间，敌方攻击和伤害法术的伤害减少 1 点。"},
+	"oath_witness_armor": {"name": "逆刺战甲", "cost": 3, "counter_bonus": 2,
+		"trait": "装备期间，受到敌方发起的近战普攻且承受伤害时，对攻击者的反击伤害增加 2 点。"},
+	"ember_warden_armor": {"name": "血契铁衣", "cost": 3, "self_damage": 3, "armor": 6, "damage_reduction": 1,
+		"trait": "装备时，先失去 3 点生命，可致死。存活时获得 6 点护甲。装备期间，敌方攻击和伤害法术的伤害减少 1 点。"},
+}
+const ARMOR_ALIASES = {
+	"tide_weaver_armor": "padded_coat", "rime_path_armor": "padded_coat",
+	"storm_conductor_armor": "oath_witness_armor", "gale_runner_armor": "padded_coat",
+	"dune_keeper_armor": "frontier_guard_armor", "grove_mender_armor": "frontier_guard_armor",
+	"grave_wayfarer_armor": "stone_vow_armor", "road_surveyor_armor": "oath_witness_armor",
+}
 
 static func roll_quality(roller: RandomNumberGenerator) -> String:
 	var roll = roller.randi_range(0, 99)
@@ -80,7 +98,7 @@ static func roll_definition(terrain: String, roller: RandomNumberGenerator, allo
 	var pool = supplies.duplicate()
 	for id in DATA:
 		var definition = DATA[id]
-		if definition.slot not in allowed_slots:
+		if definition.slot not in allowed_slots or ARMOR_ALIASES.has(id):
 			continue
 		pool.append(id)
 		if terrain in SETS.get(definition.set_id, {}).get("terrain", []):
@@ -106,7 +124,10 @@ static func price(instance: Dictionary) -> int:
 	return base * PRICE_MULTIPLIERS[quality] + floori(float(instance.upgrade_paid) * 0.25)
 
 static func label(instance: Dictionary) -> String:
-	return "%s · %s +%d" % [DATA[instance.definition_id].name, QUALITY_NAMES[QUALITIES.find(instance.quality)], instance.enhance_level]
+	return "%s · %s +%d" % [display_name(instance.definition_id), QUALITY_NAMES[QUALITIES.find(instance.quality)], instance.enhance_level]
+
+static func display_name(id: String) -> String:
+	return ARMOR_CARDS.get(ARMOR_ALIASES.get(id, id), DATA[id]).name
 
 
 static func card(instance: Dictionary) -> Dictionary:
@@ -114,23 +135,24 @@ static func card(instance: Dictionary) -> Dictionary:
 	var item: Dictionary = DATA[id]
 	var level := int(instance.enhance_level)
 	var slot: String = item.slot
+	if slot == "armor":
+		var armor_id: String = ARMOR_ALIASES.get(id, id)
+		return ARMOR_CARDS[armor_id].merged({
+			"kind": slot, "slot": slot, "icon": armor_id, "level": level, "story": item.story
+		})
 	var theme: String = item.set_id
-	var cost := 3 if slot == "accessory" else 1 if id == "trail_blade" or id == "padded_coat" else 2
-	var card_data := {"kind": "equipment", "name": label(instance), "icon": id, "level": level, "cost": cost,
+	var card_data := {"kind": slot, "name": label(instance), "icon": id, "level": level,
 		"slot": slot, "story": item.story}
 	var text: Array[String] = []
 	var tiers := floori(level / 2.0)
+	var extends_reach := theme in ["frontier_guard", "gale_runner", "storm_conductor"]
 	if slot == "weapon":
 		card_data.attack_delivery = item.attack_delivery
-		var extends_reach := theme in ["frontier_guard", "gale_runner", "storm_conductor"]
 		card_data.attack = (1 if extends_reach else 2) + tiers
 		card_data.range = 2 if extends_reach else 0
 		text.append("普通攻击 +%d" % card_data.attack)
 		if extends_reach:
 			text.append("横竖攻击射程至少 2，路径须畅通")
-	elif slot == "armor":
-		card_data.armor = 3 + tiers
-		text.append("获得 %d 点护甲" % card_data.armor)
 	else:
 		card_data.hp_bonus = 1 + tiers
 		text.append("本场生命上限和当前生命各 +%d" % card_data.hp_bonus)
@@ -138,11 +160,19 @@ static func card(instance: Dictionary) -> Dictionary:
 	var guard := int(level >= 1) + int(level >= 5) + int(quality >= 2)
 	if guard > 0:
 		card_data.equip_guard = guard
-		text.append("装备时额外获得 %d 点护甲" % card_data.equip_guard)
+		text.append("本场首次装备时额外获得 %d 点护甲" % guard)
 	var heal := int(level >= 3) + int(quality >= 4)
 	if heal > 0:
 		card_data.heal = heal
-		text.append("装备时回复 %d 点生命" % heal)
+		text.append("本场首次装备时回复 %d 点生命" % heal)
+	# The final reinforcement point adds armor without delaying play by another turn.
+	var priced_bonus := guard + heal - int(level >= MAX_LEVEL)
+	if slot == "weapon":
+		var base_cost := 3 if item.attack_delivery == "ranged" and not extends_reach else 2
+		card_data.cost = base_cost + tiers + int(priced_bonus >= 3)
+	else:
+		var effective := int(card_data.hp_bonus) + priced_bonus
+		card_data.cost = 1 + int(effective >= 3) + int(effective >= 6) + int(effective >= 8)
 	var target := "友方棋子"
 	if slot == "weapon":
 		target = "友方远程棋子" if item.attack_delivery == "ranged" else "友方近战棋子"

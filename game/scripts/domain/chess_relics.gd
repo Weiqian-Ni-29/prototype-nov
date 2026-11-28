@@ -24,7 +24,7 @@ const RULES = {
 	"mended_buckle": ["survive", "broken_armor", "armor_victim", 1, 1, "首次有伙伴的护甲被打空且它存活时，为其补 1 甲。"],
 	"guard_candle_cap": ["deploy", "near_leader", "leader_armor", 2, 1, "首次将伙伴部署在主战者相邻格时，主战者获得 2 甲。"],
 	"broken_ring": ["turn_start", "ally_lost", "draw", 1, 1, "首次有己方伙伴倒下后，下一个己方回合额外抽 1 张，牌库空时不抽。"],
-	"surplus_cotton": ["defense", "full", "armor", 1, 1, "首次给满血棋子打出防御牌时，选中的棋子额外获得 1 甲。"],
+	"surplus_cotton": ["armor_spell", "full", "armor", 1, 1, "首次给满血棋子打出提供护甲的法术时，选中的棋子额外获得 1 甲。"],
 	"dented_whistle": ["enemy_advance", "", "leader_armor", 1, 1, "首次有敌方伙伴进入己方半场时，己方主战者获得 1 甲。"],
 	"shield_lining": ["incoming", "armored,attack", "block", 1, 1, "首次受到打在护甲上的普通攻击时，伤害 −1。"],
 	"quiet_abacus": ["fatigue", "", "fatigue_block", 1, 1, "首次疲劳的伤害 −1，疲劳计数照常增长。"],
@@ -32,7 +32,7 @@ const RULES = {
 	"return_seam": ["loss", "", "leader_heal", 2, 1, "首次失去己方伙伴时，受伤的主战者回复 2 点生命。"],
 	"fallen_standard_tassel": ["loss", "", "partner_armor", 1, 1, "首次失去己方伙伴时，其他存活伙伴各获得 1 甲。"],
 	"narrow_margin": ["turn_end", "hand_empty", "draw", 1, 1, "己方回合结束时若手牌打空，且牌库有牌，抽 1 张。"],
-	"impact_pad": ["defense", "coat", "neighbor_armor", 1, 1, "首次打出「夹棉旅衣」或装备同名护甲时，给选中棋子相邻的一枚友方棋子 1 甲。"],
+	"impact_pad": ["equip", "armor", "neighbor_armor", 1, 1, "首次为友棋装备防具时，给其相邻的一枚友棋 1 点护甲。"],
 	"familiar_knock": ["incoming", "armed_enemy", "block", 2, 1, "首次受到已装备武器的敌棋普通攻击时，伤害 −2。"],
 	"tender_gauze": ["heal", "talent_heal", "amount", 1, 1, "首次由伙伴天赋实际治疗时，治疗量 +1。"],
 	"unburdened_clasp": ["deploy", "edge", "diagonal", "", 1, "首枚部署在边路的伙伴，下一次移动可斜走到相邻空格。"],
@@ -48,34 +48,34 @@ const RULES = {
 	"milestone_waterbag": ["opening", "wounded_victory", "generate", "mend_spell", 1, "若上场战斗主战者带伤获胜，这场开局生成一张「回春」。"],
 	"bargaining_counter": ["shop", "", "entry", "", 0, "商店法术牌谱减价 2 灯铢。"],
 	"workshop_gauge": ["loot", "elite", "workshop", "", 1, "带着未满阶伙伴赢得精英战后，下次伙伴突破抵 2 灯铢，不累积。"],
-	"fair_weight_seal": ["victory", "guarded_victory", "amount", 1, 1, "用过防御牌且主战者带甲获胜，多得 1 灯铢。"],
+	"fair_weight_seal": ["victory", "guarded_victory", "amount", 1, 1, "用过提供护甲的法术且主战者带甲获胜，多得 1 灯铢。"],
 	"commission_carbon": ["victory", "two_kills", "amount", 2, 1, "击倒至少两枚敌方伙伴后获胜，多得 2 灯铢。"],
 	"farewell_receipt": ["victory", "ally_lost", "amount", 2, 1, "有伙伴倒下后仍获胜，多得 2 灯铢。"],
 	"survey_bonus_stamp": ["loot", "elite,treasure_found", "unlock_next", "", 1, "发现过寻宝遗器后，持有此遗器并赢得精英战可解锁一张新法术，每次远征一次。"],
-	"first_fit_pattern": ["equip", "weapon,partner", "search", "defense", 1, "首次为伙伴装备武器后，从牌库检索第一张防御牌。"],
+	"first_fit_pattern": ["equip", "weapon,partner", "search", "armor_spell", 1, "首次为伙伴装备武器后，从牌库检索第一张提供护甲的法术。"],
 	"price_pair_slip": ["loot", "no_relic", "discount_spell", "", 1, "胜利未掉遗器时，获得下次购买法术牌谱半价的机会，不累积。"],
 	"breath_reserve": ["after_fatigue", "", "generate", "mend_spell", 1, "第一次疲劳结算后，若主战者仍在场，生成「回春」。"],
 	"tracking_notch": ["hit", "attack,alive_victim", "track", "", 1, "己方第一次普通攻击为存活敌棋留下标记。下一次另一枚己方棋子攻击它时，伤害 +1。"],
 	"ready_sandal_loop": ["deploy", "center_front", "ready_move", 2, 1, "首枚部署在中路前排的伙伴，下一次可横竖移动两格，路径须畅通。"],
 	"closing_chime": ["hit", "leader_hit,hp_damage", "draw", 1, 1, "第一次实际打伤敌方主战者生命后，额外抽 1 张，牌库空时不抽。"],
-	"sheltered_stitch": ["defense", "half_hp", "heal_unit", 2, 1, "首次对生命不超过一半的棋子打出防御牌时，它也回复 2 点生命。"],
+	"sheltered_stitch": ["armor_spell", "half_hp", "heal_unit", 2, 1, "首次对生命不超过一半的棋子打出提供护甲的法术时，它也回复 2 点生命。"],
 	"witness_slate": ["kill", "", "scout", "", 1, "首次击倒敌方伙伴后，公开并将己方接下来三张待抽牌中的第一张伙伴牌放到牌顶。"],
 }
 
 const PREPARATIONS = {
 	"stillwater_stone": "首个己方回合结束时，主战者回复 2 点生命。",
-	"clean_bandage_roll": "开场生成临时牌「包扎」：治疗友方 3 点。",
+	"clean_bandage_roll": "开场将「包扎」加入手牌。治疗友方 3 点。",
 	"mint_distillate": "开局额外抽 1 张牌。",
-	"balanced_broth_jar": "开场生成临时牌「热汤」：选友方回复 2 点生命并获得 1 甲。",
+	"balanced_broth_jar": "开场将「热汤」加入手牌。选友方回复 2 点生命并获得 1 甲。",
 	"bitter_exchange_vial": "开局以主战者 2 点生命换取额外抽 2 张牌，生命不足时不可携带。",
 	"unfolding_map_leaf": "开局抽完牌后，若接下来三张待抽牌里有伙伴，把第一张伙伴牌放到牌顶。",
-	"cache_tracing_powder": "开场从四张进阶法术中生成一张临时牌。",
+	"cache_tracing_powder": "开场从五张进阶法术中选一张加入手牌。",
 	"patient_recovery_oil": "前两个己方回合开始时，主战者各回复 1 点生命。",
-	"modest_trade_coupon": "开局从牌库抽取第一张防御牌或装备牌。",
-	"fitting_labor_ticket": "开场生成临时装备牌「护沿短戟」。",
+	"modest_trade_coupon": "开局从牌库抽取第一张提供护甲的法术或装备牌。",
+	"fitting_labor_ticket": "开场将「护沿短戟」加入手牌。",
 	"folded_route_string": "首枚部署的伙伴，下一次可沿两格空路转弯移动，终点须在己方半场。",
-	"passing_cup": "开场生成临时牌「递饮」：给伙伴 2 甲，若邻接主战者，主战者也回复 1 点。",
-	"divided_warm_loaf": "开场生成临时牌「分食」：同排友方各回复 1 点生命并获得 1 甲。",
+	"passing_cup": "开场将「递饮」加入手牌。给伙伴 2 甲，若邻接主战者，主战者也回复 1 点。",
+	"divided_warm_loaf": "开场将「分食」加入手牌。同排友方各回复 1 点生命并获得 1 甲。",
 	"encounter_rubbing": "开场公开敌方三张起手牌。",
 }
 
@@ -140,6 +140,8 @@ static func _condition(b, tag: String, c: Dictionary) -> bool:
 			return c.get("kind", "") == tag
 		"weapon":
 			return c.slot == "weapon"
+		"armor":
+			return c.slot == "armor"
 		"partner":
 			return not unit.get("leader", true)
 		"spell_heal", "talent_heal":
@@ -190,14 +192,12 @@ static func _condition(b, tag: String, c: Dictionary) -> bool:
 		"two_kills":
 			return b.enemy_losses >= 2
 		"guarded_victory":
-			return b.defense_played and leader.armor > 0
+			return b.armor_spell_played and leader.armor > 0
 		"hand_empty":
 			return not b.public_preview and b.hands[0].is_empty()
 		"only_partners":
 			return not b.public_preview and b.hands[0].slice(0, Cards.OPENING_HAND).all(
 				func(id): return b.definition(id).kind == "partner")
-		"coat":
-			return c.id == "coat" or c.get("icon", "") == "padded_coat"
 		"saved":
 			return c.old_hp <= 2 and unit.hp >= 3
 		"hp_damage":
@@ -327,13 +327,21 @@ static func _weakest_neighbor(b, square: int) -> Dictionary:
 static func _generate(b, card: String) -> void:
 	b.hands[0].append("temp:" + card)
 	b.draw_count += 1
-	b._log("生成临时牌「%s」。" % b.definition(card).name)
+	b._log("「%s」已加入本场手牌。" % b.definition(card).name)
 
 static func _search(b, kind: String) -> bool:
 	for i in b.piles[0].size():
 		var card: String = b.piles[0][i]
-		var type: String = b.definition(card).kind
-		if type == kind or (kind == "action" and type != "partner") or (kind == "supply" and type in ["defense", "equipment"]):
+		var entry: Dictionary = b.definition(card)
+		var matches: bool = entry.kind == kind
+		match kind:
+			"action":
+				matches = entry.kind != "partner"
+			"armor_spell":
+				matches = Cards.is_armor_spell(entry)
+			"supply":
+				matches = Cards.is_armor_spell(entry) or not Cards.equipment_slot(entry).is_empty()
+		if matches:
 			b.hands[0].append(b.piles[0].pop_at(i))
 			b.draw_count += 1
 			b._log("从牌库抽取「%s」。" % b.definition(card).name)
