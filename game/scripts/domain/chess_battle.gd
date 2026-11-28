@@ -47,6 +47,7 @@ var history_action := {}
 var last_attack := {}
 var last_movement := {}
 var last_healing := {}
+var last_armor_gains: Array[Dictionary] = []
 var difficulty := 0
 var exploration := 0
 var outcome := ""
@@ -147,7 +148,8 @@ func begin(expedition: RefCounted, encounter: Dictionary, deck: Array) -> Dictio
 	for square in COLS * ROWS:
 		board.append({})
 	var boss_type: String = "war_god" if final_battle else str(types[0])
-	board[10] = _piece(commander_definition(run), PLAYER, true)
+	var commander_card := commander_definition(run)
+	board[10] = _piece(commander_card, PLAYER, true)
 	board[1] = _piece(enemy_definition(run, boss_type, true, difficulty), ENEMY, true)
 	commanders.assign([board[10], board[1]])
 	initial_hero_hp = int(hero.hp)
@@ -161,6 +163,8 @@ func begin(expedition: RefCounted, encounter: Dictionary, deck: Array) -> Dictio
 	if int(run.data.battles) == 0:
 		_ensure_opening_attack()
 	piles[ENEMY] = _enemy_deck(types, boss_type, roller)
+	var before_opening := _card_board_snapshot()
+	before_opening[10].armor = commander_card.armor
 	_draw(PLAYER, Cards.OPENING_HAND)
 	_draw(ENEMY, Cards.OPENING_HAND)
 	_relic("opening")
@@ -172,6 +176,7 @@ func begin(expedition: RefCounted, encounter: Dictionary, deck: Array) -> Dictio
 	turn = ENEMY if pending.get("ambush", false) else PLAYER
 	if turn == PLAYER:
 		_start_turn(PLAYER)
+	_record_armor_gains(before_opening, _card_board_snapshot())
 	return {"ok": true}
 
 func _shuffle(pile: Array, roller: RandomNumberGenerator) -> void:
@@ -481,6 +486,11 @@ func take_healing() -> Dictionary:
 	last_healing = {}
 	return healing
 
+func take_armor_gains() -> Array[Dictionary]:
+	var gains := last_armor_gains
+	last_armor_gains = []
+	return gains
+
 func move(from: int, target: int, side: int = PLAYER) -> bool:
 	if not can_move_piece(side) or not moves(from).has(target) or board[from].side != side:
 		return false
@@ -494,11 +504,13 @@ func move(from: int, target: int, side: int = PLAYER) -> bool:
 	board_action_used[side] = true
 	_complete_action(side, kind)
 	if not public_preview:
+		var after := _card_board_snapshot()
+		_record_armor_gains(before, after)
 		var hit := last_attack.duplicate(true)
 		if not hit.is_empty():
 			hit.occupied = board[target].get("uid", -1) == hit.attacker.uid
 		_finish_history({"target": target, "attack": hit, "movement": last_movement.duplicate(true),
-			"effects": _secondary_effects(before, _card_board_snapshot(), hit, last_movement)})
+			"effects": _secondary_effects(before, after, hit, last_movement)})
 	return true
 
 func play(index: int, target: int, side: int = PLAYER, from: int = -1) -> bool:
@@ -526,6 +538,7 @@ func play(index: int, target: int, side: int = PLAYER, from: int = -1) -> bool:
 		"target": target, "slot": slot, "effects": effects}
 	played_cards.append(play)
 	if not public_preview:
+		_record_armor_gains(before, after, target if card.kind == "partner" else -1, int(card.get("armor", 0)))
 		var hit := last_attack.duplicate(true)
 		var movement := last_movement.duplicate(true)
 		if not hit.is_empty() or not movement.is_empty():
@@ -571,6 +584,22 @@ func _healing_event(card: Dictionary, index: int, target: int, before: Array[Dic
 		return {}
 	return {"restored": restored, "card": card.name, "card_index": index, "target": target}
 
+func _record_armor_gains(before: Array[Dictionary], after: Array[Dictionary], deployed_square: int = -1,
+		starting_armor: int = 0) -> void:
+	var previous := {}
+	for unit in before:
+		if not unit.is_empty():
+			previous[unit.uid] = int(unit.armor)
+	last_armor_gains = []
+	for square in after.size():
+		var unit := after[square]
+		if unit.is_empty():
+			continue
+		var old: int = previous.get(unit.uid, starting_armor if square == deployed_square else int(unit.armor))
+		var gain := int(unit.armor) - old
+		if gain > 0:
+			last_armor_gains.append({"square": square, "name": unit.name, "before": old, "amount": gain})
+
 func _movement_event(from: int, target: int, card: Dictionary = {}) -> Dictionary:
 	var unit: Dictionary = board[from]
 	var dx := absi(from % COLS - target % COLS)
@@ -586,7 +615,7 @@ func _movement_event(from: int, target: int, card: Dictionary = {}) -> Dictionar
 func _card_board_snapshot() -> Array[Dictionary]:
 	var snapshot: Array[Dictionary] = []
 	for unit in board:
-		snapshot.append({} if unit.is_empty() else {"name": unit.name, "hp": unit.hp, "hp_max": unit.hp_max,
+		snapshot.append({} if unit.is_empty() else {"uid": unit.uid, "name": unit.name, "hp": unit.hp, "hp_max": unit.hp_max,
 			"armor": unit.armor, "attack": attack_power(unit), "slow": int(unit.get("slow_until", 0))})
 	return snapshot
 
@@ -632,7 +661,10 @@ func end_turn() -> bool:
 	last_attack = {}
 	last_movement = {}
 	last_healing = {}
+	var before: Array[Dictionary] = [] if public_preview else _card_board_snapshot()
 	_relic("turn_end")
+	if not public_preview:
+		_record_armor_gains(before, _card_board_snapshot())
 	turn = ENEMY
 	last_enemy_action = {}
 	return true
@@ -655,10 +687,11 @@ func _enemy_step() -> void:
 	last_attack = {}
 	last_movement = {}
 	last_healing = {}
+	last_armor_gains = []
 	if not enemy_turn_started:
 		enemy_turn_started = true
-		_start_turn(ENEMY)
-		if not can_act(ENEMY):
+		_start_turn_with_armor_feedback(ENEMY)
+		if not can_act(ENEMY) or not last_armor_gains.is_empty():
 			return
 	var action := _choose_enemy_action()
 	if action.has("from"):
@@ -673,7 +706,7 @@ func _enemy_step() -> void:
 		play(action.card_index, action.target, ENEMY, action.get("source", -1))
 	else:
 		enemy_turn_started = false
-		_start_turn(PLAYER)
+		_start_turn_with_armor_feedback(PLAYER)
 
 func _enemy_tempo(option: Dictionary) -> int:
 	if option.has("from") and board[option.target].is_empty():
@@ -814,6 +847,12 @@ func _start_turn(side: int) -> void:
 		_draw(side)
 	if not _check_outcome() and side == PLAYER:
 		_relic("turn_start")
+
+func _start_turn_with_armor_feedback(side: int) -> void:
+	var before: Array[Dictionary] = [] if public_preview else _card_board_snapshot()
+	_start_turn(side)
+	if not public_preview:
+		_record_armor_gains(before, _card_board_snapshot())
 
 func _grow_mana(side: int) -> void:
 	mana_capacity[side] = mini(MANA_LIMIT, mana_capacity[side] + 1)

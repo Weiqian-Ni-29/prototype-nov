@@ -257,8 +257,11 @@ func check_equipment_replacement() -> void:
 	var base_armor: int = unit.armor
 	battle.hands[Chess.PLAYER] = [armor, other_armor, "brace"]
 	expect(battle.play(0, 10) and unit.armor == base_armor + 5, "The upgraded coat grants five armor")
+	expect(battle.take_armor_gains().map(func(gain): return gain.amount) == [5], "Equipping the new coat reports its actual gain")
 	battle._damage(unit, 2)
-	expect(battle.play(1, 10) and battle.play(0, 10) and unit.armor == base_armor + 6
+	expect(battle.play(1, 10) and battle.take_armor_gains().map(func(gain): return gain.amount) == [3],
+		"A subsequent defense reports only the new armor")
+	expect(battle.play(0, 10) and unit.armor == base_armor + 6 and battle.take_armor_gains().is_empty()
 		and battle.hands[Chess.PLAYER] == [armor] and battle.definition(armor).level == 2 and unit.weapon == "blade",
 		"An armor swap removes remaining armor from the old coat and preserves defense buffs and card upgrades")
 
@@ -1242,6 +1245,8 @@ func check_card_history() -> void:
 		and first.effects[0].square == 10 and first.effects[1].square == 7
 		and first.effects.all(func(effect): return effect.summary == "护甲 +2"),
 		"A real player area card records both affected pieces and their actual armor gain")
+	if view.stat_gain_effect != null:
+		await view.stat_gain_effect.released
 	var history := view.card_history
 	var entry := history.rows.get_child(0) as Button
 	expect(history.shown_count == 1 and entry.accessibility_name == "列阵" and entry.text.is_empty()
@@ -1395,6 +1400,8 @@ func check_board_badges() -> void:
 	await click(left)
 	expect(battle.board[10].armor == armor_before + 3 and battle.hands[Chess.PLAYER].is_empty(),
 		"Clicking the target applies the defense card")
+	if view.stat_gain_effect != null:
+		await view.stat_gain_effect.released
 	expect(battle.can_move_piece() and not view.end_turn_button.disabled, "Playing a card leaves the board action and End Turn available")
 	await click(view.end_turn_button)
 	expect(battle.turn == Chess.ENEMY and view.end_turn_button.disabled, "The player can end even with legal moves")
@@ -1509,10 +1516,10 @@ func check_healing_feedback() -> void:
 	expect(view.aim_arrow.visible and not view.aim_arrow.valid and view.hint.text == "生命已满",
 		"Full health is an invalid target for a pure healing spell")
 	full.pressed.emit()
-	expect(view.selected_card == 0 and view.healing_effect == null and battle.mana[Chess.PLAYER] == 2,
+	expect(view.selected_card == 0 and view.stat_gain_effect == null and battle.mana[Chess.PLAYER] == 2,
 		"An invalid healing click preserves the spell and spends nothing")
 	view.cells[6].pressed.emit()
-	var effect := view.healing_effect
+	var effect := view.stat_gain_effect
 	expect(effect != null and not effect.landed and partner.hp == 5 and view.cells[6].get_node("Health").get_child(0).text == "2",
 		"The healing rules settle immediately, while the tile keeps its old health until contact")
 	if effect != null:
@@ -1525,7 +1532,7 @@ func check_healing_feedback() -> void:
 	view.reduce_movement = true
 	view.hand_buttons[0].pressed.emit()
 	view.cells[10].pressed.emit()
-	effect = view.healing_effect
+	effect = view.stat_gain_effect
 	expect(effect != null and effect.landed and effect.reduced and effect.numbers[0].get_child(0).text == "生命 +1" and hero.hp == hero.hp_max,
 		"Reduced motion still displays the capped amount when only one health point is missing")
 	if effect != null:
@@ -1544,11 +1551,11 @@ func check_healing_feedback() -> void:
 	var before: String = view.cells[1].get_node("Health").get_child(0).text
 	expect(battle.play(0, 1, Chess.ENEMY), "Enemy healing is a real card play")
 	view.present_action()
-	expect(view.pending_reveal and view.healing_effect == null and view.cells[1].get_node("Health").get_child(0).text == before,
+	expect(view.pending_reveal and view.stat_gain_effect == null and view.cells[1].get_node("Health").get_child(0).text == before,
 		"Enemy healing waits for the reveal and holds the previous health value")
 	if view.reveal_card != null:
 		await view.reveal_card.tree_exiting
-	effect = view.healing_effect
+	effect = view.stat_gain_effect
 	expect(effect != null and not view.pending_reveal and view.card_history.shown_count == 0,
 		"The enemy healing animation takes over before the card record updates")
 	if effect != null:
@@ -1570,6 +1577,110 @@ func check_healing_feedback() -> void:
 	expect(card_healing.get("restored", []).map(func(item): return [item.square, item.amount]) == [[9, 3], [10, 1]]
 		and battle.take_healing().is_empty(), "Area healing emits one actual amount for each healed unit and skips full units")
 	expect(battle.play(0, 10) and battle.take_healing().is_empty(), "A full-health armor grant does not show a +0 healing number")
+
+func check_armor_feedback() -> void:
+	var battle = fixture()
+	var hero: Dictionary = battle.board[10]
+	var ally: Dictionary = battle._piece(Cards.definition("lorne"), Chess.PLAYER)
+	ally.hp -= 2
+	battle.board[6] = ally
+	battle.board[7] = battle._piece(Cards.definition("eve"), Chess.PLAYER)
+	battle.hands[Chess.PLAYER] = ["brace", "ward", "broth_card", "broth_card"]
+	battle.mana[Chess.PLAYER] = 7
+	battle.relic_ids = ["surplus_cotton"]
+	battle.draw_count = 0
+	var view := ChessView.new()
+	root.add_child(view)
+	view.setup(battle, null)
+	await process_frame
+	await process_frame
+	var old_armor := int(hero.armor)
+	view.hand_buttons[0].pressed.emit()
+	view.cells[10].pressed.emit()
+	var effect := view.stat_gain_effect
+	expect(effect != null and not effect.landed and hero.armor == old_armor + 4
+		and view.cells[10].get_node("Armor").get_child(0).text == str(old_armor), "The armor badge waits for the shield formation")
+	if effect != null:
+		await effect.contact
+		expect(effect.get_node("ArmorAmount10").get_child(0).text == "护甲 +4"
+			and view.cells[10].get_node("Armor").get_child(0).text == str(old_armor + 4),
+			"One number includes both the defensive card and the actual relic bonus")
+		await effect.released
+		expect(effect.visible and not view.is_action_playing(), "Shield numbers linger after controls are available")
+
+	view.hand_buttons[0].pressed.emit()
+	view.cells[10].pressed.emit()
+	effect = view.stat_gain_effect
+	expect(effect != null and effect.armor_gains.size() == 2 and effect.armor_gains.all(func(gain): return gain.amount == 2),
+		"Column armor collects one gain for each affected piece")
+	if effect != null:
+		await effect.contact
+		expect(effect.has_node("ArmorAmount7") and effect.has_node("ArmorAmount10") and not effect.has_node("ArmorAmount6"),
+			"Column armor renders simultaneously only on its two targets")
+		await effect.released
+
+	view.hand_buttons[0].pressed.emit()
+	view.cells[6].pressed.emit()
+	effect = view.stat_gain_effect
+	expect(effect != null and effect.armor_gains.size() == 1 and effect.restored.size() == 1,
+		"A mixed card uses one animation and one input lock")
+	if effect != null:
+		await effect.contact
+		var armor := effect.get_node("ArmorAmount6") as Control
+		var health := effect.get_node("HealAmount6") as Control
+		expect(armor.get_child(0).text == "护甲 +1" and health.get_child(0).text == "生命 +2"
+			and armor.position != health.position, "The mixed numbers appear together with separate positions")
+		await effect.released
+	view.reduce_movement = true
+	view.hand_buttons[0].pressed.emit()
+	view.cells[10].pressed.emit()
+	effect = view.stat_gain_effect
+	expect(effect != null and effect.reduced and effect.landed and effect.has_node("ArmorAmount10")
+		and not effect.has_node("HealAmount10"), "Reduced motion shows armor immediately and skips zero healing")
+	if effect != null:
+		await effect.released
+	view.queue_free()
+	await process_frame
+
+	battle = fixture()
+	battle.relic_ids = ["uphill_kneepad"]
+	battle.draw_count = 0
+	view = ChessView.new()
+	root.add_child(view)
+	view.setup(battle, null)
+	await process_frame
+	await process_frame
+	old_armor = int(battle.board[10].armor)
+	var mana: int = battle.mana[Chess.PLAYER]
+	view.cells[10].pressed.emit()
+	view.cells[7].pressed.emit()
+	var movement := view.movement_effect
+	expect(movement != null and view.stat_gain_effect == null and movement.settled_unit.armor == old_armor
+		and battle.board[7].armor == old_armor + 1 and battle.mana[Chess.PLAYER] == mana and not battle.can_move_piece(),
+		"The move settles once while the moving badge keeps its previous armor")
+	if movement != null:
+		await movement.finished
+	effect = view.stat_gain_effect
+	expect(effect != null and effect.armor_gains[0].square == 7
+		and view.cells[7].get_node("Armor").get_child(0).text == str(old_armor),
+		"The shield starts at the new square after the mover has landed")
+	if effect != null:
+		await effect.contact
+		expect(effect.has_node("ArmorAmount7") and not effect.has_node("ArmorAmount10")
+			and view.cells[7].get_node("Armor").get_child(0).text == str(old_armor + 1),
+			"The new square displays the one-point gain and the final badge together")
+		await effect.released
+	view.queue_free()
+	await process_frame
+
+	battle = fixture()
+	battle.hands[Chess.PLAYER] = ["eve", "eve"]
+	battle.mana[Chess.PLAYER] = 10
+	expect(battle.play(0, 6) and battle.take_armor_gains().is_empty(), "A partner's original armor is not an armor gain")
+	battle.relic_ids = ["third_stitch"]
+	battle.deployments = 2
+	expect(battle.play(0, 7) and battle.take_armor_gains().map(func(gain): return [gain.square, gain.amount]) == [[7, 2]]
+		and battle.take_armor_gains().is_empty(), "A deployment relic shows only the extra armor once")
 
 func check_hover_details() -> void:
 	var game := Main.instantiate()
@@ -1697,6 +1808,7 @@ func execute() -> void:
 	await check_mobility_spells()
 	await check_target_arrow()
 	await check_healing_feedback()
+	await check_armor_feedback()
 	check_movement_routes()
 	await check_enemy_movement()
 	await check_editor_draft()
