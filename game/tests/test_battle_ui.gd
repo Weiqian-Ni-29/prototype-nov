@@ -1746,13 +1746,14 @@ func check_hover_details() -> void:
 	var rack := tile.get_node("PieceFace/EquipmentSlots")
 	var occupied := rack.get_node("weapon") as Control
 	var empty := rack.get_node("armor") as Control
+	expect((empty.get_child(0) as Label).text == "防具", "The board labels the armor equipment slot 防具")
 	await move_mouse(occupied.get_global_rect().get_center())
 	text = _detail_text(view)
 	expect("近战武器 · 已装备" in text and "护沿短戟" in text and "攻击 +1" in text and "移动与攻击" not in text,
 		"Moving over the weapon slot shows only that equipment and its effects")
 	await move_mouse(empty.get_global_rect().get_center())
 	text = _detail_text(view)
-	expect("护甲" in text and "空槽" in text and "护沿短戟" not in text, "Moving across slots switches to the empty armor tooltip")
+	expect("防具" in text and "空槽" in text and "护沿短戟" not in text, "Moving across slots switches to the empty armor tooltip")
 	var identity := tile.get_node("PieceFace/Identity") as Control
 	await move_mouse(identity.get_global_rect().get_center())
 	expect("移动与攻击" in _detail_text(view), "Moving back to the portrait restores the unit tooltip")
