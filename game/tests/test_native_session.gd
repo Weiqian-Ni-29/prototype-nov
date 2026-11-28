@@ -37,6 +37,7 @@ func capture_healing() -> void:
 	chess.setup(battle, null)
 	await process_frame
 	await process_frame
+	await capture_unit_ranges(chess, battle)
 	chess.hand_buttons[0].pressed.emit()
 	await point_at(chess.cells[10])
 	expect(chess.aim_arrow.visible and chess.aim_arrow.valid and chess.aim_arrow.origin.position.is_equal_approx(chess._card_aim_point(chess.hand_buttons[0])),
@@ -55,6 +56,24 @@ func capture_healing() -> void:
 		root.get_texture().get_image().save_png("user://chess-heal-impact.png")
 		await healing.released
 	await capture_armor(chess, battle)
+
+func capture_unit_ranges(chess: Control, battle: RefCounted) -> void:
+	battle.board[6] = battle._piece(battle.definition("lorne"), Chess.PLAYER)
+	chess.render()
+	await process_frame
+	for square in [10, 6]:
+		await point_at(chess.cells[square].get_node("PieceFace/Identity"))
+		await RenderingServer.frame_post_draw
+		var movement := chess.hover_detail_body.find_child("MoveRange", true, false) as Control
+		var attack := chess.hover_detail_body.find_child("AttackRange", true, false) as Control
+		expect(chess.hover_detail.visible and movement != null and attack != null
+			and movement.get_global_rect().end.x < attack.get_global_rect().position.x
+			and root.get_visible_rect().encloses(chess.hover_detail.get_global_rect()),
+			"Native hover shows both diagrams side by side inside the viewport")
+		root.get_texture().get_image().save_png("user://chess-unit-ranges-%d.png" % square)
+	battle.board[6] = {}
+	chess.render()
+	await process_frame
 
 func capture_armor(chess: Control, battle: RefCounted) -> void:
 	battle.board[10].hp -= 2

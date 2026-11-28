@@ -1785,9 +1785,56 @@ func check_hover_details() -> void:
 	expect(view.hover_detail.visible and view.hover_detail.size.y > 90, "Hovering the commander opens a sized detail popup")
 	expect(view.hover_detail_body.find_child("ElementIcon", true, false) == null
 		and "攻 4" in text and "血 13/13" in text, "The commander detail shows combat stats without elements")
-	expect("移动 · " in text and "攻击 · 近战" in text and "会受到反伤" in text,
-		"Commander popup lists movement and the melee retaliation rule")
+	var move_map = view.hover_detail_body.find_child("MoveRange", true, false)
+	var attack_map = view.hover_detail_body.find_child("AttackRange", true, false)
+	expect(move_map != null and attack_map != null and move_map.targets.size() == 8 and attack_map.targets == move_map.targets,
+		"Both commander diagrams cover all eight neighboring squares even at the back edge")
+	expect("移动 · " not in text and "横竖斜" not in text and "近战" in text and "会受反伤" in text,
+		"Commander popup uses the diagrams without repeated prose and labels melee retaliation")
 	expect(root.get_visible_rect().encloses(view.hover_detail.get_global_rect()), "The popup stays inside the viewport")
+
+	var lorne: Dictionary = game.combat._piece(game.combat.definition("lorne"), Chess.PLAYER)
+	game.combat.board[7] = lorne
+	view.render()
+	view._show_unit_detail(7)
+	await process_frame
+	await process_frame
+	move_map = view.hover_detail_body.find_child("MoveRange", true, false)
+	attack_map = view.hover_detail_body.find_child("AttackRange", true, false)
+	expect(move_map.targets.size() == 4 and attack_map.targets.size() == 8
+		and Vector2i(0, -2) in attack_map.targets and Vector2i(1, 1) not in attack_map.targets
+		and "免反伤" in _detail_text(view), "Lorne moves one straight square and shoots two straight squares without retaliation")
+	var old_blocker: Dictionary = game.combat.board[4]
+	game.combat.board[4] = game.combat._piece(game.combat.definition("oathguard"), Chess.PLAYER)
+	expect(not game.combat.moves(7).has(1) and Vector2i(0, -2) in attack_map.targets,
+		"An occupied path constrains legal targets without shortening the illustrated range")
+	game.combat.board[4] = old_blocker
+	lorne.ready_move = 2
+	lorne.ready_diagonal = true
+	lorne.sight = 1
+	view.render()
+	await process_frame
+	move_map = view.hover_detail_body.find_child("MoveRange", true, false)
+	attack_map = view.hover_detail_body.find_child("AttackRange", true, false)
+	expect(Vector2i(2, 0) in move_map.targets and Vector2i(1, 1) in move_map.targets
+		and Vector2i(3, 0) in attack_map.targets and Vector2i(1, 1) not in attack_map.targets,
+		"An open detail refreshes temporary movement, movement-only diagonals and extended sight")
+	lorne.erase("ready_diagonal")
+	lorne.bend_move = true
+	view.render()
+	await process_frame
+	move_map = view.hover_detail_body.find_child("MoveRange", true, false)
+	expect(move_map.bends.size() == 4 and Vector2i(1, 1) not in move_map.targets
+		and "限己方半场" in _detail_text(view), "A conditional bend has its own marker and half-board label")
+	lorne.slow_until = game.combat.round_number
+	view.render()
+	await process_frame
+	move_map = view.hover_detail_body.find_child("MoveRange", true, false)
+	attack_map = view.hover_detail_body.find_child("AttackRange", true, false)
+	expect(move_map.targets.size() == 4 and move_map.bends.is_empty() and Vector2i(0, -3) in attack_map.targets
+		and "减速中" in _detail_text(view), "Slow shortens walking and suppresses bends while leaving attack reach intact")
+	game.combat.board[7] = {}
+	view.render()
 	game.combat.revealed_enemy = ["pike"]
 	view._hover_tile(1)
 	await process_frame
@@ -1819,6 +1866,10 @@ func check_hover_details() -> void:
 	await process_frame
 	text = _detail_text(view)
 	expect("当前装备" in text and "护沿短戟" in text, "Equipped popup lists the carried weapon")
+	move_map = view.hover_detail_body.find_child("MoveRange", true, false)
+	attack_map = view.hover_detail_body.find_child("AttackRange", true, false)
+	expect(Vector2i(0, 2) not in move_map.targets and Vector2i(0, 2) in attack_map.targets
+		and Vector2i(1, 1) in attack_map.targets, "The equipped pike extends straight attacks while preserving adjacent diagonals")
 	var tile := view.cells[10] as Button
 	var rack := tile.get_node("PieceFace/EquipmentSlots")
 	var occupied := rack.get_node("weapon") as Control

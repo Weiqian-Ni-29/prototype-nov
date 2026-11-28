@@ -12,6 +12,7 @@ const EquipmentEffect = preload("res://scripts/presentation/chess_equipment_effe
 const StatGainEffect = preload("res://scripts/presentation/chess_stat_gain_effect.gd")
 const TargetArrow = preload("res://scripts/presentation/chess_target_arrow.gd")
 const CardHistory = preload("res://scripts/presentation/chess_card_history.gd")
+const RangeDiagram = preload("res://scripts/presentation/chess_range_diagram.gd")
 const Cards = preload("res://scripts/domain/card_catalog.gd")
 const Gear = preload("res://scripts/domain/gear_catalog.gd")
 const UI = preload("res://scripts/presentation/card_ui.gd")
@@ -1397,12 +1398,18 @@ func _fill_unit_detail(unit: Dictionary) -> void:
 		UI.ORANGE if unit.side == Battle.ENEMY else UI.GREEN)
 	UI.label(hover_detail_body, "攻 %d · 血 %d/%d · 甲 %d" % [
 		battle.attack_power(unit), unit.hp, unit.hp_max, unit.armor], 14, UI.MUTED, true)
-	_section("移动与攻击")
-	UI.label(hover_detail_body, _movement_text(unit, true), 13, UI.INK, true)
+	_fill_unit_ranges(unit)
 	var talent := _split_talent(unit.trait)
-	if not talent.rules.is_empty():
+	var traits: Array[String] = []
+	var entry_trait: String = unit.get("board_trait", "")
+	if not entry_trait.is_empty():
+		traits.append(entry_trait)
+	var healing := int(unit.get("heal", 0))
+	if healing > 0:
+		traits.append("落位时治疗相邻、缺血最多的一名友方 %d 点生命。" % healing)
+	if not traits.is_empty():
 		_section("特性")
-		UI.label(hover_detail_body, talent.rules, 13, UI.INK, true)
+		UI.label(hover_detail_body, "\n".join(traits), 13, UI.INK, true)
 	var equipment: Array[String] = []
 	for slot in Gear.SLOTS:
 		var item: Dictionary = battle.equipment_at(unit, slot)
@@ -1420,6 +1427,42 @@ func _fill_unit_detail(unit: Dictionary) -> void:
 		for id in battle.revealed_enemy:
 			names.append(battle.definition(id).name)
 		UI.label(hover_detail_body, "、".join(names), 13, UI.INK, true)
+
+func _fill_unit_ranges(unit: Dictionary) -> void:
+	_section("移动与攻击")
+	var pattern: Dictionary = battle.reach_pattern(unit)
+	var radius := maxi(1, maxi(pattern.move, pattern.attack))
+	var diagrams := HBoxContainer.new()
+	diagrams.add_theme_constant_override("separation", 12)
+	hover_detail_body.add_child(diagrams)
+
+	var movement := _range_column(diagrams, "移动", "减速中" if pattern.slowed else "", RangeDiagram.MOVE_INK)
+	var move_diagram := RangeDiagram.new()
+	move_diagram.name = "MoveRange"
+	var bend: bool = pattern.bend and not pattern.move_diagonal
+	move_diagram.setup(unit, radius, pattern.move, pattern.move_diagonal, false, bend)
+	movement.add_child(move_diagram)
+	if bend:
+		UI.label(movement, "↪  绕行 · 限己方半场", 11, RangeDiagram.MOVE_INK)
+
+	var attack := _range_column(diagrams, "攻击", Cards.attack_type(unit), RangeDiagram.ATTACK_INK)
+	var attack_diagram := RangeDiagram.new()
+	attack_diagram.name = "AttackRange"
+	attack_diagram.setup(unit, radius, pattern.attack, pattern.attack_diagonal, true)
+	attack.add_child(attack_diagram)
+	var ranged := Cards.is_ranged(unit)
+	UI.label(attack, "✓  免反伤" if ranged else "↶  会受反伤", 12,
+		RangeDiagram.MOVE_INK if ranged else RangeDiagram.ATTACK_INK)
+
+func _range_column(parent: HBoxContainer, title: String, note: String, accent: Color) -> VBoxContainer:
+	var column := VBoxContainer.new()
+	column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	parent.add_child(column)
+	var heading := HBoxContainer.new()
+	column.add_child(heading)
+	UI.label(heading, title, 13, accent).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	UI.label(heading, note, 12, UI.MUTED)
+	return column
 
 func _fill_equipment_detail(unit: Dictionary, square: int, slot: String) -> void:
 	var item: Dictionary = battle.equipment_at(unit, slot)
@@ -1457,7 +1500,7 @@ func _fill_card_detail(card: Dictionary) -> void:
 		UI.label(hover_detail_body, summary, 14, UI.MUTED, true)
 	if card.kind == "partner":
 		_section("移动与攻击")
-		UI.label(hover_detail_body, _movement_text(card, false), 13, UI.INK, true)
+		UI.label(hover_detail_body, _partner_movement_text(card), 13, UI.INK, true)
 	var talent := _split_talent(card.trait)
 	_section("技能说明")
 	UI.label(hover_detail_body, talent.rules, 13, UI.INK, true)
@@ -1471,20 +1514,15 @@ func _split_talent(entry: String) -> Dictionary:
 	var parts := entry.split("\n天赋 · ", true, 1)
 	return {"rules": parts[0].strip_edges(false, true), "talent": "天赋 · " + parts[1]}
 
-func _movement_text(entry: Dictionary, live: bool) -> String:
-	var slowed: bool = live and int(entry.get("slow_until", 0)) >= battle.round_number
+func _partner_movement_text(entry: Dictionary) -> String:
 	var walking := maxi(int(entry.get("move", 1)), int(entry.get("ready_move", 0)))
-	if slowed:
-		walking = 1
 	var diagonal: bool = entry.get("diagonal", false)
 	var move_text := "移动 · 横竖走 1 格" if walking <= 1 else "移动 · 横竖最多走 %d 格，路径须畅通" % walking
 	if diagonal or entry.get("ready_diagonal", false):
 		move_text += "，可斜走 1 格"
 	if entry.get("bend_move", false):
 		move_text += "，可斜绕 1 格"
-	if slowed:
-		move_text += "（减速中）"
-	var reach: int = battle._attack_range(entry) if live else maxi(int(entry.get("range", 1)), int(entry.get("move", 1)))
+	var reach := maxi(int(entry.get("range", 1)), int(entry.get("move", 1)))
 	var ranged := Cards.is_ranged(entry)
 	var attack_text := "攻击 · %s，横竖直线 %d 格" % [Cards.attack_type(entry), reach]
 	if reach > 1:
