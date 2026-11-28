@@ -94,23 +94,26 @@ func setup(game: Node) -> void:
 		if entry.get("settled", false):
 			_line(game, actions, settlement(entry), 16, game.gold)
 		game._button(actions, "查看结局", game._ending_story)
-	elif entry.is_empty() and passage.get("kind") == "shop":
-		game._button(actions, "进入商店", game._choose_journey.bind(step, 0)).name = "JourneyEnter"
 	elif entry.is_empty():
 		_line(game, actions, "选一条路", 24, game.gold)
 		for index in passage.choices.size():
 			var choice: Dictionary = passage.choices[index]
-			var stake: int = choice.stakes
-			var button: Button = game._button(actions, "%s    ·    %s" % [choice.label, Journey.STAKES[stake]],
-				game._choose_journey.bind(step, index))
-			button.name = "JourneyChoice%d" % index
+			var merchant: bool = choice.get("kind") == "shop"
+			var label: String = choice.label
+			var color: Color = game.gold
+			if not merchant:
+				var stake: int = choice.stakes
+				label = "%s    ·    %s" % [label, Journey.STAKES[stake]]
+				color = STAKE_COLORS[stake]
+			var button: Button = game._button(actions, label, game._choose_journey.bind(step, index))
+			button.name = "JourneyShopChoice" if merchant else "JourneyChoice%d" % index
 			button.alignment = HORIZONTAL_ALIGNMENT_LEFT
 			button.custom_minimum_size.y = 46
-			button.add_theme_color_override("font_color", STAKE_COLORS[stake])
-			button.add_theme_color_override("font_hover_color", STAKE_COLORS[stake].lightened(0.2))
+			button.add_theme_color_override("font_color", color)
+			button.add_theme_color_override("font_hover_color", color.lightened(0.2))
 	else:
-		if passage.get("kind") != "shop":
-			_line(game, actions, Journey.LABELS[entry.kind], 28, game.gold)
+		_line(game, actions, Journey.LABELS[entry.kind], 28, game.gold)
+		if int(entry.choice) != Journey.SHOP_CHOICE:
 			_line(game, actions, passage.choices[int(entry.choice)].label, 16, game.muted)
 		if entry.settled:
 			_line(game, actions, entry.text, 19, game.ink)

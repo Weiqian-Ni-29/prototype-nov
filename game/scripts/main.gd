@@ -344,8 +344,10 @@ func _journey_history() -> void:
 		var entry: Dictionary = journey.history[index]
 		var passage := Journey.encounter(run.data, index)
 		_text(list, "第 %d 段 · %s" % [index + 1, passage.title], 20, gold)
-		if passage.get("kind") != "shop":
-			_text(list, "%s · %s" % [passage.choices[int(entry.choice)].label, Journey.LABELS[entry.kind]], 18)
+		var outcome: String = Journey.LABELS[entry.kind]
+		if int(entry.choice) != Journey.SHOP_CHOICE:
+			outcome = "%s · %s" % [passage.choices[int(entry.choice)].label, outcome]
+		_text(list, outcome, 18)
 		if entry.settled:
 			_text(list, entry.text, 17)
 			_text(list, JourneyView.settlement(entry), 16, muted)

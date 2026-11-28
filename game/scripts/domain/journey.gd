@@ -4,7 +4,8 @@ const Catalog = preload("res://scripts/domain/catalog.gd")
 const Relics = preload("res://scripts/domain/relic_catalog.gd")
 
 const STOPS = 7
-const SHOP_STOP = 3
+const SHOP_CHANCE = 30
+const SHOP_CHOICE = 3
 # Encounter keys are stable so existing routes keep their order when loaded.
 const FINAL = "war_camp"
 const STAKES = ["低赌注", "中赌注", "高赌注"]
@@ -48,7 +49,7 @@ static func begin(run: RefCounted) -> void:
 		for i in 2:
 			route.append(candidates.pop_at(roller.randi_range(0, candidates.size() - 1)))
 	route.append(FINAL)
-	run.data.journey = {"seed": seed_key, "route": route, "step": 0, "history": [], "shop_step": SHOP_STOP}
+	run.data.journey = {"seed": seed_key, "route": route, "step": 0, "history": []}
 	run.data.pending_battle = {}
 	run.data.erase("pending_arrival")
 	run.close_battle_shop()
@@ -62,15 +63,17 @@ static func encounter(data: Dictionary, step: int = -1) -> Dictionary:
 	var journey: Dictionary = data.journey
 	if step < 0:
 		step = int(journey.step)
-	if journey.get("shop_step", -1) == step:
-		return {"kind": "shop", "title": "商店", "scene": "tavern", "text": "商贩在栈道边摆开了货箱。",
-			"choices": [{"label": "进入商店"}]}
 	var id: String = journey.route[step]
 	var story: Array = ENCOUNTERS[id]
 	var choices := []
 	for i in story[3].size():
 		choices.append({"label": story[3][i], "stakes": 2 if id == FINAL else i})
+	if shop_offered(journey.seed, step):
+		choices.append({"label": "商店", "kind": "shop"})
 	return {"title": story[0], "scene": story[1], "text": story[2], "choices": choices}
+
+static func shop_offered(seed_key: String, step: int) -> bool:
+	return step >= 0 and step < STOPS - 1 and _roller(seed_key, "shop:%d" % step).randi_range(1, 100) <= SHOP_CHANCE
 
 static func current(data: Dictionary) -> Dictionary:
 	var journey: Dictionary = data.get("journey", {})
@@ -90,7 +93,9 @@ static func choose(run: RefCounted, step: int, index: int) -> Dictionary:
 	var choice: Dictionary = choices[index]
 	var stakes := int(choice.get("stakes", 0))
 	var roller := _roller(data.journey.seed, "result:%d:%d" % [step, index])
-	var kind := "shop" if passage.get("kind") == "shop" else "boss" if step == STOPS - 1 else _draw(stakes, roller)
+	var kind: String = choice.get("kind", "")
+	if kind.is_empty():
+		kind = "boss" if step == STOPS - 1 else _draw(stakes, roller)
 	var entry := {"choice": index, "kind": kind, "settled": false, "text": "",
 		"hp_before": int(run.actor("hero").hp), "coins_before": int(data.lamp_coins)}
 	data.journey.history.append(entry)
@@ -140,14 +145,6 @@ static func shop_active(data: Dictionary) -> bool:
 static func shop_key(data: Dictionary, cell: String) -> String:
 	return "journey:%d" % int(data.journey.step) if data.has("journey") else cell
 
-static func restore_shop_stop(data: Dictionary) -> void:
-	var journey: Dictionary = data.journey
-	if journey.has("shop_step") or data.status != "exploring" or journey.history.any(func(entry): return entry.kind == "shop"):
-		return
-	var next_shop := maxi(SHOP_STOP, journey.history.size())
-	if next_shop < STOPS - 1:
-		journey.shop_step = next_shop
-
 static func battle_enemies(data: Dictionary, pending: Dictionary) -> Array:
 	if not pending.has("journey_step"):
 		return data.tiles[pending.position].enemies
@@ -180,8 +177,6 @@ static func valid(data: Dictionary) -> bool:
 	var journey: Variant = data.get("journey")
 	if not journey is Dictionary or not journey.get("seed") is String or not journey.seed.is_valid_int() 			or not journey.get("route") is Array or journey.route.size() != STOPS or journey.route.back() != FINAL 			or not _integer(journey.get("step"), 0, STOPS - 1) or not journey.get("history") is Array:
 		return false
-	if journey.has("shop_step") and not _integer(journey.shop_step, SHOP_STOP, STOPS - 2):
-		return false
 	for i in CHAPTERS.size():
 		var first: Variant = journey.route[i * 2]
 		var second: Variant = journey.route[i * 2 + 1]
@@ -192,15 +187,16 @@ static func valid(data: Dictionary) -> bool:
 		return false
 	for i in journey.history.size():
 		var entry: Variant = journey.history[i]
-		var direct_shop: bool = journey.get("shop_step", -1) == i
-		if not entry is Dictionary or not _integer(entry.get("choice"), 0, 0 if direct_shop or i == STOPS - 1 else 2) 				or not LABELS.has(entry.get("kind")) or (entry.kind == "boss") != (i == STOPS - 1) 				or not entry.get("settled") is bool or not entry.get("text") is String 				or not _integer(entry.get("hp_before"), 0, 2147483647) or not _integer(entry.get("coins_before"), 0, 2147483647):
+		var last_choice := 0 if i == STOPS - 1 else SHOP_CHOICE if shop_offered(journey.seed, i) else 2
+		if not entry is Dictionary or not _integer(entry.get("choice"), 0, last_choice) 				or not LABELS.has(entry.get("kind")) or (entry.kind == "boss") != (i == STOPS - 1) 				or not entry.get("settled") is bool or not entry.get("text") is String 				or not _integer(entry.get("hp_before"), 0, 2147483647) or not _integer(entry.get("coins_before"), 0, 2147483647):
 			return false
 		if entry.settled and (not _integer(entry.get("hp_change"), -2147483647, 2147483647) 				or not _integer(entry.get("coins_change"), -2147483647, 2147483647)):
 			return false
-		var legacy_shop: bool = not journey.has("shop_step") and entry.kind == "shop" and entry.choice < 2
-		if direct_shop and entry.kind != "shop":
-			return false
-		if i < STOPS - 1 and not direct_shop and not legacy_shop and not POOLS[int(entry.choice)].has(entry.kind):
+		var choice := int(entry.choice)
+		if choice == SHOP_CHOICE:
+			if entry.kind != "shop":
+				return false
+		elif i < STOPS - 1 and not POOLS[choice].has(entry.kind) and not (entry.kind == "shop" and choice < 2):
 			return false
 		if not entry.settled and (i != step or data.status != "exploring" or entry.kind not in BATTLES + ["shop"]):
 			return false
