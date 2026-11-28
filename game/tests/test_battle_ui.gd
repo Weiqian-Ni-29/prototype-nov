@@ -1573,12 +1573,37 @@ func check_target_arrow() -> void:
 	await process_frame
 	await process_frame
 	var arrow := view.aim_arrow
+	var attack_tile := view.cells[4]
+	var portrait := attack_tile.get_node("PieceFace/Identity/Portrait") as Control
+	var attack_point := portrait.get_global_transform_with_canvas() * (portrait.size * 0.5)
+	await move_mouse(attack_point)
+	expect(view.hover_detail.visible and view.detail_index == 4 and not arrow.visible,
+		"Hovering an enemy without a source opens its unit details")
+	view.cells[3].pressed.emit()
+	await move_mouse(attack_point)
+	await create_timer(0.09).timeout
+	expect(arrow.visible and arrow.valid and arrow.color == ChessView.AIM_TINTS.attack
+		and arrow.shape == ChessView.TargetArrow.Shape.ATTACK
+		and arrow.tip.is_equal_approx(arrow.rect_in_layer(attack_tile).get_center())
+		and not view.hover_detail.visible and battle.can_move_piece(),
+		"A selected piece previews a legal attack without opening enemy details or committing the attack")
+	var clear_attack := InputEventKey.new()
+	clear_attack.keycode = KEY_ESCAPE
+	clear_attack.pressed = true
+	root.push_input(clear_attack, true)
+	await process_frame
+	await process_frame
+	expect(view.selected_square == -1 and not arrow.visible and view.hover_detail.visible and view.detail_index == 4,
+		"Canceling restores the hovered enemy details without needing another mouse movement")
+
 	view.cells[3].pressed.emit()
 	var empty_tile := view.cells[6]
 	var empty_center := empty_tile.get_global_transform_with_canvas() * (empty_tile.size * 0.5)
 	await move_mouse(empty_center + Vector2(12, 9))
 	await create_timer(0.09).timeout
-	expect(arrow.visible and arrow.valid and arrow.tip.is_equal_approx(arrow.rect_in_layer(empty_tile).get_center()),
+	expect(arrow.visible and arrow.valid and arrow.color == ChessView.AIM_TINTS.move
+		and arrow.shape == ChessView.TargetArrow.Shape.MOVE
+		and arrow.tip.is_equal_approx(arrow.rect_in_layer(empty_tile).get_center()),
 		"The legal movement arrow follows the pointer and settles at the center of the target cell")
 	await move_mouse(Vector2(1, 1))
 	expect(not arrow.visible and view.selected_square == 3 and battle.can_move_piece(),
