@@ -141,7 +141,13 @@ static func card(instance: Dictionary) -> Dictionary:
 			"kind": slot, "slot": slot, "icon": armor_id, "level": level, "story": item.story
 		})
 	var theme: String = item.set_id
-	var card_data := {"kind": slot, "name": label(instance), "icon": id, "level": level,
+	var quality := QUALITIES.find(instance.quality)
+	var title: String = item.name
+	if level > 0:
+		title = label(instance)
+	elif quality > 0:
+		title += " · " + QUALITY_NAMES[quality]
+	var card_data := {"kind": slot, "name": title, "icon": id, "level": level,
 		"slot": slot, "story": item.story}
 	var text: Array[String] = []
 	var tiers := floori(level / 2.0)
@@ -156,7 +162,6 @@ static func card(instance: Dictionary) -> Dictionary:
 	else:
 		card_data.hp_bonus = 1 + tiers
 		text.append("本场生命上限和当前生命各 +%d" % card_data.hp_bonus)
-	var quality := QUALITIES.find(instance.quality)
 	var guard := int(level >= 1) + int(level >= 5) + int(quality >= 2)
 	if guard > 0:
 		card_data.equip_guard = guard
