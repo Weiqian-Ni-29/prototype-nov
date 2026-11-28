@@ -7,6 +7,7 @@ const Cards = preload("res://scripts/domain/card_catalog.gd")
 const Gear = preload("res://scripts/domain/gear_catalog.gd")
 const Items = preload("res://scripts/domain/expedition_items.gd")
 const ChessView = preload("res://scripts/presentation/chess_battle_view.gd")
+const History = preload("res://scripts/presentation/chess_card_history.gd")
 const DeckEditor = preload("res://scripts/presentation/card_deck_editor.gd")
 
 var checks := 0
@@ -188,6 +189,9 @@ func check_rules() -> void:
 		and not hit.lethal and battle.take_attack().is_empty(), "Attack presentation receives pre-hit cards and actual losses once")
 	expect(hit.retaliation.armor_loss == 1 and hit.retaliation.hp_loss == 2 and battle.board[7].hp == 6,
 		"The defender's attack damages the initiator in the same exchange, armor first")
+	var exchange: Dictionary = battle.battle_history.back()
+	expect(exchange.kind == "attack" and exchange.attack.damage == 5 and exchange.attack.retaliation.hp_loss == 2
+		and exchange.attack.defender.hp == 6, "Taking the animation payload leaves a historical snapshot of both hits")
 	battle._start_turn(Chess.PLAYER)
 	expect(battle.move(7, 4) and battle.board[7].is_empty() and battle.board[4].name == "铅翼",
 		"Only the lethal attack captures the square")
@@ -421,7 +425,9 @@ func check_spell_feedback() -> void:
 		await effect.finished
 	expect(not view.is_action_playing() and not view.end_turn_button.disabled and view.card_history.shown_count == 1,
 		"Input and the card record update after the spell animation")
-	expect(not view.card_history.recent.text.contains("移动到"), "Damage spell history is recorded as a hit, not a relocation")
+	var spell_lines := "\n".join(History._detail_lines(battle.battle_history.back()))
+	expect("护甲抵挡 1 点" in spell_lines and "减速" in spell_lines and "移动" not in spell_lines,
+		"An absorbed damage spell records the caster, armor and slow as one hit")
 	view.queue_free()
 	await process_frame
 
@@ -465,12 +471,14 @@ func check_mobility_spells() -> void:
 	await click(view.cells[0])
 	movement = view.movement_effect
 	expect(movement != null and is_equal_approx(movement.duration, 0.44)
-		and movement.pattern == "straight" and view.card_history.shown_count == 0,
+		and movement.pattern == "straight" and view.card_history.shown_count == 1,
 		"Two-square Tailwind plays the longer wind effect before updating the card record")
 	if movement != null:
 		await movement.finished
+	var tailwind: Dictionary = battle.battle_history.back()
 	expect(battle.board[0] == ally and battle.board[6].is_empty() and battle.mana[Chess.PLAYER] == 1
-		and not battle.can_move_piece() and "移动到左路后排" in view.card_history.recent.text,
+		and not battle.can_move_piece() and tailwind.card.name == "顺风"
+		and tailwind.movement.from == 6 and tailwind.movement.target == 0 and view.card_history.shown_count == 2,
 		"Tailwind moves the archer again and records the destination")
 	expect(battle.played_cards[-1].effects.size() == 1, "Departure from the source square is not logged as a defeat")
 	await click(view.cells[0])
@@ -1063,7 +1071,7 @@ func check_ui() -> void:
 		var grid_rect := grid.get_global_rect()
 		var view_rect: Rect2 = view.get_global_rect()
 		var rail := view.find_child("ChessMana", true, false) as Control
-		expect(is_equal_approx(grid_rect.position.x - view_rect.position.x, 24.0)
+		expect(is_equal_approx(grid_rect.position.x - view.card_history.get_global_rect().end.x, 19.0)
 			and rail != null and rail.get_global_rect().position.x > grid_rect.end.x
 			and is_equal_approx(rail.get_global_rect().end.x, view_rect.end.x - 15.0),
 			"The board expands up to its right-side mana column")
@@ -1224,14 +1232,48 @@ func check_card_history() -> void:
 		and first.effects[0].square == 10 and first.effects[1].square == 7
 		and first.effects.all(func(effect): return effect.summary == "护甲 +2"),
 		"A real player area card records both affected pieces and their actual armor gain")
-	expect(view.card_history.shown_count == 1 and "我方 · 列阵" in view.card_history.recent.text
-		and view.reveal_card == null, "Player cards join the history without a central reveal")
-	expect(view.card_history.get_global_rect().end.x <= view.hand.get_global_rect().position.x
-		and view.mana_crystals.size() == 10, "The history occupies a separate column from the hand and mana rail")
-	await click(view.card_history.toggle)
-	expect(view.card_history.popover.visible and view.card_history.rows.get_child_count() == 1,
-		"The full play record can be opened from the latest-card panel")
-	await click(view.card_history.toggle)
+	var history := view.card_history
+	var entry := history.rows.get_child(0) as Button
+	expect(history.shown_count == 1 and entry.accessibility_name == "列阵" and entry.text.is_empty()
+		and view.reveal_card == null, "A player card adds an icon-only entry without a central reveal")
+	expect(is_equal_approx(history.size.x, 44.0) and history.get_global_rect().end.x < view.cells[0].global_position.x
+		and view.mana_crystals.size() == 10, "History is a narrow rail immediately left of the board")
+	await move_mouse(entry.get_global_rect().get_center())
+	var description := "\n".join(History._detail_lines(battle.battle_history.back()))
+	expect(history.popover.visible and history._shade.visible and history._marks.visible
+		and "回合" not in description and description.count("护甲 +2") == 2, "Hover shows a grayscale board and per-target results")
+	await move_mouse(history.popover.get_global_rect().get_center())
+	await create_timer(0.20).timeout
+	expect(history.popover.visible, "The details stay open when the pointer enters their panel")
+	await click(entry)
+	var extra_entries := ceili(history.scroll.size.y / History.ENTRY_SIZE) + 5
+	for index in extra_entries:
+		battle.mana[Chess.PLAYER] = 1
+		battle.hands[Chess.PLAYER] = ["brace"]
+		battle.play(0, 10)
+	view.render()
+	await move_mouse(view.cells[11].get_global_rect().get_center())
+	await create_timer(0.20).timeout
+	expect(history.popover.visible and history.rows.get_child(0) == entry,
+		"Reading a fixed record keeps its position when more actions arrive")
+	var escape := InputEventKey.new()
+	escape.keycode = KEY_ESCAPE
+	escape.pressed = true
+	root.push_input(escape, true)
+	await process_frame
+	await process_frame
+	expect(not history.popover.visible and not history._shade.visible, "Escape restores the board")
+	expect(history.shown_count == extra_entries + 1 and history.rows.get_child(extra_entries) == entry,
+		"New actions move ahead of older entries")
+	var wheel := InputEventMouseButton.new()
+	wheel.position = history.scroll.get_global_rect().get_center()
+	wheel.button_index = MOUSE_BUTTON_WHEEL_DOWN
+	wheel.pressed = true
+	wheel.factor = 1.0
+	await move_mouse(wheel.position)
+	root.push_input(wheel, true)
+	await process_frame
+	expect(history.scroll.scroll_vertical > 0, "The mouse wheel scrolls the full history")
 	view.queue_free()
 	await process_frame
 
@@ -1468,7 +1510,7 @@ func check_healing_feedback() -> void:
 		expect(effect.numbers[0].get_child(0).text == "生命 +3" and view.cells[6].get_node("Health").get_child(0).text == "5",
 			"Healing contact shows the actual relic-boosted amount and synchronizes the health badge")
 		await effect.released
-		expect(effect.visible and not view.end_turn_button.disabled and view.card_history.recent.text.contains("生命 +3"),
+		expect(effect.visible and not view.end_turn_button.disabled and "生命 +3" in "\n".join(History._detail_lines(battle.battle_history.back())),
 			"The floating value lingers after controls and the card history become available")
 	view.reduce_movement = true
 	view.hand_buttons[0].pressed.emit()
@@ -1501,7 +1543,8 @@ func check_healing_feedback() -> void:
 		"The enemy healing animation takes over before the card record updates")
 	if effect != null:
 		await effect.released
-	expect(view.card_history.recent.text.contains("生命 +1"), "The enemy card record contains the same actual recovery amount")
+	expect("生命 +1" in "\n".join(History._detail_lines(battle.battle_history.back())),
+		"The enemy card record contains the same actual recovery amount")
 	view.queue_free()
 	await process_frame
 
