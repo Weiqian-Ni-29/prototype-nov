@@ -18,6 +18,7 @@ const OpeningStory = preload("res://scripts/domain/opening_story.gd")
 const StoryPortrait = preload("res://scripts/presentation/story_portrait.gdshader")
 const InventoryPage = preload("res://scripts/presentation/inventory_page.gd")
 const RewardItems = preload("res://scripts/presentation/reward_items.gd")
+const VictoryCardRewards = preload("res://scripts/presentation/victory_card_rewards.gd")
 const ShopView = preload("res://scripts/presentation/shop_view.gd")
 const FontAsset = preload("res://assets/fonts/NotoSansSC.ttf")
 const Sound = preload("res://scripts/presentation/sound.gd")
@@ -961,6 +962,11 @@ func _victory_items(result: Dictionary) -> Array[Dictionary]:
 	return items
 
 func _leave_battle_shop() -> void:
+	if not run.data.has("pending_victory"):
+		return
+	if run.victory_card_pending():
+		_victory_dialog()
+		return
 	var previous: Dictionary = run.data.duplicate(true)
 	var on_journey: bool = run.data.has("journey")
 	_remove_reward_intros(_victory_items(run.data.pending_victory))
@@ -983,12 +989,29 @@ func _leave_battle_shop() -> void:
 
 func _victory_dialog() -> void:
 	var result: Dictionary = run.data.pending_victory
-	var box = _modal("战斗胜利", 730, 590)
+	var choosing_card: bool = run.victory_card_pending()
+	var box = _modal("战斗胜利", 902 if choosing_card else 730, 569 if choosing_card else 590)
 	box.get_parent().name = "VictoryScreen"
 	ui.hide()
 	var content = _scroll_content(box)
 	_text(content, "击倒主战者 · " + str(result.opponent) if result.has("opponent") else "已击败 %d 名敌人" % int(result.enemies), 19, muted)
 	var items := _victory_items(result)
+	if choosing_card:
+		_victory_loot_summary(content, items)
+		var picker := VictoryCardRewards.new()
+		content.add_child(picker)
+		picker.setup(result.card_offers)
+		picker.resolved.connect(func(id: String):
+			var saved: Dictionary = run.resolve_victory_card(id)
+			if saved.ok:
+				_victory_dialog()
+			else:
+				picker.show_error(saved.message))
+		return
+	if result.has("card_reward"):
+		var reward: String = result.card_reward
+		var resolution := "已跳过卡牌" if reward.is_empty() else "「%s」已加入卡组" % Cards.definition(reward).name
+		_text(content, "%s · 卡组 %d 张" % [resolution, run.card_deck().size()], 18, gold).name = "VictoryCardResult"
 	if items.is_empty():
 		_text(content, "这场没有战利品。", 17, muted)
 	else:
@@ -1006,6 +1029,29 @@ func _victory_dialog() -> void:
 		_button(box, "查看结局" if run.data.status == "won" else "返回旅途", _leave_battle_shop).grab_focus()
 	else:
 		_button(box, "返回商店", _shop_dialog).grab_focus()
+
+func _victory_loot_summary(parent: Container, items: Array[Dictionary]) -> void:
+	var panel := CardUI.panel(parent, Color("182f27"))
+	var row := HFlowContainer.new()
+	row.name = "VictoryLoot"
+	row.add_theme_constant_override("h_separation", 16)
+	panel.add_child(row)
+	CardUI.label(row, "战利品" if items.is_empty() else "已获得战利品", 15, muted)
+	if items.is_empty():
+		CardUI.label(row, "无", 16)
+	for entry in _reward_entries(items):
+		var reward := HBoxContainer.new()
+		reward.add_theme_constant_override("separation", 6)
+		row.add_child(reward)
+		if entry.kind == "coins":
+			var coin := InventoryPage.item_image(LAMP_COIN_ICON)
+			coin.custom_minimum_size = Vector2(25, 25)
+			reward.add_child(coin)
+			CardUI.label(reward, "灯铢 +%d" % entry.count, 16, gold)
+		else:
+			CardUI.art(reward, entry, Vector2(26, 26))
+			CardUI.label(reward, "遗器 · %s" % entry.title, 16)
+	CardUI.label(parent, "卡组 %d 张" % run.card_deck().size(), 16, muted)
 
 func _process(delta: float) -> void:
 	if combat == null or modal_layer.get_child_count() > 0:

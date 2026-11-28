@@ -4,6 +4,7 @@ const Catalog = preload("res://scripts/domain/catalog.gd")
 const Gear = preload("res://scripts/domain/gear_catalog.gd")
 const OPENING_HAND = 3
 const MIN_DECK_SIZE = OPENING_HAND
+const VICTORY_OFFER_SIZE = 3
 const STARTING_PARTNER_HP_BONUS = 2
 const RECRUIT_PRICE = 8
 const BREAKTHROUGH_PRICES = [8, 14, 22]
@@ -98,6 +99,7 @@ const COLLECTION_CARDS = {
 		"column": true, "heal": 5, "armor": 7, "trait": "选一枚友方棋子，同列友方各回复 5 点生命并获得 7 点护甲。"},
 }
 const PREP_CARDS = ["bandage_card", "broth_card", "cup_card", "loaf_card"]
+const BASIC_DEFENSES = ["brace", "ward"]
 const KINDS = {"all": "全部", "partner": "伙伴", "weapon": "武器", "equipment": "装备", "defense": "防御", "spell": "法术"}
 const TALENTS = {
 	"diagonal": {"name": "斜行", "text": "可以斜向移动或攻击一格。", "changes": {"diagonal": true}},
@@ -207,9 +209,9 @@ static func collection(actors: Dictionary, state: Dictionary = {}, legacy_suppor
 		var actor: Variant = actors.get(id)
 		if id in starter_partners or (actor is Dictionary and actor.get("joined", false)):
 			result.append(id)
-	for id in ["blade", "pike", "coat", "brace", "ward"]:
-		if state.is_empty() or id not in ["blade", "pike", "coat"]:
-			result.append(id)
+	if state.is_empty():
+		result.append_array(["blade", "pike", "coat"])
+	result.append_array(BASIC_DEFENSES)
 	for id in UNLOCKABLE_SPELLS:
 		if id in state.get("spell_collection", []):
 			result.append(id)
@@ -219,6 +221,11 @@ static func collection(actors: Dictionary, state: Dictionary = {}, legacy_suppor
 			result.append("gear:" + str(uid))
 	result.append_array(COLLECTION_CARDS.keys())
 	return result
+
+static func is_victory_card(id: String, state: Dictionary) -> bool:
+	if not COLLECTION_CARDS.has(id) and id not in BASIC_DEFENSES and id not in state.get("spell_collection", []):
+		return false
+	return definition(id).get("kind") in ["spell", "defense"]
 
 static func migrate_deck(deck: Array, actors: Dictionary) -> Array:
 	var result := deck.duplicate()

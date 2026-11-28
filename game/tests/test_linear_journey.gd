@@ -4,6 +4,7 @@ const Main = preload("res://scenes/main.tscn")
 const Run = preload("res://scripts/domain/expedition.gd")
 const Journey = preload("res://scripts/domain/journey.gd")
 const Chess = preload("res://scripts/domain/chess_battle.gd")
+const Cards = preload("res://scripts/domain/card_catalog.gd")
 
 var checks := 0
 var failures := 0
@@ -165,6 +166,66 @@ func press_text(host: Node, prefix: String) -> bool:
 	expect(false, "Visible, enabled button: " + prefix)
 	return false
 
+func check_card_reward_pool() -> void:
+	var run := new_run(41)
+	var full: Array = ["highdrake", "oathguard", "lorne"]
+	for id in Cards.collection(run.data.actors, run.data):
+		if Cards.is_victory_card(id, run.data):
+			for copy in Cards.limit(id):
+				full.append(id)
+	expect(run.save_card_deck(full).ok and run.victory_card_offers("full").is_empty(),
+		"A full deck has no card reward candidates.")
+	full.erase("brace")
+	full.erase("ward")
+	expect(run.save_card_deck(full).ok, "The reward fixture leaves two eligible cards.")
+	var offers: Array = run.victory_card_offers("two-eligible")
+	expect(offers.size() == 2 and "brace" in offers and "ward" in offers,
+		"Only eligible cards are offered when fewer than three remain.")
+
+func check_victory_card_choice(game: Node, claim_card: bool, finale: bool) -> void:
+	var run: RefCounted = game.run
+	var before: Array = run.card_deck()
+	var offers: Array = run.data.pending_victory.card_offers.duplicate()
+	var coins: int = run.data.lamp_coins
+	var relics: Dictionary = run.data.relic_inventory.duplicate()
+	var addable := offers.all(func(id):
+		return offers.count(id) == 1 and Cards.is_victory_card(id, run.data) and before.count(id) < Cards.limit(id))
+	expect(offers.size() == 3 and addable, "Victory draws three distinct, addable spell or defense cards.")
+	expect(game.modal_layer.find_child("VictoryLoot", true, false) != null,
+		"The card choice is shown alongside existing loot.")
+	game._continue_run()
+	expect(run.data.pending_victory.card_offers == offers and run.card_deck() == before,
+		"Reload restores the same unclaimed offer and deck.")
+	expect(not run.resolve_victory_card("highdrake").ok, "A card outside the offer cannot be claimed.")
+	var confirm := game.modal_layer.find_child("ClaimVictoryCard", true, false) as Button
+	expect(confirm != null and confirm.disabled, "Adding a card requires a selection.")
+	if claim_card:
+		press_named(game.modal_layer, "VictoryCard_" + offers[0])
+		press_named(game.modal_layer, "VictoryCard_" + offers[1])
+		var first := game.modal_layer.find_child("VictoryCard_" + offers[0], true, false) as Button
+		expect(first != null and not first.button_pressed, "Selecting a different card clears the first selection.")
+		var writable: String = run.save_path
+		run.save_path = writable + "/missing"
+		press_named(game.modal_layer, "ClaimVictoryCard")
+		expect(run.card_deck() == before and run.victory_card_pending()
+			and game.modal_layer.find_child("VictoryCardError", true, false).visible,
+			"Failed saves retain the offer and roll back the added card.")
+		run.save_path = writable
+		press_named(game.modal_layer, "ClaimVictoryCard")
+		before.append(offers[1])
+	else:
+		press_named(game.modal_layer, "SkipVictoryCard")
+	var same_relics: bool = run.data.relic_inventory.size() == relics.size() and relics.keys().all(
+		func(id): return int(run.data.relic_inventory.get(id, -1)) == int(relics[id]))
+	expect(run.card_deck() == before and not run.resolve_victory_card(offers[0]).ok
+		and int(run.data.lamp_coins) == coins and same_relics,
+		"Only the chosen card is added, once, and the loot is retained.")
+	game._continue_run()
+	expect(run.card_deck() == before and game.modal_layer.find_child("VictoryCardResult", true, false) != null,
+		"Reload preserves the resolved receipt without offering the cards again.")
+	expect(press_text(game.modal_layer, "查看结局" if finale else "返回旅途"),
+		"After resolving cards the receipt continues to the correct destination.")
+
 func check_playable_route(game: Node) -> void:
 	game._start_new()
 	var run: RefCounted = game.run
@@ -208,8 +269,7 @@ func check_playable_route(game: Node) -> void:
 			if kind == "boss":
 				expect(settlement_ends_at_surface(run), "Breaking the winch settles the final encounter directly.")
 			expect(run.data.has("pending_victory") and not run.data.has("battle_shop"), "Battles show loot without opening an unrelated merchant.")
-			game._continue_run()
-			expect(press_text(game.modal_layer, "查看结局" if kind == "boss" else "返回旅途"), "Victory receipt reopens after loading.")
+			check_victory_card_choice(game, battle_count == 1 or kind == "boss", kind == "boss")
 		elif kind == "shop":
 			if not press_named(game.ui, "JourneyEnter") or not press_text(game.modal_layer, "离开商店"):
 				return
@@ -229,6 +289,7 @@ func execute() -> void:
 	check_shop_and_companion()
 	check_migration_and_failure()
 	check_battle_exit()
+	check_card_reward_pool()
 	var game := Main.instantiate()
 	root.add_child(game)
 	await process_frame

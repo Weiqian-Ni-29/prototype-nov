@@ -1182,7 +1182,8 @@ func _grant_victory(npc: String) -> void:
 	var relic := ""
 	var coins := 0
 	var duplicate := false
-	if not run.data.rewards.has(key):
+	var first_reward: bool = not run.data.rewards.has(key)
+	if first_reward:
 		run.data.rewards[key] = true
 		var base_coins := Nodes.battle_coins(int(run.data.seed), key if on_journey else position,
 			Nodes.is_elite(enemy_types), final_battle)
@@ -1206,6 +1207,8 @@ func _grant_victory(npc: String) -> void:
 			run.data.knowledge[id].victories.append(position)
 	run.data.pending_victory = {"enemies": enemy_types.size(), "opponent": commanders[ENEMY].name, "members": participants,
 		"revived": [], "relic": relic, "relic_duplicate": duplicate, "coins": coins}
+	if on_journey and first_reward:
+		run.data.pending_victory.card_offers = run.victory_card_offers(key)
 
 static func _row(square: int) -> int:
 	return floori(float(square) / COLS)
