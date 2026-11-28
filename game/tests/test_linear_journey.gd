@@ -43,7 +43,8 @@ func check_pools() -> void:
 		for kind in Journey.POOLS[stake]:
 			expect(absi(counts.get(kind, 0) - Journey.POOLS[stake][kind] * 100) < 180, "Stake weights match the PRD.")
 			seen[kind] = true
-	expect(seen.size() == 6 and not seen.has("boss"), "All six intermediate encounters are possible, with no early boss.")
+	expect(seen.size() == 5 and not seen.has("shop") and not seen.has("boss"),
+		"The five risk encounters share the random pools. Shops and the finale are direct stops.")
 
 	for id in Journey.ENCOUNTERS:
 		var passage: Array = Journey.ENCOUNTERS[id]
@@ -76,25 +77,46 @@ func check_checkpoints() -> void:
 	var base := roundi(rest.actor("hero").hp_max * 0.25)
 	expect(Journey.choose(rest, 0, 0).ok and Journey.current(rest.data).hp_change == roundi(base * 0.6), "Rest heals at the selected stake scale.")
 
+func run_at_shop() -> RefCounted:
+	var run := new_run(42)
+	for step in Journey.SHOP_STOP:
+		expect(Journey.choose(run, step, 0).ok and Journey.advance(run, step).ok, "A low-stakes stop advances toward the shop.")
+	return run
+
 func check_shop_and_companion() -> void:
-	var run := new_run(seed_for("shop", 0))
-	expect(Journey.choose(run, 0, 0).ok and Journey.shop_active(run.data) and not Journey.advance(run, 0).ok,
-		"A revealed shop opens independently and must be settled before advancing.")
+	var run := run_at_shop()
+	var step := Journey.SHOP_STOP
+	var passage := Journey.encounter(run.data)
+	expect(passage.title == "商店" and passage.choices == [{"label": "进入商店"}]
+		and not Journey.choose(run, step, 1).ok, "The shop is shown with one direct entry and no stakes.")
+	run.data.lamp_coins = 8
+	run.data.journey.erase("shop_step")
+	expect(run.save_game().ok and run.load_game().ok and Journey.encounter(run.data).title == "商店",
+		"An old route about to reach its fourth stop restores the direct shop.")
+	run.save_path = save_path + "/missing"
+	expect(not Journey.choose(run, step, 0).ok and Journey.current(run.data).is_empty()
+		and not run.data.has("battle_shop"), "A failed shop checkpoint restores the unentered stop.")
+	run.save_path = save_path
+	expect(Journey.choose(run, step, 0).ok and Journey.shop_active(run.data) and not Journey.advance(run, step).ok,
+		"Entering the direct shop opens it once and blocks advancing until checkout.")
 	var reload := Run.new()
 	reload.save_path = save_path
 	expect(reload.load_game().ok, "The open shop checkpoint is readable.")
 	var before: Dictionary = run.data.battle_shop
 	var after: Dictionary = reload.data.battle_shop
-	expect(after.cell == before.cell and after.stock.keys() == before.stock.keys()
-		and after.stock.keys().all(func(id): return int(after.stock[id]) == before.stock[id])
-		and after.relic_stock.keys() == before.relic_stock.keys(), "Shop inventory survives reloading.")
+	expect(after.cell == before.cell, "The shop location survives reloading.")
+	for category in ["stock", "relic_stock"]:
+		expect(after[category].size() == before[category].size()
+			and before[category].keys().all(func(id): return int(after[category].get(id, -1)) == before[category][id]),
+			"Shop inventory survives reloading: " + category)
 	var offers: Array = reload.recruit_shop_offers(reload.actor("hero").position)
 	expect(not offers.is_empty() and offers == run.recruit_shop_offers(run.actor("hero").position),
 		"The revealed companion offers survive reloading.")
 	var recruit: String = offers[0]
+	var price: int = reload.recruit_shop_price(reload.actor("hero").position)
 	expect(reload.recruit_companion(recruit).ok and recruit in reload.card_deck(), "Existing recruitment adds the card to the deck.")
 	reload.data.erase("pending_story_rewards")
-	expect(Journey.close_shop(reload).ok and Journey.current(reload.data).coins_change == -6 and not reload.data.has("battle_shop"),
+	expect(Journey.close_shop(reload).ok and Journey.current(reload.data).coins_change == -price and not reload.data.has("battle_shop"),
 		"The shop settlement reports spending and clears temporary stock.")
 	expect(reload.load_game().ok and reload.actor(recruit).joined and not Journey.close_shop(reload).ok,
 		"Shop purchases and closure cannot be repeated after reloading.")
@@ -126,8 +148,8 @@ func check_migration_and_failure() -> void:
 	fatal.actor("hero").hp = 1
 	expect(Journey.choose(fatal, 0, 0).ok and fatal.data.status == "failed" and fatal.actor("hero").hp == 0
 		and not Journey.advance(fatal, 0).ok and fatal.load_game().ok, "A fatal journey event persists as a finished run.")
-	var abandoned := new_run(seed_for("shop", 0))
-	expect(Journey.choose(abandoned, 0, 0).ok and Journey.abandon(abandoned).ok and abandoned.load_game().ok
+	var abandoned := run_at_shop()
+	expect(Journey.choose(abandoned, Journey.SHOP_STOP, 0).ok and Journey.abandon(abandoned).ok and abandoned.load_game().ok
 		and abandoned.data.status == "failed" and not abandoned.data.has("battle_shop"), "Abandoning an open shop creates a readable final save.")
 
 func check_battle_exit() -> void:
@@ -175,10 +197,17 @@ func check_playable_route(game: Node) -> void:
 		expect(screen != null, "The journey is the default expedition screen.")
 		if screen == null:
 			return
-		expect(screen.find_children("JourneyChoice*", "Button", true, false).size() == (1 if i == Journey.STOPS - 1 else 3),
-			"Only actions and stake labels appear before reveal.")
-		if not press_named(screen, "JourneyChoice0" if i == 1 or i == Journey.STOPS - 1 else "JourneyChoice2"):
-			return
+		if i == Journey.SHOP_STOP:
+			expect(screen.find_children("JourneyChoice*", "Button", true, false).is_empty(),
+				"The fourth stop shows no wager buttons.")
+			if not press_named(screen, "JourneyEnter"):
+				return
+			expect(game.modal_layer.find_child("ShopView", true, false) != null, "The visible shop opens in one click.")
+		else:
+			expect(screen.find_children("JourneyChoice*", "Button", true, false).size() == (1 if i == Journey.STOPS - 1 else 3),
+				"Risky stops show actions and their stake labels before reveal.")
+			if not press_named(screen, "JourneyChoice0" if i == 1 or i == Journey.STOPS - 1 else "JourneyChoice2"):
+				return
 		var entry := Journey.current(run.data)
 		var kind: String = entry.kind
 		expect(not Journey.choose(run, i, 1).ok, "Another route option is locked after reveal.")
@@ -211,6 +240,7 @@ func check_playable_route(game: Node) -> void:
 			game._continue_run()
 			expect(press_text(game.modal_layer, "查看结局" if kind == "boss" else "返回旅途"), "Victory receipt reopens after loading.")
 		elif kind == "shop":
+			game._continue_run()
 			if not press_named(game.ui, "JourneyEnter") or not press_text(game.modal_layer, "离开商店"):
 				return
 		var settled := Journey.current(run.data)

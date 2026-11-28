@@ -850,6 +850,8 @@ func load_game(path: String = "") -> Dictionary:
 	loaded.erase("weather")
 	if int(loaded.version) < 15:
 		_migrate_story(loaded)
+	if loaded.has("journey"):
+		Journey.restore_shop_stop(loaded)
 	loaded.version = SAVE_VERSION
 	data = loaded
 	data.merge({"spell_collection": []})

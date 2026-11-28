@@ -94,6 +94,8 @@ func setup(game: Node) -> void:
 		if entry.get("settled", false):
 			_line(game, actions, settlement(entry), 16, game.gold)
 		game._button(actions, "查看结局", game._ending_story)
+	elif entry.is_empty() and passage.get("kind") == "shop":
+		game._button(actions, "进入商店", game._choose_journey.bind(step, 0)).name = "JourneyEnter"
 	elif entry.is_empty():
 		_line(game, actions, "选一条路", 24, game.gold)
 		for index in passage.choices.size():
@@ -107,8 +109,9 @@ func setup(game: Node) -> void:
 			button.add_theme_color_override("font_color", STAKE_COLORS[stake])
 			button.add_theme_color_override("font_hover_color", STAKE_COLORS[stake].lightened(0.2))
 	else:
-		_line(game, actions, Journey.LABELS[entry.kind], 28, game.gold)
-		_line(game, actions, passage.choices[int(entry.choice)].label, 16, game.muted)
+		if passage.get("kind") != "shop":
+			_line(game, actions, Journey.LABELS[entry.kind], 28, game.gold)
+			_line(game, actions, passage.choices[int(entry.choice)].label, 16, game.muted)
 		if entry.settled:
 			_line(game, actions, entry.text, 19, game.ink)
 			_line(game, actions, settlement(entry), 16, game.gold)
