@@ -4,6 +4,7 @@ const Run = preload("res://scripts/domain/expedition.gd")
 const Items = preload("res://scripts/domain/expedition_items.gd")
 const Gear = preload("res://scripts/domain/gear_catalog.gd")
 const Relics = preload("res://scripts/domain/relic_catalog.gd")
+const Packs = preload("res://scripts/domain/shop_packs.gd")
 const Chess = preload("res://scripts/domain/chess_battle.gd")
 const Main = preload("res://scenes/main.tscn")
 
@@ -65,8 +66,7 @@ func check_equipment() -> void:
 	run.actor("lorne").position = shop
 	run.join_companion("lorne")
 	var stocked: Array = run.gear_owned("shop", shop)
-	expect(stocked.size() == 2 and Gear.DATA[run.data.gear_instances[stocked[0]].definition_id].slot != Gear.DATA[run.data.gear_instances[stocked[1]].definition_id].slot,
-		"Every shop starts with distinct equipment slots")
+	expect(stocked.is_empty() and run.shop_at(shop).card_pack, "The merchant offers packs instead of individual equipment")
 	expect(run.shop_at(shop).relic_stock.size() == 2, "Relic stock is independently generated")
 	var spare = add_gear(run, "hero", "trail_blade", "rare")
 	var primary: String = hero.equipment.weapon
@@ -79,12 +79,11 @@ func check_equipment() -> void:
 	expect(spare in run.gear_owned("actor", "lorne") and not run.gear_transfer("hero", "lorne", primary).ok,
 		"An unmounted copy can be transferred while the worn copy remains equipped")
 	var sale: Dictionary = run.gear_trade("lorne", spare, false)
-	expect(sale.ok and spare in run.gear_owned("shop", shop), "Sale moves the original instance into stock")
+	expect(sale.ok and spare in run.gear_owned("shop", shop), "Sale removes the original instance from the party")
 	var deck_before_purchase: Array = run.card_deck()
-	var purchased_card: String = "gear:" + spare
-	expect(run.gear_trade("hero", spare, true).ok and spare in run.gear_owned("actor", "hero")
-		and run.data.gear_instances[spare].quality == "rare" and run.card_deck() == deck_before_purchase + [purchased_card],
-		"Buying back appends the exact instance without duplicating it in the default deck")
+	expect(not run.gear_trade("hero", spare, true).ok and run.card_deck() == deck_before_purchase,
+		"The merchant refuses purchases of individual equipment")
+	spare = add_gear(run, "hero", "trail_blade", "rare")
 	expect(run.equip("hero", spare).ok and run.stat("hero", "attack") == hero.attack + 5, "Weapon quality is reflected in stats")
 	equip_set(run, "hero", "frontier_guard", 2)
 	expect(run.set_count("hero", "frontier_guard") == 2 and run.set_count("lorne", "frontier_guard") == 0,
@@ -92,30 +91,30 @@ func check_equipment() -> void:
 	expect(run.save_game().ok and duplicate.load_game(run.save_path).ok, "Gear save loads successfully")
 	var saved_copy: Dictionary = duplicate.data.gear_instances.get(spare, {})
 	expect(saved_copy.get("quality") == "rare" and saved_copy.get("definition_id") == "trail_blade"
-		and duplicate.card_deck() == deck_before_purchase + [purchased_card]
+		and duplicate.card_deck() == deck_before_purchase
 		and saved_copy.get("owner") == {"kind": "actor", "id": "hero"} and duplicate.data.gear_instances.size() == run.data.gear_instances.size(),
 		"Saving and loading preserves gear identity")
 
 func check_shop_refresh() -> void:
 	var run = fixture()
 	var first := open_shop(run)
-	var purchased: String = run.gear_owned("shop", first)[0]
 	run.data.lamp_coins = 1000
-	expect(run.gear_trade("hero", purchased, true).ok, "Buy gear before refreshing")
+	expect(run.buy_pack("hero", "card").ok, "Buy a pack before refreshing")
+	var receipt: Dictionary = run.data.pending_pack
+	var purchased: String = receipt.entries[3].id.trim_prefix("gear:")
+	expect(run.open_pack(int(receipt.id)).ok and run.reveal_pack_cards(int(receipt.id), [0, 1, 2, 3, 4]).ok
+		and run.add_pack_card(int(receipt.id), 3).ok and run.finish_pack(int(receipt.id)).ok,
+		"Pack gear is owned and can be added to the deck")
 	var wallet: int = run.data.lamp_coins
-	var old_gear: Array = run.gear_owned("shop", first)
-	var old_relics: Dictionary = run.shop_at(first).relic_stock.duplicate()
-	run.shop_at(first).stock.trail_food = 0
 	var revision: int = run.data.item_revision
 	var refresh: Callable = run.refresh_shop.bind("hero")
 	expect(run.shop_refresh_cost(first) == 1 and run.commit_item_operation("first-refresh", revision, refresh).ok,
 		"The first refresh costs one lamp coin")
 	expect(run.commit_item_operation("first-refresh", revision, refresh).ok and run.data.lamp_coins == wallet - 1
 		and run.shop_refresh_cost(first) == 2, "A duplicate confirmation cannot refresh or charge twice")
-	expect(run.shop_at(first).stock.trail_food > 0 and run.gear_owned("shop", first).size() == 2
-		and old_gear.all(func(uid): return not run.data.gear_instances.has(uid))
-		and old_relics.keys().all(func(id): return not run.shop_at(first).relic_stock.has(id)),
-		"Refresh replenishes supplies and replaces shop-owned equipment and relics")
+	expect(run.shop_at(first).stock.is_empty() and run.gear_owned("shop", first).is_empty()
+		and run.shop_at(first).card_pack and run.shop_at(first).relic_stock.size() == 2,
+		"Refresh replenishes the card pack and rolls two relics")
 	expect(purchased in run.gear_owned("actor", "hero"), "Refresh preserves purchases")
 	expect(run.refresh_shop("hero").ok and run.data.lamp_coins == wallet - 3 and run.shop_refresh_cost(first) == 3,
 		"The second refresh costs two lamp coins")
@@ -129,8 +128,8 @@ func check_shop_refresh() -> void:
 		and stock.size() == previous_stock.size()
 		and stock.keys().all(func(id): return int(stock[id]) == int(previous_stock.get(id, 0))),
 		"Save and load preserve the refreshed stock and price")
-	expect(run.gear_trade("hero", purchased, false).ok and ("gear:" + purchased) not in run.card_deck(),
-		"Selling purchased equipment removes its card")
+	expect(not run.gear_trade("hero", purchased, false).ok and ("gear:" + purchased) in run.card_deck(),
+		"Pack equipment stays in the expedition and cannot be resold")
 
 func check_bulk_trade() -> void:
 	var run = fixture()
@@ -140,21 +139,19 @@ func check_bulk_trade() -> void:
 	run.grant_relic("modest_trade_coupon", "hero", cell)
 	for visited in run.data.tiles.keys().slice(0, 61):
 		run.data.visited[visited] = true
-	run.shop_at(cell).relic_stock.lamp_badge = 2
-	run.data.lamp_coins = 199
-	var quote: Dictionary = run.shop_quote(100, true, 2)
+	run.shop_at(cell).relic_stock = {"lamp_badge": 1}
+	var price := Packs.relic_price("lamp_badge")
+	run.data.lamp_coins = price - 1
 	var before: Dictionary = run.data.duplicate(true)
-	expect(quote.price == 200 and quote.unit_price == 100 and quote.additional_unit_price == 100,
-		"Bulk quote charges both units at the shown price")
-	expect(not run.trade("hero", "lamp_badge", true, "", 2).ok and run.data == before,
-		"An unaffordable bulk order never partially changes the inventory")
+	expect(not run.trade("hero", "lamp_badge", true).ok and run.data == before,
+		"An unaffordable relic never partially changes the inventory")
 	run.data.lamp_coins += 1
-	expect(run.trade("hero", "lamp_badge", true, "", 2).ok and run.data.lamp_coins == 0
-		and run.data.relic_inventory.lamp_badge == 2 and run.shop_at(cell).relic_stock.lamp_badge == 0
-		and run.data.relic_inventory.modest_trade_coupon == 1, "Bulk purchase charges the quote and preserves battle preparations")
-	expect(run.trade("hero", "lamp_badge", false, "", 2).ok and run.data.lamp_coins == 80
-		and not run.has_relic("lamp_badge") and run.shop_at(cell).relic_stock.lamp_badge == 2,
-		"Bulk sale restores stock and deactivates the effect after selling the last copy")
+	expect(run.trade("hero", "lamp_badge", true).ok and run.data.lamp_coins == 0
+		and run.data.relic_inventory.lamp_badge == 1 and not run.shop_at(cell).relic_stock.has("lamp_badge")
+		and run.data.relic_inventory.modest_trade_coupon == 1, "Relic purchase charges the quote and preserves battle preparations")
+	expect(run.trade("hero", "lamp_badge", false).ok and run.data.lamp_coins == floori(price * 0.4)
+		and not run.has_relic("lamp_badge") and not run.shop_at(cell).relic_stock.has("lamp_badge"),
+		"Selling the relic deactivates its effect without replenishing the shelf")
 
 func check_relics() -> void:
 	var run = fixture()

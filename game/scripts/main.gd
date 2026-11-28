@@ -20,6 +20,9 @@ const InventoryPage = preload("res://scripts/presentation/inventory_page.gd")
 const RewardItems = preload("res://scripts/presentation/reward_items.gd")
 const VictoryCardRewards = preload("res://scripts/presentation/victory_card_rewards.gd")
 const ShopView = preload("res://scripts/presentation/shop_view.gd")
+const PackShelf = preload("res://scripts/presentation/shop_pack_shelf.gd")
+const PackView = preload("res://scripts/presentation/shop_pack_view.gd")
+const Packs = preload("res://scripts/domain/shop_packs.gd")
 const FontAsset = preload("res://assets/fonts/NotoSansSC.ttf")
 const Sound = preload("res://scripts/presentation/sound.gd")
 const SETTINGS_PATH = "user://settings.cfg"
@@ -293,7 +296,7 @@ func _start_new(use_journey: bool = true) -> void:
 
 func _continue_run(use_journey: bool = true) -> void:
 	var result = run.load_game()
-	if result.ok and use_journey:
+	if result.ok and use_journey and not run.data.has("pending_pack"):
 		result = run.migrate_to_journey()
 	if not result.ok:
 		_notice(result.message)
@@ -307,7 +310,9 @@ func _continue_run(use_journey: bool = true) -> void:
 	_close_modal()
 	_refresh()
 	if run.data.has("journey"):
-		if run.data.has("pending_story_rewards"):
+		if run.data.has("pending_pack"):
+			_shop_dialog()
+		elif run.data.has("pending_story_rewards"):
 			_show_pending_story_rewards()
 		elif run.data.has("pending_victory"):
 			_victory_dialog()
@@ -472,10 +477,6 @@ func _reward_entries(items: Array) -> Array[Dictionary]:
 				entry.merge({"title": card.name, "category": "装备牌", "effect": card.trait})
 				entry.icon = card.icon
 				entry.story = card.story
-			"spell":
-				var card: Dictionary = Cards.ACTIONS[id]
-				entry.merge({"title": card.name, "category": "法术牌谱", "effect": card.trait + "\n购买后自动加入卡组。"})
-				entry.icon = card.icon
 			"companion":
 				var card := Cards.definition(id)
 				entry.merge({"title": card.name, "category": "招募伙伴", "portrait": card.portrait,
@@ -487,7 +488,14 @@ func _reward_entries(items: Array) -> Array[Dictionary]:
 
 func _shop_dialog(feedback: String = "", resume: Dictionary = {}) -> void:
 	var trader_id: String = selected_id
-	var box := _modal("", 1070, 680)
+	var shelf_mode: bool = not resume.has("buying") and resume.get("category") != "companion"
+	var box := _modal("", 1070, 568 if shelf_mode else 680)
+	if shelf_mode:
+		var shelf := PackShelf.new()
+		box.add_child(shelf)
+		shelf.setup(run, trader_id, feedback)
+		shelf.requested.connect(_shop_shelf_action.bind(trader_id))
+		return
 	var panel := box.get_parent() as Control
 	var shop := ShopView.new()
 	box.add_child(shop)
@@ -497,20 +505,52 @@ func _shop_dialog(feedback: String = "", resume: Dictionary = {}) -> void:
 		var item := shop.selected
 		if item.kind == "gear":
 			return run.gear_trade(trader_id, item.id, shop.buying, shop.voucher)
-		if item.kind == "spell":
-			return run.buy_spell(trader_id, item.id)
 		if item.kind == "companion":
 			return run.recruit_companion(item.id)
 		return run.trade(trader_id, item.id, shop.buying, shop.voucher, shop.quantity))
-	var restock := _item_command(run.refresh_shop.bind(trader_id))
 	shop.trade_requested.connect(func():
 		if shop.is_inside_tree() and not shop.confirm.disabled:
 			_shop_action(buy_or_sell, shop.selection()))
-	shop.refresh_requested.connect(func():
-		if shop.is_inside_tree() and shop.buying and not shop.refresh.disabled:
-			_shop_action(restock, shop.selection()))
-	shop.return_requested.connect(_leave_journey_shop if run.data.has("journey") else _leave_battle_shop)
+	shop.return_requested.connect(_shop_dialog)
+	shop.leave_requested.connect(_leave_battle_shop)
 	shop.loot_requested.connect(_victory_dialog)
+
+func _shop_shelf_action(action: String, id: String, trader: String) -> void:
+	match action:
+		"pack":
+			sound.play("click")
+			var result: Dictionary = run.buy_pack(trader, id)
+			if result.ok:
+				_pack_dialog()
+			else:
+				_shop_dialog(result.message)
+		"resume":
+			_pack_dialog()
+		"relic":
+			_shop_action(_item_command(run.trade.bind(trader, id, true)), {})
+		"refresh":
+			_shop_action(_item_command(run.refresh_shop.bind(trader)), {})
+		"recruit":
+			_shop_dialog("", {"buying": true, "category": "companion"})
+		"sell":
+			_shop_dialog("", {"buying": false, "category": "all"})
+		"loot":
+			_victory_dialog()
+		"leave":
+			if run.data.has("journey"):
+				_leave_journey_shop()
+			else:
+				_leave_battle_shop()
+
+func _pack_dialog() -> void:
+	if not run.data.has("pending_pack"):
+		return
+	var box := _modal("", 1150, 705)
+	ui.hide()
+	var pack := PackView.new()
+	box.add_child(pack)
+	pack.setup(run, sound, reduce_chess_movement)
+	pack.returned.connect(_shop_dialog)
 
 func _leave_journey_shop() -> void:
 	var result := Journey.close_shop(run)
@@ -532,23 +572,19 @@ func _shop_action(action: Callable, resume: Dictionary) -> void:
 
 func _shop_offers(trader_id: String, buying: bool) -> Array[Dictionary]:
 	var trader: Dictionary = run.actor(trader_id)
-	var node: Dictionary = run.shop_at(trader.position)
 	var items: Array[Dictionary] = []
-	var supplies: Dictionary = node.stock if buying else trader.inventory
-	for id in supplies:
-		if Nodes.PRICES.has(id) and not Gear.DATA.has(id) and int(supplies[id]) > 0:
-			items.append({"kind": "item", "id": id, "count": int(supplies[id])})
-	for uid in run.gear_owned("shop" if buying else "actor", trader.position if buying else trader_id):
-		items.append({"kind": "gear", "id": uid, "count": 1})
-	var relics: Dictionary = node.relic_stock if buying else run.data.relic_inventory
-	for id in relics:
-		if int(relics[id]) > 0:
-			items.append({"kind": "relic", "id": id, "count": int(relics[id])})
 	if buying:
-		for spell in run.spell_shop_offers(trader.position):
-			items.append({"kind": "spell", "id": spell, "count": 1})
 		for id in run.recruit_shop_offers(trader.position):
 			items.append({"kind": "companion", "id": id, "count": 1})
+	else:
+		for id in trader.inventory:
+			if Nodes.PRICES.has(id) and not Gear.DATA.has(id) and int(trader.inventory[id]) > 0:
+				items.append({"kind": "item", "id": id, "count": int(trader.inventory[id])})
+		for uid in run.gear_owned("actor", trader_id):
+			if not run.data.gear_instances[uid].get("pack_bound", false):
+				items.append({"kind": "gear", "id": uid, "count": 1})
+		for id in run.data.relic_inventory:
+			items.append({"kind": "relic", "id": id, "count": int(run.data.relic_inventory[id])})
 	var entries := _reward_entries(items)
 	for entry in entries:
 		var id: String = entry.id
@@ -560,19 +596,14 @@ func _shop_offers(trader_id: String, buying: bool) -> Array[Dictionary]:
 			"gear":
 				var instance: Dictionary = run.data.gear_instances[id]
 				entry.base = Gear.price(instance)
-				entry.owned = 0 if buying else 1
+				entry.owned = 1
 				entry.title = Gear.display_name(instance.definition_id)
-				if buying:
-					entry.effect += "\n购买后自动加入卡组。"
 				entry.grade = Gear.QUALITY_NAMES[Gear.QUALITIES.find(instance.quality)]
 			"companion":
 				entry.base = run.recruit_shop_price(trader.position)
 				entry.owned = 0
-			"spell":
-				entry.base = run.spell_shop_price()
-				entry.owned = 0
 			"relic":
-				entry.base = Relics.DATA[id].price
+				entry.base = Packs.relic_price(id)
 				entry.owned = int(run.data.relic_inventory.get(id, 0))
 				if not buying and run.has_relic(id):
 					entry.grade = "生效中"
@@ -937,6 +968,9 @@ func _victory_items(result: Dictionary) -> Array[Dictionary]:
 
 func _leave_battle_shop() -> void:
 	if not run.data.has("pending_victory"):
+		return
+	if run.data.has("pending_pack"):
+		_shop_dialog("请先完成已购卡包或遗器包。")
 		return
 	if run.victory_card_pending():
 		_victory_dialog()
@@ -1498,7 +1532,7 @@ func _settings_dialog() -> void:
 	slider.value_changed.connect(func(value: float): sound.set_volume(value))
 	box.add_child(slider)
 	var motion := CheckButton.new()
-	motion.text = "减少棋盘与卡组动效"
+	motion.text = "减少棋盘、卡组与开包动效"
 	motion.button_pressed = reduce_chess_movement
 	motion.toggled.connect(func(enabled: bool):
 		reduce_chess_movement = enabled

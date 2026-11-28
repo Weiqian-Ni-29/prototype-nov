@@ -31,11 +31,14 @@ func check_expanded_collection() -> void:
 	expect(expanded.size() == 20, "All twenty collection cards are retained")
 	for id in expanded:
 		var card := Cards.definition(id)
-		expect(id in owned and Cards.limit(id) == 2 and card.kind == "spell"
+		expect((id in owned) == (id in starter_deck) and Cards.limit(id) == 2 and card.kind == "spell"
 			and card.cost >= 1 and card.cost <= Chess.MANA_LIMIT
 			and ResourceLoader.exists("res://assets/ui/item-icons/%s.png" % card.icon, "Texture2D"),
-			"%s is an available spell with art, a legal cost, and a two-copy limit" % id)
+			"%s enters the collection when owned and retains its art and balance data" % id)
 	var deck := starter_deck + expanded
+	expect(not loaded.save_card_deck(deck).ok, "Unowned spell copies cannot be saved to a deck.")
+	for id in expanded:
+		loaded.data.card_copies[id] = deck.count(id)
 	expect(loaded.save_card_deck(deck).ok and run.load_game(run.save_path).ok and run.card_deck() == deck,
 		"The expansion cards can all be saved in a deck and reloaded")
 
@@ -70,14 +73,12 @@ func execute() -> void:
 	var store: String = run.data.start
 	run.data.pending_victory = {"enemies": 1, "members": ["hero"], "revived": [], "relic": ""}
 	run.open_battle_shop()
-	var offer: String = run.spell_shop_offers(store)[0]
 	var balance: int = run.data.lamp_coins
-	expect(run.buy_spell("hero", offer).ok and run.data.lamp_coins == balance - 8
-		and offer in Cards.collection(run.data.actors, run.data) and run.card_deck() == deck + [offer]
-		and run.spell_shop_offers(store).is_empty(),
-		"A paid spell is appended to the current deck and takes the store's current blueprint slot")
-	expect(not run.buy_spell("hero", offer).ok and run.shop_refresh_cost(store) == 1
-		and run.card_deck() == deck + [offer], "A spell purchase cannot repeat or alter refresh costs")
+	expect(run.buy_pack("hero", "card").ok and run.data.lamp_coins == balance - 8
+		and run.card_deck() == deck and not run.shop_at(store).card_pack,
+		"Buying the first pack does not alter the equipped deck.")
+	expect(not run.buy_pack("hero", "card").ok and run.shop_refresh_cost(store) == 1
+		and run.card_deck() == deck, "An unhandled pack cannot be purchased twice.")
 	run.retreat_party(start)
 	run.data.tiles[start].enemies = ["boar"]
 	var encounter := {"position": start, "origin": start, "npc": "", "ambush": false}
@@ -136,6 +137,8 @@ func check_small_deck_damage_curve() -> void:
 	run.data.tiles[cell].enemies = ["boar"]
 	var battle := Chess.new()
 	var deck := ["ember_spell", "ember_spell", "stone_shard", "stone_shard"]
+	run.data.card_copies.ember_spell = 2
+	run.data.card_copies.stone_shard = 2
 	expect(battle.begin(run, {"position": cell, "origin": cell, "npc": ""}, deck).ok,
 		"The four-card damage deck is legal")
 	var opponent: Dictionary = battle.commanders[Chess.ENEMY]
@@ -160,27 +163,19 @@ func check_mobility_spell_shop() -> void:
 	run.new_run(81, "wayfarer")
 	run.data.erase("starter_loadout")
 	run.data.spell_collection = Cards.LEGACY_STARTER_SPELLS.duplicate()
+	run.data.version = 16
 	var deck := run.card_deck()
 	expect(run.save_game().ok and run.load_game().ok and run.card_deck() == deck and deck.size() == 11,
 		"An older save with a default deck keeps its original eleven cards")
-	var cell: String = run.actor("hero").position
-	run.data.pending_victory = {"enemies": 1, "members": ["hero"], "revived": [], "relic": ""}
-	run.data.lamp_coins = 40
-	run.open_battle_shop()
 	var mobility := ["tailwind_spell", "sidestep_spell"]
 	expect(not run.save_card_deck(deck + mobility).ok, "The movement spells must be unlocked before adding them to the deck")
-	for i in 3:
-		var offers := run.spell_shop_offers(cell)
-		expect(offers.size() == 1, "The post-battle shop stocks one remaining spell blueprint")
-		if offers.is_empty():
-			return
-		expect(run.buy_spell("hero", offers[0]).ok, "The spell can be bought from the current shop stock")
-		deck.append(offers[0])
-		if i < 2:
-			expect(run.refresh_shop("hero").ok, "Refreshing shop stock offers another locked spell")
-	expect(run.card_deck() == deck and run.save_game().ok and run.load_game().ok and run.card_deck() == deck
-		and mobility.all(func(id): return id in deck and id in run.data.spell_collection),
-		"Both purchased movement spells remain unlocked and in the saved deck after reloading")
+	for id in mobility:
+		expect(run.unlock_spell(id) and Cards.limit(id, run.data) == 1,
+			"A legacy spell unlock grants one playable copy")
+		deck.append(id)
+	expect(run.save_card_deck(deck).ok and run.load_game().ok and run.card_deck() == deck
+		and mobility.all(func(id): return id in run.data.spell_collection),
+		"Both unlocked movement spells remain in the saved deck after reloading")
 
 
 func check_progression() -> void:
@@ -285,6 +280,8 @@ func check_expedition_save_migration() -> void:
 	run.save_path = "user://test-expedition-v12-fields.json"
 	run.new_run(41, "wayfarer")
 	var deck := run.card_deck() + ["sunforge_flare", "lantern_vigil"]
+	run.data.card_copies.sunforge_flare = 2
+	run.data.card_copies.lantern_vigil = 1
 	expect(run.save_card_deck(deck).ok, "The save fixture includes cards added after the starter deck")
 	run.data.version = 12
 	run.data.day = 3

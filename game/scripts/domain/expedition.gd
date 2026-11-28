@@ -9,7 +9,8 @@ const Gear = preload("res://scripts/domain/gear_catalog.gd")
 const Items = preload("res://scripts/domain/expedition_items.gd")
 const Cards = preload("res://scripts/domain/card_catalog.gd")
 const Journey = preload("res://scripts/domain/journey.gd")
-const SAVE_VERSION = 16
+const Packs = preload("res://scripts/domain/shop_packs.gd")
+const SAVE_VERSION = 17
 const LEGACY_MAP_RADIUS = 8
 const REMOVED_WEATHER_CARDS = ["rain", "sun", "fog_spell"]
 const REMOVED_SUPPLIES = ["salve", "ether"]
@@ -45,6 +46,7 @@ func new_run(seed_value: int, profession: String, use_journey: bool = false) -> 
 	Items.add_gear(data, "frontier_guard_weapon", "common", "actor", "hero")
 	data.starter_loadout = true
 	data.spell_collection = Cards.STARTER_SPELLS.duplicate()
+	Packs.restore_collection(data, starter_card_deck(), false)
 	for id in Catalog.COMPANIONS:
 		var location = ""
 		for k in data.tiles:
@@ -63,6 +65,8 @@ func new_run(seed_value: int, profession: String, use_journey: bool = false) -> 
 func migrate_to_journey() -> Dictionary:
 	if data.has("journey"):
 		return success()
+	if data.has("pending_pack"):
+		return fail("请先完成已购卡包或遗器包。")
 	var archive: String = save_path + ".legacy-map.bak"
 	if FileAccess.file_exists(save_path) and not FileAccess.file_exists(archive):
 		if DirAccess.copy_absolute(save_path, archive) != OK:
@@ -135,32 +139,26 @@ func gear_trade(id: String, uid: String, buying: bool, voucher: String = "") -> 
 	var check = _shop_access(id)
 	if not check.ok:
 		return check
+	if buying:
+		return fail("商店的装备牌由行旅卡包获得。")
+	if data.has("pending_pack"):
+		return fail("请先完成已购卡包或遗器包。")
 	var a = actor(id)
 	var instance = data.gear_instances.get(uid, {})
-	var kind = "shop" if buying else "actor"
-	var owner: String = a.position if buying else id
-	if instance.get("owner") != {"kind": kind, "id": owner}:
+	if instance.get("owner") != {"kind": "actor", "id": id} or instance.get("pack_bound", false):
 		return fail("这件装备当前无法交易。")
-	var quote = item_quote(Gear.price(instance), "shop_buy" if buying else "shop_sell", uid, voucher)
+	var quote = item_quote(Gear.price(instance), "shop_sell", uid, voucher)
 	if not quote.ok:
 		return quote
-	if buying and data.lamp_coins < quote.price:
-		return fail("灯铢不足。")
-	var card_id := "gear:" + uid
-	# Read the default deck before the new equipment becomes available.
-	if buying:
-		data.card_deck = card_deck() + [card_id]
-	data.lamp_coins += -quote.price if buying else quote.price
-	instance.owner = {"kind": "actor" if buying else "shop", "id": id if buying else a.position}
-	if not buying:
-		if data.has("card_deck"):
-			data.card_deck.erase(card_id)
-		for slot in a.equipment:
-			if a.equipment[slot] == uid:
-				a.equipment[slot] = ""
+	data.lamp_coins += quote.price
+	instance.owner = {"kind": "shop", "id": a.position}
+	if data.has("card_deck"):
+		data.card_deck.erase("gear:" + uid)
+	for slot in a.equipment:
+		if a.equipment[slot] == uid:
+			a.equipment[slot] = ""
 	_commit_price(quote)
-	var message := "%s「%s」，%d 灯铢。" % ["买入" if buying else "卖出", Gear.label(instance), quote.price]
-	return _item_result(message + ("已加入卡组。" if buying else ""))
+	return _item_result("卖出「%s」，%d 灯铢。" % [Gear.label(instance), quote.price])
 
 func gear_transfer(id: String, target: String, uid: String) -> Dictionary:
 	var a = actor(id)
@@ -289,11 +287,14 @@ func close_battle_shop() -> void:
 	for uid in gear_owned("shop", data.battle_shop.cell):
 		data.gear_instances.erase(uid)
 	data.erase("battle_shop")
+	data.erase("pending_pack")
 
 func refresh_shop(id: String) -> Dictionary:
 	var check := _shop_access(id)
 	if not check.ok:
 		return check
+	if data.has("pending_pack"):
+		return fail("请先完成已购卡包或遗器包。")
 	var cell: String = actor(id).position
 	var cost := shop_refresh_cost(cell)
 	if int(data.lamp_coins) < cost:
@@ -319,6 +320,8 @@ func trade(id: String, item: String, buying: bool, voucher: String = "", amount:
 	var check = _shop_access(id)
 	if not check.ok:
 		return check
+	if data.has("pending_pack"):
+		return fail("请先完成已购卡包或遗器包。")
 	var trader = actor(id)
 	var node := shop_at(trader.position)
 	if Gear.DATA.has(item):
@@ -326,19 +329,23 @@ func trade(id: String, item: String, buying: bool, voucher: String = "", amount:
 	var is_relic = Relics.DATA.has(item)
 	if (is_relic and buying and not Relics.is_active(item)) or (not is_relic and not Nodes.PRICES.has(item)):
 		return fail("商摊无法交易这种物品。")
+	if buying and not is_relic:
+		return fail("商店当前出售卡包和遗器。")
 	var stock: Dictionary = node.relic_stock if is_relic else node.stock
 	var inventory: Dictionary = data.relic_inventory if is_relic else trader.inventory
 	var owned: int = int(inventory.get(item, 0))
-	var base: int = Relics.DATA[item].price if is_relic else Nodes.PRICES[item]
+	var base := Packs.relic_price(item) if is_relic else int(Nodes.PRICES[item])
 	var quote := shop_quote(base, buying, amount, "", voucher)
 	if not quote.ok:
 		return quote
 	if buying:
+		if Relics.DATA[item].type == "P" and (owned > 0 or amount != 1):
+			return fail("已经持有这件常驻遗器。")
 		if int(stock.get(item, 0)) < amount:
 			return fail("库存不足。")
 		if data.lamp_coins < quote.price:
 			return fail("灯铢不足。")
-		stock[item] -= amount
+		stock.erase(item)
 		data.lamp_coins -= quote.price
 		if is_relic:
 			grant_relic(item, id, trader.position, "", "", amount)
@@ -351,8 +358,6 @@ func trade(id: String, item: String, buying: bool, voucher: String = "", amount:
 			_remove_relic(item, amount)
 		else:
 			inventory[item] = owned - amount
-		if not is_relic or Relics.is_active(item):
-			stock[item] = int(stock.get(item, 0)) + amount
 		data.lamp_coins += quote.price
 	_commit_price(quote)
 	var name: String = Relics.DATA[item].name if is_relic else Catalog.item_name(item)
@@ -493,6 +498,8 @@ func recruit_quote(id: String) -> Dictionary:
 	var check := _shop_access("hero")
 	if not check.ok:
 		return check
+	if data.has("pending_pack"):
+		return fail("请先完成已购卡包或遗器包。")
 	var cell: String = actor("hero").position
 	if id not in recruit_shop_offers(cell):
 		return fail("这位伙伴当前不在战后招募名单里。")
@@ -616,13 +623,15 @@ func _convert_gear_cards(deck: Array) -> Array:
 		"coat": ["padded_coat", "lamp_charm"], "charm": ["lamp_charm"]}
 	var result: Array = []
 	var used: Array = []
+	var carried := gear_owned("actor", "hero")
+	carried.sort_custom(func(a, b): return int(a) < int(b))
 	for card in deck:
 		if not DEFINITIONS.has(card):
 			result.append(card)
 			continue
 		var found := false
 		for definition in DEFINITIONS[card]:
-			for uid in gear_owned("actor", "hero"):
+			for uid in carried:
 				if data.gear_instances[uid].definition_id == definition and uid not in used:
 					used.append(uid)
 					result.append("gear:" + uid)
@@ -648,40 +657,148 @@ func unlock_spell(id: String) -> bool:
 	if id not in Cards.UNLOCKABLE_SPELLS or id in data.spell_collection:
 		return false
 	data.spell_collection.append(id)
+	if data.has("card_copies"):
+		data.card_copies[id] = maxi(1, int(data.card_copies.get(id, 0)))
 	note("牌库解锁「%s」。" % Cards.ACTIONS[id].name)
 	return true
 
-func spell_shop_offers(cell: String) -> Array:
-	var node := shop_at(cell)
-	var restocks := int(node.get("refresh_count", 0))
-	if node.is_empty() or node.get("spell_sold", false):
-		return []
-	var available: Array = Cards.UNLOCKABLE_SPELLS.filter(func(id): return id not in data.spell_collection)
-	if available.is_empty():
-		return []
-	var roller := RandomNumberGenerator.new()
-	roller.seed = hash("spell_shop:%d:%s:%d" % [int(data.seed), Journey.shop_key(data, cell), restocks])
-	var first: Variant = available.pop_at(roller.randi_range(0, available.size() - 1))
-	return [first, available[roller.randi_range(0, available.size() - 1)]] if has_relic("market_window") and not available.is_empty() else [first]
+func pack_preview(cell: String) -> String:
+	var shop := shop_at(cell)
+	if not has_relic("market_window") or not shop.get("card_pack", false):
+		return ""
+	var names := PackedStringArray()
+	for entry in Packs.card_entries(data, shop):
+		names.append(Gear.display_name(entry.gear) if entry.has("gear") else Cards.definition(entry.spell).name)
+	return "\n市窗木框预览：%s" % "、".join(names)
 
-func spell_shop_price() -> int:
-	var base := 6 if has_relic("bargaining_counter") else 8
-	return floori(base / 2.0) if data.relic_effect_flags.has("chess_spell_discount") else base
-
-func buy_spell(id: String, spell: String) -> Dictionary:
+func buy_pack(id: String, type: String) -> Dictionary:
 	var check := _shop_access(id)
 	if not check.ok:
 		return check
-	var cell: String = actor(id).position
-	var price := spell_shop_price()
-	if spell.is_empty() or spell not in spell_shop_offers(cell) or data.lamp_coins < price:
-		return fail("这张法术牌谱当前无法购买。")
-	unlock_spell(spell)
-	data.card_deck = card_deck() + [spell]
+	if data.has("pending_pack"):
+		return fail("请先完成已购卡包或遗器包。")
+	var shop := shop_at(actor(id).position)
+	if not Packs.TITLES.has(type) or not shop.get(type + "_pack", false):
+		return fail("这一轮没有可买的包。")
+	var price := Packs.card_price(data) if type == "card" else Packs.RELIC_PRICE
+	if data.lamp_coins < price:
+		return fail("灯铢不足。")
+	var previous := data.duplicate(true)
+	var entries: Array = Packs.relic_entries(data, shop) if type == "relic" else _deliver_card_pack(shop)
+	if entries.is_empty():
+		return fail("当前没有可获得的遗器。")
 	data.lamp_coins -= price
-	data.relic_effect_flags.erase("chess_spell_discount")
-	shop_at(cell).spell_sold = true
-	return _item_result("已解锁「%s」并加入卡组。" % Cards.ACTIONS[spell].name)
+	shop[type + "_pack"] = false
+	if type == "card":
+		data.packs_bought += 1
+		data.relic_effect_flags.erase("chess_pack_discount")
+	else:
+		shop.relic_pack_sold = true
+	data.pack_serial += 1
+	data.pending_pack = {"id": data.pack_serial, "type": type, "entries": entries, "opened": false,
+		"selected": "", "revealed": []}
+	return _save_pack(previous, "购入「%s」，花费 %d 灯铢。" % [Packs.TITLES[type], price])
+
+func _deliver_card_pack(shop: Dictionary) -> Array[Dictionary]:
+	var entries: Array[Dictionary] = []
+	for choice in Packs.card_entries(data, shop):
+		if choice.has("gear"):
+			var uid := Items.add_gear(data, choice.gear, choice.quality, "actor", "hero")
+			data.gear_instances[uid].pack_bound = true
+			entries.append({"id": "gear:" + uid, "refund": false, "added": false})
+		else:
+			var id: String = choice.spell
+			var before := int(data.card_copies.get(id, 0))
+			var refund := not Packs.grant_spell(data, id)
+			entries.append({"id": id, "before": before, "refund": refund, "added": false})
+	return entries
+
+func _pack_receipt(number: int, type: String = "") -> Dictionary:
+	var receipt: Dictionary = data.get("pending_pack", {})
+	return receipt if receipt.get("id") == number and (type.is_empty() or receipt.type == type) else {}
+
+func open_pack(number: int) -> Dictionary:
+	var receipt := _pack_receipt(number)
+	if receipt.is_empty():
+		return fail("这一包已经处理完毕。")
+	if receipt.opened:
+		return success()
+	var previous := data.duplicate(true)
+	receipt.opened = true
+	return _save_pack(previous)
+
+func reveal_pack_cards(number: int, indices: Array) -> Dictionary:
+	var receipt := _pack_receipt(number, "card")
+	if receipt.is_empty() or not receipt.opened \
+			or not indices.all(func(index): return index is int and index >= 0 and index < Packs.CARD_COUNT):
+		return fail("当前无法翻开这些卡牌。")
+	if indices.all(func(index): return index in receipt.revealed):
+		return success()
+	var previous := data.duplicate(true)
+	for index in indices:
+		if index not in receipt.revealed:
+			receipt.revealed.append(index)
+	if receipt.revealed.size() == Packs.CARD_COUNT:
+		data.lamp_coins += receipt.entries.filter(func(entry): return entry.refund).size()
+	return _save_pack(previous)
+
+func add_pack_card(number: int, index: int) -> Dictionary:
+	var receipt := _pack_receipt(number, "card")
+	if receipt.is_empty() or receipt.revealed.size() != Packs.CARD_COUNT or index < 0 or index >= Packs.CARD_COUNT:
+		return fail("请先翻开这一包的卡牌。")
+	var entry: Dictionary = receipt.entries[index]
+	if entry.added:
+		return success()
+	if entry.refund:
+		return fail("这张重复牌已折为灯铢。")
+	var deck := card_deck() + [entry.id]
+	if not Cards.valid_deck(deck, data.actors, false, data):
+		return fail("卡组中已放入可用的所有份数。")
+	var previous := data.duplicate(true)
+	entry.added = true
+	data.card_deck = deck
+	return _save_pack(previous, "已将「%s」加入卡组。" % Cards.owned_definition(entry.id, data).name)
+
+func select_pack_relic(number: int, id: String) -> Dictionary:
+	var receipt := _pack_receipt(number, "relic")
+	if receipt.is_empty() or not receipt.opened or id not in receipt.entries:
+		return fail("请选择包内的一件遗器。")
+	if receipt.selected == id:
+		return success()
+	var previous := data.duplicate(true)
+	receipt.selected = id
+	return _save_pack(previous)
+
+func finish_pack(number: int) -> Dictionary:
+	var receipt := _pack_receipt(number)
+	if receipt.is_empty():
+		return fail("这一包已经处理完毕。")
+	var previous := data.duplicate(true)
+	var message := "行旅卡包已结算。"
+	if receipt.type == "card":
+		if receipt.revealed.size() != Packs.CARD_COUNT:
+			return fail("请先翻开五张卡。")
+	else:
+		var id: String = receipt.selected
+		if not receipt.opened or id.is_empty() or id not in Packs.relic_pool(data):
+			return fail("请选择可获得的遗器。")
+		grant_relic(id, "hero", actor("hero").position)
+		if Relics.DATA[id].type == "P":
+			data.battle_shop.relic_stock.erase(id)
+		message = "已获得「%s」。" % Relics.DATA[id].name
+	data.erase("pending_pack")
+	return _save_pack(previous, message)
+
+func _save_pack(previous: Dictionary, message: String = "") -> Dictionary:
+	data.item_revision += 1
+	if not message.is_empty():
+		note(message)
+	var saved := save_game()
+	if not saved.ok:
+		data = previous
+		return saved
+	changed.emit()
+	return {"ok": true, "message": message}
 
 func preparation_options() -> Array[String]:
 	var result: Array[String] = []
@@ -710,9 +827,7 @@ func save_card_deck(deck: Array) -> Dictionary:
 	return saved
 
 func victory_card_offers(battle_id: String) -> Array[String]:
-	var deck := card_deck()
-	var available := Cards.collection(data.actors, data)
-	var pool := available.filter(func(id): return Cards.is_victory_card(id, data) and deck.count(id) < Cards.limit(id))
+	var pool := Cards.collectible_spells().filter(func(id): return Cards.limit(id, data) < Cards.limit(id))
 	var roller := RandomNumberGenerator.new()
 	roller.seed = hash("%d:victory-cards:%s" % [int(data.seed), battle_id])
 	var offers: Array[String] = []
@@ -729,13 +844,14 @@ func resolve_victory_card(id: String) -> Dictionary:
 		return fail("这场战斗的卡牌奖励已经结算。")
 	var receipt: Dictionary = data.pending_victory
 	var deck := card_deck()
+	var previous := data.duplicate(true)
 	if not id.is_empty():
-		if id not in receipt.card_offers:
+		if id not in receipt.card_offers or not Packs.grant_spell(data, id):
 			return fail("请选择本场战斗提供的卡牌。")
 		deck.append(id)
 		if not Cards.valid_deck(deck, data.actors, false, data):
+			data = previous
 			return fail("这张卡牌现在无法加入卡组。")
-	var previous := data.duplicate(true)
 	if not id.is_empty():
 		data.card_deck = deck
 	receipt.card_reward = id
@@ -774,7 +890,7 @@ func load_game(path: String = "") -> Dictionary:
 	if json.parse(FileAccess.get_file_as_string(path)) != OK or not json.data is Dictionary:
 		return fail("存档损坏了，原来的文件还在。")
 	var loaded: Dictionary = json.data
-	if not _whole_number(loaded.get("version", -1)) or int(loaded.version) not in [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, SAVE_VERSION] or not loaded.has_all(["actors", "tiles", "rng_state", "day", "explored", "status"]):
+	if not _whole_number(loaded.get("version", -1)) or int(loaded.version) not in [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, SAVE_VERSION] or not loaded.has_all(["actors", "tiles", "rng_state", "day", "explored", "status"]):
 		return fail("存档版本不兼容，或者进度记录不完整。")
 	if int(loaded.version) >= 4 and (not loaded.get("relic_seen") is Dictionary or not loaded.get("nodes") is Dictionary):
 		return fail("遗器发现记录无效。")
@@ -799,6 +915,14 @@ func load_game(path: String = "") -> Dictionary:
 		return fail("途中抉择记录无效，原来的存档还在。")
 	if not Items.validate(loaded):
 		return fail("存档中的装备或遗器记录无效。")
+	var old_shop := int(loaded.version) < 17
+	if old_shop:
+		for field in ["card_copies", "packs_bought", "pack_serial", "pending_pack"]:
+			loaded.erase(field)
+	elif not Packs.valid(loaded):
+		return fail("存档中的卡牌收藏或开包记录无效。")
+	else:
+		Packs.normalize_receipt(loaded)
 	if int(loaded.version) >= 8 and loaded.has("card_deck") and not Cards.valid_deck(loaded.card_deck, loaded.actors, false, loaded, int(loaded.version) < 9):
 		return fail("存档中的卡组记录无效。")
 	Nodes.replace_legacy_clues(loaded.nodes, loaded.tiles, int(loaded.seed))
@@ -835,6 +959,13 @@ func load_game(path: String = "") -> Dictionary:
 				data.spell_collection.append(spell)
 		if data.has("card_deck"):
 			_replace_old_support_cards()
+	if old_shop:
+		Packs.restore_collection(data, card_deck(), true)
+		if data.relic_effect_flags.erase("chess_spell_discount"):
+			data.relic_effect_flags.chess_pack_discount = true
+		if data.has("battle_shop"):
+			var shop: Dictionary = data.battle_shop
+			Items.refresh_shop(data, shop.cell, gear_owned("shop", shop.cell), int(shop.refresh_count))
 	_remove_legacy_map_effects()
 	for index in data.log.size():
 		var line: Variant = data.log[index]
@@ -1095,8 +1226,7 @@ func _validate_save(loaded: Dictionary) -> String:
 			return "战后卡牌候选无效"
 		if result.has("card_reward"):
 			var card: Variant = result.card_reward
-			if offers.is_empty() or not card is String or (not card.is_empty() and
-					(card not in offers or card not in loaded.get("card_deck", []))):
+			if offers.is_empty() or not card is String or (not card.is_empty() and card not in offers):
 				return "战后卡牌领取记录无效"
 	for id in loaded.get("relics", {}):
 		if not Relics.DATA.has(id) or loaded.relics[id] != true:

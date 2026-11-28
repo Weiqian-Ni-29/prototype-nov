@@ -385,7 +385,7 @@ func _render_tile_face(button: Button, id: String, card: Dictionary) -> void:
 
 func _update_tile_quantity(button: Button, id: String, card: Dictionary) -> void:
 	var count := deck.count(id)
-	var limit := Cards.limit(id)
+	var limit := Cards.limit(id, _card_state())
 	var copies := button.get_node("Face/Status/DeckCopies") as Label
 	copies.text = "%d/%d" % [count, limit]
 	copies.add_theme_color_override("font_color", UI.ORANGE if count >= limit else UI.GOLD)
@@ -484,13 +484,13 @@ func _update_detail_copies() -> void:
 	if detail == null:
 		return
 	var count := deck.count(detail_id)
-	var limit := Cards.limit(detail_id)
+	var limit := Cards.limit(detail_id, _card_state())
 	var restore_add := add_button.has_focus()
 	var restore_remove := remove_button.has_focus()
 	add_button.disabled = count >= limit
-	add_button.text = "已达同名上限" if add_button.disabled else "＋ 加入牌组"
+	add_button.text = _copy_limit_text(detail_id) if add_button.disabled else "＋ 加入牌组"
 	remove_button.disabled = count == 0
-	detail.description.get_node("DetailCopies").text = "卡组中 %d 张 · 同名上限 %d 张" % [count, limit]
+	detail.description.get_node("DetailCopies").text = "卡组中 %d 张 · 可加入 %d 张" % [count, limit]
 	if restore_add and add_button.disabled:
 		remove_button.grab_focus()
 	if restore_remove and remove_button.disabled:
@@ -582,7 +582,7 @@ func _highlight_drop(mouse: Vector2) -> void:
 	var zone := collection_scroll if active_drag.from_deck else deck_scroll
 	var rect := zone.get_global_rect()
 	var hover := rect.has_point(mouse)
-	var blocked := not active_drag.from_deck and deck.count(active_drag.id) >= Cards.limit(active_drag.id)
+	var blocked := not active_drag.from_deck and deck.count(active_drag.id) >= Cards.limit(active_drag.id, _card_state())
 	var tint := UI.ORANGE if blocked else Transfer.REMOVE_LIGHT if active_drag.from_deck else Transfer.ADD_LIGHT
 	drop_outline.position = rect.position
 	drop_outline.size = rect.size
@@ -633,12 +633,15 @@ func _change_by_gesture(id: String, adding: bool, origin: Vector2, dropped: bool
 	effect.play(Cards.owned_definition(id, _card_state()), origin, destination, adding, dropped, reduce_motion)
 
 func _add_card(id: String) -> bool:
-	if deck.count(id) >= Cards.limit(id):
-		show_error("这张牌已达同名上限。")
+	if deck.count(id) >= Cards.limit(id, _card_state()):
+		show_error(_copy_limit_text(id) + "。")
 		return false
 	deck.append(id)
 	_refresh_deck(id, true)
 	return true
+
+func _copy_limit_text(id: String) -> String:
+	return "已用完拥有的份数" if Cards.limit(id, _card_state()) < Cards.limit(id) else "已达同名上限"
 
 func _remove_card(id: String, focus_list: bool = true) -> bool:
 	var index := deck.find(id)

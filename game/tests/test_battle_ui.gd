@@ -1015,6 +1015,8 @@ func check_editor_scroll() -> void:
 	run.new_run(41, "wayfarer")
 	for actor in run.data.actors.values():
 		actor.joined = true
+	for id in Cards.collectible_spells():
+		run.data.card_copies[id] = 2
 	var deck := Cards.collection(run.data.actors, run.data)
 	deck.erase("mend_spell")
 	var editor := DeckEditor.new()
@@ -1044,6 +1046,8 @@ func check_ui() -> void:
 	game.run.save_path = "user://test-card-chess-ui.json"
 	game._start_new(false)
 	game.run.unlock_spell("ice_spell")
+	game.run.data.card_copies.ice_spell = 2
+	game.run.data.card_copies.lantern_vigil = 1
 	await process_frame
 	await click(button_named(game.ui, "卡组"))
 	var editor = game.modal_layer.find_child("CardDeckEditor", true, false)

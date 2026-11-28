@@ -169,14 +169,16 @@ func press_text(host: Node, prefix: String) -> bool:
 func check_card_reward_pool() -> void:
 	var run := new_run(41)
 	var full: Array = ["highdrake", "oathguard", "lorne"]
-	for id in Cards.collection(run.data.actors, run.data):
-		if Cards.is_victory_card(id, run.data):
-			for copy in Cards.limit(id):
-				full.append(id)
+	for id in Cards.collectible_spells():
+		run.data.card_copies[id] = Cards.limit(id)
+		for copy in Cards.limit(id):
+			full.append(id)
 	expect(run.save_card_deck(full).ok and run.victory_card_offers("full").is_empty(),
 		"A full deck has no card reward candidates.")
 	full.erase("brace")
 	full.erase("ward")
+	run.data.card_copies.brace = 1
+	run.data.card_copies.ward = 1
 	expect(run.save_card_deck(full).ok, "The reward fixture leaves two eligible cards.")
 	var offers: Array = run.victory_card_offers("two-eligible")
 	expect(offers.size() == 2 and "brace" in offers and "ward" in offers,

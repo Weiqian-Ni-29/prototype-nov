@@ -51,9 +51,12 @@ func _exit_tree() -> void:
 
 func _synthesize(kind: String) -> AudioStreamWAV:
 	var impact := kind.begins_with("chess_")
+	var pack := kind.begins_with("pack_")
 	var frequencies = [523.25, 659.25, 783.99] if kind == "victory" else [440.0]
 	var sample_rate = 22050
 	var duration = 0.13 if impact else 0.11 if kind == "click" else 0.25
+	if pack:
+		duration = 0.64 if kind in ["pack_burst", "pack_finale"] else 0.47 if kind == "pack_charge" else 0.17
 	var pitch := 730.0 if kind == "chess_block" else 340.0 if kind == "chess_shot" else 105.0
 	var noise := RandomNumberGenerator.new()
 	noise.seed = 721
@@ -64,7 +67,10 @@ func _synthesize(kind: String) -> AudioStreamWAV:
 		var t = float(i) / sample_rate
 		var envelope = sin(PI * t / duration) * exp(-t * 8.0)
 		var value = 0.0
-		if impact:
+		if pack:
+			value = _pack_sample(kind, t, duration, noise)
+			envelope = minf(1.0, t * 850.0)
+		elif impact:
 			var tone := sin(TAU * pitch * t * (1.0 - t * 1.8)) * exp(-t * 39.0)
 			var snap := noise.randf_range(-1.0, 1.0) * exp(-t * 125.0)
 			value = tone * 0.68 + snap * 0.30
@@ -72,9 +78,21 @@ func _synthesize(kind: String) -> AudioStreamWAV:
 		else:
 			for f in frequencies:
 				value += sin(TAU * f * t) / frequencies.size()
-		pcm.encode_s16(i * 2, int(value * envelope * 18000))
+		pcm.encode_s16(i * 2, int(clampf(value * envelope, -1.0, 1.0) * 18000))
 	var wave = AudioStreamWAV.new()
 	wave.format = AudioStreamWAV.FORMAT_16_BITS
 	wave.mix_rate = sample_rate
 	wave.data = pcm
 	return wave
+
+func _pack_sample(kind: String, t: float, duration: float, noise: RandomNumberGenerator) -> float:
+	if kind == "pack_charge":
+		return sin(TAU * (107.0 + t * 215.0) * t) * (t / duration) * 0.37
+	if kind == "pack_flip":
+		return (sin(TAU * 580.0 * t) + sin(TAU * 988.0 * t) * 0.36) * exp(-t * 19.0) * 0.32
+	var bass := sin(TAU * (82.0 - t * 63.0) * t) * exp(-t * 11.0) * 0.57
+	var crack := noise.randf_range(-1.0, 1.0) * exp(-t * 51.0) * 0.37
+	var spark := sin(TAU * 1531.0 * t) * exp(-t * 14.0) * 0.14
+	if kind == "pack_finale":
+		spark += (sin(TAU * 523.25 * t) + sin(TAU * 659.25 * t) + sin(TAU * 783.99 * t)) * exp(-t * 6.0) * 0.14
+	return bass + crack + spark
