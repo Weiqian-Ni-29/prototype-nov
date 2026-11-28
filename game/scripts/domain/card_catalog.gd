@@ -225,21 +225,30 @@ static func collection(actors: Dictionary, state: Dictionary = {}, legacy_suppor
 			result.append(id)
 	if state.is_empty():
 		result.append_array(["blade", "pike", "coat"])
-	result.append_array(BASIC_SPELLS)
-	for id in UNLOCKABLE_SPELLS:
-		if id in state.get("spell_collection", []):
-			result.append(id)
+	if state.has("card_copies"):
+		for id in collectible_spells():
+			if int(state.card_copies.get(id, 0)) > 0:
+				result.append(id)
+	else:
+		result.append_array(BASIC_SPELLS)
+		for id in UNLOCKABLE_SPELLS:
+			if id in state.get("spell_collection", []):
+				result.append(id)
+		result.append_array(COLLECTION_CARDS.keys())
 	for uid in state.get("gear_instances", {}):
 		var owner: Dictionary = state.gear_instances[uid].owner
 		if owner.kind == "actor" and actors.get(owner.id, {}).get("joined", false):
 			result.append("gear:" + str(uid))
-	result.append_array(COLLECTION_CARDS.keys())
 	return result
 
-static func is_victory_card(id: String, state: Dictionary) -> bool:
-	if not COLLECTION_CARDS.has(id) and id not in BASIC_SPELLS and id not in state.get("spell_collection", []):
-		return false
-	return definition(id).get("kind") == "spell"
+static func collectible_spells() -> Array:
+	return BASIC_SPELLS + UNLOCKABLE_SPELLS + COLLECTION_CARDS.keys()
+
+static func is_collectible_spell(id: Variant) -> bool:
+	return id in BASIC_SPELLS or id in UNLOCKABLE_SPELLS or COLLECTION_CARDS.has(id)
+
+static func is_victory_card(id: String, _state: Dictionary) -> bool:
+	return is_collectible_spell(id)
 
 static func migrate_deck(deck: Array, actors: Dictionary) -> Array:
 	var result := deck.duplicate()
@@ -251,7 +260,9 @@ static func migrate_deck(deck: Array, actors: Dictionary) -> Array:
 				result[i] = LEGACY_STARTERS[id]
 	return result
 
-static func limit(id: String) -> int:
+static func limit(id: String, state: Dictionary = {}) -> int:
+	if state.has("card_copies") and is_collectible_spell(id):
+		return int(state.card_copies.get(id, 0))
 	return 2 if id == "coat" or ACTIONS.has(id) or COLLECTION_CARDS.has(id) else 1
 
 static func valid_deck(deck: Variant, actors: Dictionary, require_minimum: bool = false, state: Dictionary = {}, legacy_support: bool = false) -> bool:
@@ -263,7 +274,7 @@ static func valid_deck(deck: Variant, actors: Dictionary, require_minimum: bool 
 		if not id is String or id not in available:
 			return false
 		counts[id] = int(counts.get(id, 0)) + 1
-		if counts[id] > limit(id):
+		if counts[id] > limit(id, state):
 			return false
 	return true
 

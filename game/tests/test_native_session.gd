@@ -281,6 +281,7 @@ func execute() -> void:
 	game.run.save_path = "user://native-session.json"
 	game._start_new(false)
 	var r = game.run
+	r.data.card_copies.lantern_vigil = 1
 	var p = r.actor("hero").position
 	for id in ["cen","eve","grit"]:
 		r.actor(id).position = p

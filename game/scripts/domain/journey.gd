@@ -119,7 +119,7 @@ static func abandon(run: RefCounted) -> Dictionary:
 	return _checkpoint(run, previous)
 
 static func close_shop(run: RefCounted) -> Dictionary:
-	if not shop_active(run.data) or run.data.has("pending_story_rewards"):
+	if not shop_active(run.data) or run.data.has("pending_story_rewards") or run.data.has("pending_pack"):
 		return run.fail("请先完成当前交易。")
 	var previous: Dictionary = run.data.duplicate(true)
 	run.close_battle_shop()

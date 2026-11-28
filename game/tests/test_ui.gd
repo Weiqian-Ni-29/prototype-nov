@@ -405,16 +405,13 @@ func check_character_codex() -> void:
 func check_post_battle_shop() -> void:
 	game._start_new(false)
 	var run = game.run
-	var hero = run.actor("hero")
-	var shop_cell: String = hero.position
+	var shop_cell: String = run.actor("hero").position
 	run.data.pending_victory = {"enemies": 1, "members": ["hero"], "revived": [], "relic": ""}
 	run.open_battle_shop()
-	run.data.lamp_coins = 8
+	run.data.lamp_coins = 20
+	var previous_motion: bool = game.reduce_chess_movement
+	game.reduce_chess_movement = true
 	game.selected_id = "hero"
-	game._refresh()
-	var balance = game.ui.find_child("LampCoinBalance", true, false) as Label
-	expect(balance != null and balance.text == "8", "The header displays the starting wallet balance")
-	var food: int = int(hero.inventory.trail_food)
 	var deck: Array = run.card_deck()
 	game._shop_dialog()
 	await process_frame
@@ -422,57 +419,33 @@ func check_post_battle_shop() -> void:
 	var wallet = shop.find_child("ShopBalance", true, false) as Label if shop != null else null
 	expect(shop != null and root.get_visible_rect().encloses(shop.get_global_rect())
 		and wallet != null and wallet.get_line_count() == 1, "The shop and wallet fit in the game viewport")
-	await select_shop_offer("旅途干粮")
-	expect(contains_text(game.modal_layer, Catalog.ITEMS.trail_food.description), "Selecting a shop card exposes its details")
-	await click("确认买入 · 3 灯铢")
-	expect(run.data.lamp_coins == 5 and hero.inventory.trail_food == food + 1, "The shop UI buys into the trader's inventory")
-	expect(saved_run().get("lamp_coins") == 5 and run.card_deck() == deck, "Buying supplies saves the purchase without adding a card")
-	balance = game.ui.find_child("LampCoinBalance", true, false) as Label
-	expect(balance != null and balance.text == "5", "The header balance updates after a purchase")
-	await click("刷新货物 · 1 灯铢")
-	var refresh = find_button(game.modal_layer, "刷新货物 · 2 灯铢")
-	expect(run.data.lamp_coins == 4 and refresh != null and not refresh.disabled
-		and saved_run().battle_shop.refresh_count == 1, "Refresh debits and saves the next price, disabling an unaffordable refresh")
-	await click("卖出")
-	await select_shop_offer("旅途干粮")
-	await click("确认卖出 · +1 灯铢")
-	expect(run.data.lamp_coins == 5 and hero.inventory.trail_food == food and contains_text(game.modal_layer, "旅人的背包"),
-		"Selling updates the wallet and keeps the sell tab open")
-	await click("买入")
-	await click("刷新货物 · 2 灯铢")
-	expect(run.data.lamp_coins == 3 and run.shop_refresh_cost(shop_cell) == 3,
-		"Returning to Buy keeps the same shop's refresh count")
-	run.data.lamp_coins = 1000
-	game._shop_dialog("", {"category": "spell"})
-	var spell: String = run.spell_shop_offers(shop_cell)[0]
-	await select_shop_offer(Cards.ACTIONS[spell].name)
-	expect(contains_text(game.modal_layer, "购买后自动加入卡组。"), "The spell offer explains automatic deck addition")
-	await click("确认买入 · 8 灯铢")
-	deck.append(spell)
-	expect(run.card_deck() == deck and saved_run().get("card_deck") == deck,
-		"The shop UI saves the purchased spell in the current deck")
-	var uid: String = run.gear_owned("shop", shop_cell)[0]
-	var gear: Dictionary = run.data.gear_instances[uid]
-	game._shop_dialog("", {"category": "gear", "id": uid})
-	await click("确认买入 · %d 灯铢" % Gear.price(gear))
-	deck.append("gear:" + uid)
-	expect(run.card_deck() == deck and saved_run().get("card_deck") == deck,
-		"The shop UI saves the purchased equipment instance in the current deck")
+	await click("8  购买卡包")
+	expect(run.data.lamp_coins == 12 and saved_run().pending_pack.entries.size() == 5
+		and run.card_deck() == deck, "The shop UI saves five pack rewards before animation without editing the deck")
+	await click("开包")
+	var second := game.modal_layer.find_child("FlipPackCard1", true, false) as Button
+	if second != null:
+		await click_button(second)
+	await click("稍后继续")
+	await click("继续开卡包")
+	expect(run.data.pending_pack.revealed == [1] and int(saved_run().pending_pack.revealed[0]) == 1
+		and game.modal_layer.find_child("RevealedPackCard1", true, false) != null,
+		"Pausing the preview returns to the same reveal progress")
+	await click("全部翻开")
+	var add := game.modal_layer.find_child("AddPackCard3", true, false) as Button
+	if add != null:
+		await click_button(add)
+	expect(run.card_deck().size() == deck.size() + 1 and str(run.card_deck().back()).begins_with("gear:"),
+		"The result screen explicitly adds a pack equipment instance to the deck")
+	await click("回商店")
+	await click("刷新库存 · 1 灯铢")
+	expect(run.data.lamp_coins == 11 and run.shop_refresh_cost(shop_cell) == 2
+		and saved_run().battle_shop.refresh_count == 1, "Refresh debits and saves the next price")
 	await click("返回远征")
 	expect(game.modal_layer.get_child_count() == 0 and not run.data.has("battle_shop")
 		and not saved_run().has("battle_shop"), "Leaving the shop clears its screen and checkpoint")
 	game._close_modal()
-
-func select_shop_offer(title: String) -> void:
-	var grid = game.modal_layer.find_child("ShopGrid", true, false)
-	if grid != null:
-		for card in grid.get_children():
-			if card is Button and card.accessibility_name == title:
-				expect(card.find_children("*", "TextureRect", true, false).any(func(art): return art.texture != null),
-					"The shop card has a picture")
-				await click_button(card)
-				return
-	expect(false, "The shop displays " + title)
+	game.reduce_chess_movement = previous_motion
 
 func check_backpack_consumables() -> void:
 	game._start_new(false)

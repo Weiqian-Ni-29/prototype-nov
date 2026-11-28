@@ -4,6 +4,7 @@ const Gear = preload("res://scripts/domain/gear_catalog.gd")
 const Relics = preload("res://scripts/domain/relic_catalog.gd")
 const Journey = preload("res://scripts/domain/journey.gd")
 const Nodes = preload("res://scripts/domain/map_nodes.gd")
+const Packs = preload("res://scripts/domain/shop_packs.gd")
 
 static func initialize(data: Dictionary) -> void:
 	data.merge({"gear_instances": {}, "next_gear_uid": 1, "item_revision": 0,
@@ -48,25 +49,12 @@ static func stock(data: Dictionary, legacy: bool) -> void:
 				node.gear_uid = add_gear(data, definition, "common" if legacy else Gear.roll_quality(roller), "source", "field_cache:" + cell)
 
 static func refresh_shop(data: Dictionary, cell: String, old_gear: Array, refresh_count: int) -> void:
-	var node: Dictionary = data.battle_shop
-	var terrain: String = data.tiles[cell].terrain
-	var roller := RandomNumberGenerator.new()
-	roller.seed = hash("%d:shop_refresh:%s:%d" % [int(data.seed), Journey.shop_key(data, cell), refresh_count])
-	node.stock = Nodes.shop_supplies(roller)
-	node.relic_stock = _shop_relics(roller, node.relic_stock.keys())
 	for uid in old_gear:
 		data.gear_instances.erase(uid)
-	_stock_shop_gear(data, cell, terrain, roller)
-	node.refresh_count = refresh_count
-	node.erase("spell_sold")
+	data.battle_shop = Packs.stock(data, cell, refresh_count)
 
 static func open_battle_shop(data: Dictionary, cell: String) -> void:
-	var terrain: String = data.tiles[cell].terrain
-	var roller := RandomNumberGenerator.new()
-	roller.seed = hash("%d:battle-shop:%s:%d" % [int(data.seed), Journey.shop_key(data, cell), int(data.battles)])
-	data.battle_shop = {"cell": cell, "stock": Nodes.shop_supplies(roller),
-		"relic_stock": _shop_relics(roller), "refresh_count": 0}
-	_stock_shop_gear(data, cell, terrain, roller)
+	data.battle_shop = Packs.stock(data, cell, 0)
 
 static func _shop_relics(roller: RandomNumberGenerator, previous: Array = []) -> Dictionary:
 	var active := Relics.DATA.keys().filter(Relics.is_active)
@@ -149,17 +137,21 @@ static func validate(data: Dictionary) -> bool:
 				or not shop.get("stock") is Dictionary or not shop.get("relic_stock") is Dictionary \
 				or not whole(shop.get("refresh_count")) or not shop.get("spell_sold", false) is bool:
 			return false
+		if int(data.version) >= 17 and (not shop.get("card_pack") is bool or not shop.get("relic_pack") is bool
+				or not shop.stock.is_empty() or shop.relic_stock.size() > 2):
+			return false
 		for id in shop.stock:
 			if id != "trail_food" or not whole(shop.stock[id]):
 				return false
 		for id in shop.relic_stock:
-			if not Relics.is_active(id) or not whole(shop.relic_stock[id]):
+			if not Relics.is_active(id) or not whole(shop.relic_stock[id]) or (int(data.version) >= 17 and shop.relic_stock[id] != 1):
 				return false
 	for uid in data.gear_instances:
 		var instance = data.gear_instances[uid]
 		if not uid.is_valid_int() or int(uid) < 1 or str(int(uid)) != uid or int(uid) >= data.next_gear_uid \
 				or not instance is Dictionary or not Gear.DATA.has(instance.get("definition_id")) \
-				or instance.get("quality") not in Gear.QUALITIES or not instance.get("owner") is Dictionary:
+				or instance.get("quality") not in Gear.QUALITIES or not instance.get("owner") is Dictionary \
+				or not instance.get("pack_bound", false) is bool:
 			return false
 		var owner = instance.owner
 		match owner.get("kind"):
@@ -167,7 +159,7 @@ static func validate(data: Dictionary) -> bool:
 				if not data.actors.has(owner.get("id")):
 					return false
 			"shop":
-				if (shop.is_empty() or owner.get("id") != shop.cell) \
+				if instance.get("pack_bound", false) or (shop.is_empty() or owner.get("id") != shop.cell) \
 						and data.get("nodes", {}).get(owner.get("id"), {}).get("kind") != "trade":
 					return false
 			"source":
@@ -200,7 +192,7 @@ static func validate(data: Dictionary) -> bool:
 			return false
 	for id in data.relic_effect_flags:
 		if id not in ["last_battle_wounded_victory", "chess_survey_elite", "chess_survey_ordinary",
-				"chess_survey_bonus", "chess_spell_discount"] or data.relic_effect_flags[id] != true:
+				"chess_survey_bonus", "chess_spell_discount", "chess_pack_discount"] or data.relic_effect_flags[id] != true:
 			return false
 	for claim in data.relic_claims.values():
 		if not claim is Dictionary or not claim.get("delivered") is bool or not claim.get("success") is bool \

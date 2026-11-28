@@ -42,7 +42,7 @@ def main() -> int:
     result_dir = ROOT / 'test-results'
     result_dir.mkdir(exist_ok=True)
     commands = [('import', ['--headless', '--editor', '--quit'])]
-    scripts = ['test_rules.gd', 'test_story.gd', 'test_linear_journey.gd', 'test_edges.gd', 'test_ui.gd', 'test_relics.gd', 'test_squads.gd', 'test_nodes.gd', 'test_equipment_system.gd']
+    scripts = ['test_rules.gd', 'test_story.gd', 'test_linear_journey.gd', 'test_edges.gd', 'test_ui.gd', 'test_relics.gd', 'test_squads.gd', 'test_nodes.gd', 'test_equipment_system.gd', 'test_shop_packs.gd']
     if (GAME / 'tests/test_battle_ui.gd').exists():
         scripts.extend(['test_battle_ui.gd', 'test_chess_loadout.gd'])
     for script in scripts:
@@ -51,6 +51,7 @@ def main() -> int:
     if args.visual:
         commands.append(('visual_capture.gd', ['--script', 'res://tests/visual_capture.gd']))
         commands.append(('test_native_session.gd', ['--script', 'res://tests/test_native_session.gd']))
+        commands.append(('shop_packs_visual.gd', ['--script', 'res://tests/test_shop_packs.gd']))
     results = []
     for name, command in commands:
         started = time.monotonic()

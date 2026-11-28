@@ -1,8 +1,8 @@
 extends VBoxContainer
 
 signal trade_requested
-signal refresh_requested
 signal return_requested
+signal leave_requested
 signal loot_requested
 
 const InventoryPage = preload("res://scripts/presentation/inventory_page.gd")
@@ -11,7 +11,7 @@ const GOLD = Color("dec38e")
 const INK = Color("e8e4d1")
 const MUTED = Color("a2b3a7")
 const CardUI = preload("res://scripts/presentation/card_ui.gd")
-const FILTERS = {"all": "全部", "companion": "伙伴", "item": "补给", "gear": "装备牌", "spell": "法术牌谱", "relic": "遗器"}
+const FILTERS = {"all": "全部", "item": "补给", "gear": "装备牌", "relic": "遗器"}
 
 var run: RefCounted
 var trader: String
@@ -37,7 +37,6 @@ var warning: Label
 var decrease: Button
 var increase: Button
 var confirm: Button
-var refresh: Button
 var filter_buttons := {}
 var slot_group := ButtonGroup.new()
 
@@ -58,7 +57,7 @@ func setup(expedition: RefCounted, actor_id: String, stock: Dictionary, width: f
 	heading.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(heading)
 	var on_journey: bool = run.data.has("journey")
-	_label(heading, "途中商店" if on_journey else "战后商店", 29, GOLD)
+	_label(heading, "招募伙伴" if buying else "卖出物品", 29, GOLD)
 	_label(heading, "交易者 · " + actor.name, 15, MUTED)
 	var wallet := PanelContainer.new()
 	wallet.add_theme_stylebox_override("panel", _style(Color("1d322d"), Color("887b58"), 8))
@@ -72,21 +71,6 @@ func setup(expedition: RefCounted, actor_id: String, stock: Dictionary, width: f
 	_label(funds, "远征队持有", 13, MUTED)
 	_label(funds, "%d 灯铢" % int(run.data.lamp_coins), 19, GOLD).name = "ShopBalance"
 
-	var navigation := HBoxContainer.new()
-	add_child(navigation)
-	var modes := ButtonGroup.new()
-	for direction in [true, false]:
-		var tab := _button(navigation, "买入" if direction else "卖出", _change_mode.bind(direction))
-		tab.custom_minimum_size.x = 105
-		_toggle(tab, modes)
-		tab.set_pressed_no_signal(direction == buying)
-	navigation.add_spacer(false)
-	var cost: int = run.shop_refresh_cost(actor.position)
-	refresh = _button(navigation, "刷新货物 · %d 灯铢" % cost, func(): refresh_requested.emit())
-	refresh.name = "RefreshShop"
-	refresh.disabled = int(run.data.lamp_coins) < cost
-	refresh.tooltip_text = ("还差 %d 灯铢。\n" % (cost - int(run.data.lamp_coins)) if refresh.disabled else "") \
-		+ "补充补给并更换装备和遗器。本场商店每次刷新后，下次刷新费用增加 1 灯铢。"
 	add_child(HSeparator.new())
 
 	var body := HBoxContainer.new()
@@ -102,11 +86,12 @@ func setup(expedition: RefCounted, actor_id: String, stock: Dictionary, width: f
 	catalog_title = _label(tools, "", 17, INK)
 	catalog_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var filters := ButtonGroup.new()
-	for key in FILTERS:
-		var filter := _button(tools, FILTERS[key], _change_category.bind(key))
-		filter.custom_minimum_size.y = 32
-		_toggle(filter, filters)
-		filter_buttons[key] = filter
+	if not buying:
+		for key in FILTERS:
+			var filter := _button(tools, FILTERS[key], _change_category.bind(key))
+			filter.custom_minimum_size.y = 32
+			_toggle(filter, filters)
+			filter_buttons[key] = filter
 	catalog_scroll = _scroll(left)
 	grid = GridContainer.new()
 	grid.name = "ShopGrid"
@@ -123,10 +108,10 @@ func setup(expedition: RefCounted, actor_id: String, stock: Dictionary, width: f
 	var footer := HBoxContainer.new()
 	footer.add_theme_constant_override("separation", 12)
 	add_child(footer)
-	var back := "离开商店" if on_journey else "查看结局" if run.data.status == "won" else "返回远征"
-	_button(footer, back, func(): return_requested.emit())
+	_button(footer, "返回货架", func(): return_requested.emit())
 	if not on_journey:
 		_button(footer, "查看战利品", func(): loot_requested.emit())
+		_button(footer, "查看结局" if run.data.status == "won" else "返回远征", func(): leave_requested.emit())
 	if not feedback.is_empty():
 		_label(footer, feedback, 15, GOLD, true).size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_render_catalog(resume.get("id", ""))
@@ -184,20 +169,12 @@ func _build_details(parent: HBoxContainer) -> void:
 	for role in ["font_color", "font_hover_color", "font_focus_color", "font_pressed_color"]:
 		confirm.add_theme_color_override(role, Color("1b3029"))
 
-func _change_mode(direction: bool) -> void:
-	if buying == direction:
-		return
-	buying = direction
-	category = "all"
-	_render_catalog(selected.get("id", ""))
-
 func _change_category(key: String) -> void:
 	category = key
 	_render_catalog(selected.get("id", ""))
 
 func _render_catalog(preferred: String) -> void:
-	refresh.visible = buying
-	catalog_title.text = "商店库存" if buying else run.actor(trader).name + "的背包"
+	catalog_title.text = "可招募的伙伴" if buying else run.actor(trader).name + "的背包"
 	for key in filter_buttons:
 		filter_buttons[key].set_pressed_no_signal(key == category)
 	_clear(grid)
@@ -227,7 +204,7 @@ func _card(entry: Dictionary) -> Button:
 	button.accessibility_name = entry.title
 	button.pressed.connect(_show_item.bind(entry))
 	_toggle(button, slot_group)
-	if entry.kind in ["companion", "gear", "spell"]:
+	if entry.kind in ["companion", "gear"]:
 		CardUI.frame(button)
 	var content := VBoxContainer.new()
 	content.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -284,7 +261,7 @@ func _show_item(entry: Dictionary) -> void:
 	_update_order()
 
 func _quote(entry: Dictionary, amount: int = 1, coupon: String = "") -> Dictionary:
-	if entry.kind in ["spell", "companion"]:
+	if entry.kind == "companion":
 		return {"ok": true, "unit_price": entry.base, "additional_unit_price": entry.base, "price": entry.base}
 	return run.shop_quote(entry.base, buying, amount, entry.id if entry.kind == "gear" else "", coupon)
 

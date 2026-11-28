@@ -40,19 +40,19 @@ const RULES = {
 	"banked_ember_box": ["opening", "", "generate", "ember_spell", 1, "开场生成一张「余烬」。"],
 	"rime_thimble": ["opening", "", "generate", "ice_spell", 1, "开场生成一张「冰针」。首次获得时也永久解锁该牌。"],
 	"survey_tally": ["loot", "", "survey", "", 1, "持有期间累计赢过一场普通战和一场精英战后，解锁「冰针」。"],
-	"market_window": ["shop", "", "entry", "", 0, "持有时，商店每轮库存额外展示第二本未解锁的法术牌谱。每轮仍只能买一本。"],
+	"market_window": ["shop", "", "entry", "", 0, "可以在购买前看见这一轮行旅卡包中的五张牌。"],
 	"caution_compass": ["opening", "ambush", "leader_armor", 2, 1, "被伏击、由敌方先手时，主战者开局获得 2 甲。"],
 	"honest_ledger": ["victory", "ordinary", "daily_coin", 2, 1, "每天第一场普通战胜利后多得 2 灯铢。"],
 	"terrain_caliper": ["move", "cross_columns,partner", "armor", 2, 1, "首次有伙伴从一侧边路横跨到另一侧边路时，为其加 2 甲。"],
 	"uphill_kneepad": ["move", "from_back,own_front", "armor", 1, 1, "第一枚由己方后排走到己方前排的棋子获得 1 甲。"],
 	"milestone_waterbag": ["opening", "wounded_victory", "generate", "mend_spell", 1, "若上场战斗主战者带伤获胜，这场开局生成一张「回春」。"],
-	"bargaining_counter": ["shop", "", "entry", "", 0, "商店法术牌谱减价 2 灯铢。"],
+	"bargaining_counter": ["shop", "", "entry", "", 0, "行旅卡包减价 2 灯铢。"],
 	"fair_weight_seal": ["victory", "guarded_victory", "amount", 1, 1, "用过提供护甲的法术且主战者带甲获胜，多得 1 灯铢。"],
 	"commission_carbon": ["victory", "two_kills", "amount", 2, 1, "击倒至少两枚敌方伙伴后获胜，多得 2 灯铢。"],
 	"farewell_receipt": ["victory", "ally_lost", "amount", 2, 1, "有伙伴倒下后仍获胜，多得 2 灯铢。"],
 	"survey_bonus_stamp": ["loot", "elite,treasure_found", "unlock_next", "", 1, "发现过寻宝遗器后，持有此遗器并赢得精英战可解锁一张新法术，每次远征一次。"],
 	"first_fit_pattern": ["equip", "weapon,partner", "search", "armor_spell", 1, "首次为伙伴装备武器后，从牌库检索第一张提供护甲的法术。"],
-	"price_pair_slip": ["loot", "no_relic", "discount_spell", "", 1, "胜利未掉遗器时，获得下次购买法术牌谱半价的机会，不累积。"],
+	"price_pair_slip": ["loot", "no_relic", "discount_pack", "", 1, "胜利未掉遗器时，下次购买行旅卡包半价，最低 5 灯铢，不累积。"],
 	"breath_reserve": ["after_fatigue", "", "generate", "mend_spell", 1, "第一次疲劳结算后，若主战者仍在场，生成「回春」。"],
 	"tracking_notch": ["hit", "attack,alive_victim", "track", "", 1, "己方第一次普通攻击为存活敌棋留下标记。下一次另一枚己方棋子攻击它时，伤害 +1。"],
 	"ready_sandal_loop": ["deploy", "center_front", "ready_move", 2, 1, "首枚部署在中路前排的伙伴，下一次可横竖移动两格，路径须畅通。"],
@@ -298,8 +298,8 @@ static func _private_effect(b, op: String, value: Variant, c: Dictionary, id: St
 					flags["chess_survey_bonus"] = true
 					return true
 			return false
-		"discount_spell":
-			b.run.data.relic_effect_flags["chess_spell_discount"] = true
+		"discount_pack":
+			b.run.data.relic_effect_flags["chess_pack_discount"] = true
 		_:
 			return false
 	return true
