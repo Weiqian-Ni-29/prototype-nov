@@ -43,7 +43,7 @@ func capture_healing() -> void:
 	await RenderingServer.frame_post_draw
 	root.get_texture().get_image().save_png("user://chess-heal-targeting.png")
 	chess.cells[10].pressed.emit()
-	var healing := chess.healing_effect
+	var healing := chess.stat_gain_effect
 	expect(healing != null, "The selected healing target starts the native animation")
 	if healing != null:
 		if not healing.landed:
@@ -52,6 +52,50 @@ func capture_healing() -> void:
 		expect(healing.numbers[0].get_child(0).text == "生命 +1" and battle.board[10].hp == battle.board[10].hp_max,
 			"The native impact displays the actual point restored")
 		root.get_texture().get_image().save_png("user://chess-heal-impact.png")
+		await healing.released
+	await capture_armor(chess, battle)
+
+func capture_armor(chess: Control, battle: RefCounted) -> void:
+	battle.board[10].hp -= 2
+	battle.board[7] = battle._piece(battle.definition("lorne"), Chess.PLAYER)
+	battle.hands[Chess.PLAYER] = ["broth_card", "ward"]
+	battle.mana[Chess.PLAYER] = 4
+	battle.mana_capacity[Chess.PLAYER] = 4
+	chess.render()
+	chess.hand_buttons[0].pressed.emit()
+	chess.cells[10].pressed.emit()
+	var effect = chess.stat_gain_effect
+	expect(effect != null, "The mixed card starts its native armor and healing effect")
+	if effect != null:
+		await effect.contact
+		await RenderingServer.frame_post_draw
+		expect(effect.has_node("ArmorAmount10") and effect.has_node("HealAmount10"),
+			"The native view places both kinds of floating value on the healed unit")
+		root.get_texture().get_image().save_png("user://chess-armor-healing-impact.png")
+		await effect.released
+	chess.hand_buttons[0].pressed.emit()
+	chess.cells[10].pressed.emit()
+	effect = chess.stat_gain_effect
+	if effect != null:
+		await effect.contact
+		await RenderingServer.frame_post_draw
+		expect(effect.has_node("ArmorAmount7") and effect.has_node("ArmorAmount10"), "The native column effect shows both gains")
+		root.get_texture().get_image().save_png("user://chess-armor-column-impact.png")
+		await effect.released
+	battle.board[7] = {}
+	battle.relic_ids = ["uphill_kneepad"]
+	chess.render()
+	chess.cells[10].pressed.emit()
+	chess.cells[7].pressed.emit()
+	if chess.movement_effect != null:
+		await chess.movement_effect.finished
+	effect = chess.stat_gain_effect
+	expect(effect != null, "The native move leads into the relic's shield effect")
+	if effect != null:
+		await effect.contact
+		await RenderingServer.frame_post_draw
+		expect(effect.has_node("ArmorAmount7") and not effect.has_node("ArmorAmount10"), "The native shield follows the moved piece")
+		root.get_texture().get_image().save_png("user://chess-armor-after-movement.png")
 
 func check_deck_layout(editor: Control) -> void:
 	var original_size := root.content_scale_size

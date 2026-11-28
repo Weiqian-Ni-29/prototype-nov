@@ -8,7 +8,7 @@ signal menu_requested
 const Battle = preload("res://scripts/domain/chess_battle.gd")
 const AttackEffect = preload("res://scripts/presentation/chess_attack_effect.gd")
 const MovementEffect = preload("res://scripts/presentation/chess_movement_effect.gd")
-const HealingEffect = preload("res://scripts/presentation/chess_healing_effect.gd")
+const StatGainEffect = preload("res://scripts/presentation/chess_stat_gain_effect.gd")
 const TargetArrow = preload("res://scripts/presentation/chess_target_arrow.gd")
 const CardHistory = preload("res://scripts/presentation/chess_card_history.gd")
 const Cards = preload("res://scripts/domain/card_catalog.gd")
@@ -89,8 +89,9 @@ var detail_index := -1
 var detail_slot := ""
 var attack_effect: AttackEffect
 var movement_effect: MovementEffect
-var healing_effect: HealingEffect
-var healing_overlay: HealingEffect
+var stat_gain_effect: StatGainEffect
+var stat_gain_overlay: StatGainEffect
+var armor_after_action: Array[Dictionary] = []
 var reduce_movement := false
 var aim_arrow: TargetArrow
 var aim_kind := ""
@@ -213,6 +214,9 @@ func setup(model: RefCounted, scene: Texture2D, reduced_motion: bool = false) ->
 	get_window().mouse_exited.connect(_clear_aim_pointer)
 	card_history.popover.visibility_changed.connect(_history_visibility_changed)
 	render()
+	var opening_armor: Array[Dictionary] = battle.take_armor_gains()
+	if not opening_armor.is_empty():
+		_present_stat_gain({"armor_gains": opening_armor}, Vector2.INF)
 
 func _add_surface(frame: PanelContainer, texture: Texture2D) -> void:
 	var image := TextureRect.new()
@@ -245,7 +249,7 @@ func _show_turn_banner() -> void:
 	turn_banner_tween.tween_callback(turn_banner.hide)
 
 func render(hold_square: int = -1, hold_board: bool = false) -> void:
-	if is_attack_playing() or movement_effect != null or healing_effect != null:
+	if is_attack_playing() or movement_effect != null or stat_gain_effect != null:
 		return
 	var usable: bool = battle.can_act()
 	menu.disabled = false
@@ -281,7 +285,7 @@ func is_attack_playing() -> bool:
 	return attack_effect != null
 
 func is_action_playing() -> bool:
-	return is_attack_playing() or movement_effect != null or healing_effect != null or pending_reveal
+	return is_attack_playing() or movement_effect != null or stat_gain_effect != null or pending_reveal
 
 func present_action() -> void:
 	if is_action_playing():
@@ -291,7 +295,10 @@ func present_action() -> void:
 		event = battle.take_movement()
 	if event.is_empty():
 		event = battle.take_healing()
+	var armor: Array[Dictionary] = battle.take_armor_gains()
 	var count: int = battle.played_cards.size()
+	if not armor.is_empty():
+		event["armor_gains"] = armor
 	if count > revealed_card_count and battle.played_cards[-1].side == Battle.ENEMY:
 		_present_enemy_card(battle.played_cards[-1], event)
 	else:
@@ -301,11 +308,13 @@ func _present_board_event(event: Dictionary, healing_origin: Vector2 = Vector2.I
 	if event.is_empty():
 		render()
 	elif event.has("mover"):
+		armor_after_action.assign(event.get("armor_gains", []))
 		_present_movement(event)
-	elif event.has("restored"):
-		_present_healing(event, healing_origin)
-	else:
+	elif event.has("attacker"):
+		armor_after_action.assign(event.get("armor_gains", []))
 		_present_attack(event)
+	else:
+		_present_stat_gain(event, healing_origin)
 
 func _lock_board_action() -> void:
 	aim_kind = ""
@@ -324,9 +333,16 @@ func _lock_board_action() -> void:
 	_update_enemy_resources()
 
 func _present_attack(event: Dictionary) -> void:
+	for gain in armor_after_action:
+		var uid: int = battle.board[gain.square].uid
+		if uid == event.defender.uid:
+			gain.before = event.armor
+		elif uid == event.attacker.uid and not event.retaliation.is_empty():
+			gain.before = event.retaliation.armor
 	_lock_board_action()
 	for square in cells.size():
-		_render_tile(cells[square], square, "", square == event.from or square == event.target)
+		_render_tile(cells[square], square, "", square == event.from or square == event.target, false,
+			_face_before_gains(square, event))
 		cells[square].disabled = true
 	attack_effect = AttackEffect.new()
 	if event.has("spell"):
@@ -351,37 +367,51 @@ func _present_movement(event: Dictionary) -> void:
 	add_child(movement_effect)
 	movement_effect.finished.connect(_finish_movement)
 	var via: Control = cells[event.via] if event.via >= 0 else null
-	movement_effect.play(event, cells[event.from], cells[event.target], via, battle.board[event.target],
+	movement_effect.play(event, cells[event.from], cells[event.target], via, _face_before_gains(event.target, event),
 		_build_piece_face, reduce_movement)
 
-func _present_healing(event: Dictionary, origin: Vector2) -> void:
-	if origin == Vector2.INF:
+func _face_before_gains(square: int, event: Dictionary) -> Dictionary:
+	var unit: Dictionary = battle.board[square]
+	for gain: Dictionary in event.get("armor_gains", []):
+		if gain.square == square:
+			unit = unit.duplicate()
+			unit.armor = gain.before
+			break
+	for heal: Dictionary in event.get("restored", []):
+		if heal.square == square:
+			unit = unit.duplicate()
+			unit.hp -= heal.amount
+			break
+	return unit
+
+func _present_stat_gain(event: Dictionary, origin: Vector2) -> void:
+	if event.has("restored") and origin == Vector2.INF:
 		origin = _card_aim_point(hand_buttons[event.card_index]) if event.card_index < hand_buttons.size() \
 			else get_global_transform().affine_inverse() * card_history.landing_rect().get_center()
 	_lock_board_action()
 	for square in cells.size():
-		_render_tile(cells[square], square, "", false, true)
+		_render_tile(cells[square], square, "", false, false, _face_before_gains(square, event))
 		cells[square].disabled = true
-	if is_instance_valid(healing_overlay):
-		healing_overlay.hide()
-		healing_overlay.queue_free()
-	healing_effect = HealingEffect.new()
-	healing_overlay = healing_effect
+	if is_instance_valid(stat_gain_overlay):
+		stat_gain_overlay.hide()
+		stat_gain_overlay.queue_free()
+	stat_gain_effect = StatGainEffect.new()
+	stat_gain_overlay = stat_gain_effect
 	_render_hand()
 	_update_draw_counts()
 	_update_mana_display()
-	add_child(healing_effect)
-	healing_effect.contact.connect(_show_healing_result)
-	healing_effect.released.connect(_finish_healing)
-	healing_effect.play(event, origin, cells, reduce_movement)
+	add_child(stat_gain_effect)
+	stat_gain_effect.contact.connect(_show_stat_gain_result)
+	stat_gain_effect.released.connect(_finish_stat_gain)
+	stat_gain_effect.play(event, origin, cells, reduce_movement)
 
-func _show_healing_result() -> void:
+func _show_stat_gain_result() -> void:
 	for square in cells.size():
 		_render_tile(cells[square], square, "")
 		cells[square].disabled = true
 
-func _finish_healing() -> void:
-	healing_effect = null
+func _finish_stat_gain() -> void:
+	stat_gain_effect = null
 	render()
 
 func _hide_turn_banner() -> void:
@@ -392,7 +422,7 @@ func _hide_turn_banner() -> void:
 func _present_enemy_card(play: Dictionary, event: Dictionary) -> void:
 	pending_reveal = true
 	_hide_detail()
-	render(event.get("target", -1), event.has("mover") or event.has("restored"))
+	render(event.get("target", -1), event.has("mover") or event.has("restored") or event.has("armor_gains"))
 	_hide_turn_banner()
 	menu.disabled = true
 	hand_status.text = HAND_GUIDE
@@ -429,13 +459,21 @@ func _finish_attack() -> void:
 	attack_effect.hide()
 	attack_effect.queue_free()
 	attack_effect = null
-	render()
+	_present_armor_after_action()
 
 func _finish_movement() -> void:
 	movement_effect.hide()
 	movement_effect.queue_free()
 	movement_effect = null
-	render()
+	_present_armor_after_action()
+
+func _present_armor_after_action() -> void:
+	var gains := armor_after_action
+	armor_after_action = []
+	if gains.is_empty():
+		render()
+	else:
+		_present_stat_gain({"armor_gains": gains}, Vector2.INF)
 
 func _legal() -> Dictionary:
 	if not battle.can_act():
@@ -638,8 +676,9 @@ func _icon_button(actions: HBoxContainer, node_name: String, label: String, icon
 	button.accessibility_name = label
 	return button
 
-func _render_tile(tile: Button, square: int, action: String, hide_face: bool = false, hold_face: bool = false) -> void:
-	var unit: Dictionary = battle.board[square]
+func _render_tile(tile: Button, square: int, action: String, hide_face: bool = false, hold_face: bool = false,
+		displayed_unit: Dictionary = {}) -> void:
+	var unit: Dictionary = battle.board[square] if displayed_unit.is_empty() else displayed_unit
 	var empty := unit.is_empty()
 	var row := floori(float(square) / Battle.COLS)
 	var col := square % Battle.COLS
