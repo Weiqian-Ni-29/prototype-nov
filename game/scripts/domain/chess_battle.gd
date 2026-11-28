@@ -353,14 +353,26 @@ func _is_slowed(piece: Dictionary) -> bool:
 func _walking_range(piece: Dictionary) -> int:
 	return 1 if _is_slowed(piece) else maxi(int(piece.get("move", 1)), int(piece.get("ready_move", 0)))
 
+func reach_pattern(piece: Dictionary) -> Dictionary:
+	var diagonal: bool = piece.get("diagonal", false)
+	var slowed := _is_slowed(piece)
+	return {
+		"move": _walking_range(piece), "attack": _attack_range(piece),
+		"move_diagonal": diagonal or piece.get("ready_diagonal", false), "attack_diagonal": diagonal,
+		"slowed": slowed, "bend": not slowed and piece.get("bend_move", false)
+	}
+
+static func offset_in_range(dx: int, dy: int, reach: int, diagonal: bool) -> bool:
+	if dx == 0 or dy == 0:
+		return dx + dy > 0 and dx + dy <= reach
+	return diagonal and dx == 1 and dy == 1
+
 func moves(from: int) -> Dictionary:
 	var options := {}
 	if from < 0 or from >= board.size() or board[from].is_empty():
 		return options
 	var actor: Dictionary = board[from]
-	var walking := _walking_range(actor)
-	var slowed := _is_slowed(actor)
-	var range_attack := _attack_range(actor)
+	var pattern := reach_pattern(actor)
 	for target in board.size():
 		var other: Dictionary = board[target]
 		if target == from or other.get("side", -1) == actor.side:
@@ -370,10 +382,11 @@ func moves(from: int) -> Dictionary:
 		var length := dx + dy
 		var straight := dx == 0 or dy == 0
 		var strike := not other.is_empty()
-		var diagonal: bool = actor.get("diagonal", false) or (not strike and actor.get("ready_diagonal", false))
-		var bend: bool = not strike and not slowed and actor.get("bend_move", false) and dx == 1 and dy == 1 and ((_row(target) >= 2) == (actor.side == PLAYER)) \
+		var bend: bool = not strike and pattern.bend and dx == 1 and dy == 1 and ((_row(target) >= 2) == (actor.side == PLAYER)) \
 			and (board[_row(from) * COLS + target % COLS].is_empty() or board[_row(target) * COLS + from % COLS].is_empty())
-		if not (bend or (diagonal and maxi(dx, dy) == 1) or (straight and length <= (range_attack if strike else walking))):
+		var reach: int = pattern.attack if strike else pattern.move
+		var diagonal: bool = pattern.attack_diagonal if strike else pattern.move_diagonal
+		if not bend and not offset_in_range(dx, dy, reach, diagonal):
 			continue
 		if straight and length > 1:
 			var step := floori(float(target - from) / length)

@@ -24,7 +24,8 @@ const SUPPORT = {
 	"support_vanguard": {"name": "远征先锋", "attack": 4, "hp": 5, "armor": 1, "move": 2, "range": 2, "trait": "横竖最多走或攻击两格，路径上的棋子会挡路。"},
 	"support_archer": {"name": "远征弓手", "attack_delivery": "ranged", "attack_projectile": "arrow", "attack": 3, "hp": 4, "armor": 0, "move": 1, "range": 2, "trait": "横竖走一格，可沿无阻挡的直线攻击两格。"},
 	"support_medic": {"name": "远征医师", "attack_delivery": "ranged", "attack": 2, "hp": 4, "armor": 0, "move": 1, "range": 1, "diagonal": true, "heal": 2, "trait": "横竖斜走一格，落位时治疗相邻且缺血最多的友方 2 点生命。"},
-	"support_guard": {"name": "远征卫士", "attack": 2, "hp": 6, "armor": 2, "move": 1, "range": 1, "trait": "横竖走一格，带 2 点护甲登场。"},
+	"support_guard": {"name": "远征卫士", "attack": 2, "hp": 6, "armor": 2, "move": 1, "range": 1,
+		"trait": "横竖走一格，带 2 点护甲登场。", "board_trait": "带 2 点护甲登场。"},
 	"support_caster": {"name": "远征术士", "attack_delivery": "ranged", "attack": 3, "hp": 4, "armor": 0, "move": 1, "range": 1, "trait": "横竖走一格。"},
 }
 const PARTNERS = {
@@ -32,7 +33,8 @@ const PARTNERS = {
 	"lorne": {"attack": 3, "hp": 5, "armor": 0, "range": 2, "trait": "横竖走一格，可沿无阻挡的直线攻击两格。"},
 	"eve": {"attack": 2, "hp": 5, "armor": 0, "diagonal": true, "heal": 3, "trait": "横竖斜走一格。落位时治疗相邻、缺血最多的一名友方 3 点生命。"},
 	"ember": {"attack": 4, "hp": 5, "armor": 0, "trait": "横竖走一格。"},
-	"oathguard": {"attack": 3, "hp": 7, "armor": 3, "trait": "横竖走一格，带着 3 点护甲登场。"},
+	"oathguard": {"attack": 3, "hp": 7, "armor": 3,
+		"trait": "横竖走一格，带着 3 点护甲登场。", "board_trait": "带着 3 点护甲登场。"},
 }
 const ACTIONS = {
 	"blade": {"cost": 1, "name": "巡路短刃", "kind": "weapon", "attack_delivery": "melee", "icon": "trail_blade", "attack": 2, "trait": "仅近战棋子可装备。攻击 +2。替换下来的武器牌回到手牌。"},
