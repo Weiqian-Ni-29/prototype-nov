@@ -63,6 +63,8 @@ func setup(run: RefCounted, trader: String, feedback: String) -> void:
 	shelf.add_child(right)
 	UI.label(right, "遗器货架", 23, UI.GOLD)
 	for id in stock.get("relic_stock", {}):
+		if not Relics.available_in_route(id, run.data.has("journey")):
+			continue
 		var body := UI.panel(right)
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 10)
@@ -94,7 +96,7 @@ func setup(run: RefCounted, trader: String, feedback: String) -> void:
 		copy.size_flags_horizontal = SIZE_EXPAND_FILL
 		chest_row.add_child(copy)
 		UI.label(copy, "遗器包", 18, UI.GOLD)
-		UI.label(copy, "比较候选遗器，带走 1 件", 14, UI.MUTED, true)
+		UI.label(copy, "最多 3 件候选，优先给 2 件常驻，选 1 件", 14, UI.MUTED, true)
 		_offer(chest_row, "购买遗器包", "relic", Packs.RELIC_PRICE, true, waiting, int(run.data.lamp_coins)).name = "BuyRelicPack"
 	else:
 		var status := "本轮遗器包已售罄" if stock.get("relic_pack_sold", false) else "本轮无遗器包"

@@ -108,23 +108,23 @@ func check_shop_refresh() -> void:
 	var wallet: int = run.data.lamp_coins
 	var revision: int = run.data.item_revision
 	var refresh: Callable = run.refresh_shop.bind("hero")
-	expect(run.shop_refresh_cost(first) == 1 and run.commit_item_operation("first-refresh", revision, refresh).ok,
-		"The first refresh costs one lamp coin")
-	expect(run.commit_item_operation("first-refresh", revision, refresh).ok and run.data.lamp_coins == wallet - 1
-		and run.shop_refresh_cost(first) == 2, "A duplicate confirmation cannot refresh or charge twice")
+	expect(run.shop_refresh_cost(first) == 2 and run.commit_item_operation("first-refresh", revision, refresh).ok,
+		"The first refresh costs two lamp coins")
+	expect(run.commit_item_operation("first-refresh", revision, refresh).ok and run.data.lamp_coins == wallet - 2
+		and run.shop_refresh_cost(first) == 3, "A duplicate confirmation cannot refresh or charge twice")
 	expect(run.shop_at(first).stock.is_empty() and run.gear_owned("shop", first).is_empty()
 		and run.shop_at(first).card_pack and run.shop_at(first).relic_stock.size() == 2,
 		"Refresh replenishes the card pack and rolls two relics")
 	expect(purchased in run.gear_owned("actor", "hero"), "Refresh preserves purchases")
-	expect(run.refresh_shop("hero").ok and run.data.lamp_coins == wallet - 3 and run.shop_refresh_cost(first) == 3,
-		"The second refresh costs two lamp coins")
+	expect(run.refresh_shop("hero").ok and run.data.lamp_coins == wallet - 5 and run.shop_refresh_cost(first) == 4,
+		"The second refresh costs three lamp coins")
 	run.data.lamp_coins = 2
 	var before: Dictionary = run.data.duplicate(true)
 	expect(not run.refresh_shop("hero").ok and run.data == before, "A failed refresh leaves currency, goods and cost intact")
 	var saved: bool = run.save_game().ok and run.load_game().ok
 	var stock: Dictionary = run.shop_at(first).relic_stock
 	var previous_stock: Dictionary = before.battle_shop.relic_stock
-	expect(saved and run.shop_refresh_cost(first) == 3 and ("gear:" + purchased) in run.card_deck()
+	expect(saved and run.shop_refresh_cost(first) == 4 and ("gear:" + purchased) in run.card_deck()
 		and stock.size() == previous_stock.size()
 		and stock.keys().all(func(id): return int(stock[id]) == int(previous_stock.get(id, 0))),
 		"Save and load preserve the refreshed stock and price")

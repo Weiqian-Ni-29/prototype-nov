@@ -438,8 +438,8 @@ func check_post_battle_shop() -> void:
 	expect(run.card_deck().size() == deck.size() + 1 and str(run.card_deck().back()).begins_with("gear:"),
 		"The result screen explicitly adds a pack equipment instance to the deck")
 	await click("回商店")
-	await click("刷新库存 · 1 灯铢")
-	expect(run.data.lamp_coins == 11 and run.shop_refresh_cost(shop_cell) == 2
+	await click("刷新库存 · 2 灯铢")
+	expect(run.data.lamp_coins == 10 and run.shop_refresh_cost(shop_cell) == 3
 		and saved_run().battle_shop.refresh_count == 1, "Refresh debits and saves the next price")
 	await click("返回远征")
 	expect(game.modal_layer.get_child_count() == 0 and not run.data.has("battle_shop")

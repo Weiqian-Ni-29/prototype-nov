@@ -102,6 +102,9 @@ const SITES = {
 static func is_active(id: String) -> bool:
 	return DATA.has(id) and DATA[id].hook != "retired"
 
+static func available_in_route(id: String, on_journey: bool) -> bool:
+	return is_active(id) and (not on_journey or id != "caution_compass")
+
 static func current_effect(id: String) -> String:
 	return ChessRelics.effect(id) if is_active(id) else DATA.get(id, {}).get("effect", "")
 

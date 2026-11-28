@@ -62,7 +62,7 @@ func check_checkpoints() -> void:
 	run.save_path = save_path
 	expect(Journey.choose(run, 0, 2).ok, "A valid choice reveals and saves a chest.")
 	var entry := Journey.current(run.data)
-	expect(entry.kind == "chest" and entry.settled and entry.coins_change >= 11 and entry.coins_change <= 18,
+	expect(entry.kind == "chest" and entry.settled and entry.coins_change >= 10 and entry.coins_change <= 13,
 		"High stakes scale the chest reward.")
 	var reload := Run.new()
 	expect(reload.load_game(save_path).ok, "The resolved journey file is readable.")
@@ -184,6 +184,44 @@ func check_card_reward_pool() -> void:
 	expect(offers.size() == 2 and "brace" in offers and "ward" in offers,
 		"Only eligible cards are offered when fewer than three remain.")
 
+func check_cash_rewards() -> void:
+	for fixture in [["battle", 1, 8, 10], ["battle", 2, 13, 16], ["elite", 2, 18, 22]]:
+		var kind: String = fixture[0]
+		var stakes: int = fixture[1]
+		var run := new_run(seed_for(kind, stakes))
+		expect(Journey.choose(run, 0, stakes).ok, "Open a real journey encounter for the cash reward.")
+		var before: int = run.data.lamp_coins
+		var battle := Chess.new()
+		var started := battle.begin(run, run.data.pending_battle, run.card_deck())
+		expect(started.ok, "The selected cash-reward encounter starts normally.")
+		if not started.ok:
+			continue
+		battle.commanders[Chess.ENEMY].hp = 0
+		battle._check_outcome()
+		var credited: int = run.data.pending_victory.coins
+		expect(credited >= fixture[2] and credited <= fixture[3] and run.data.lamp_coins == before + credited
+			and Journey.current(run.data).coins_change == credited,
+			"Battle wallet, victory screen and route history agree with the reward band.")
+	for fixture in [[0, 4, -2], [1, 6, -3]]:
+		var stakes: int = fixture[0]
+		for branch in [2, 3]:
+			var run := new_run(seed_for("event", stakes, 0, branch))
+			expect(Journey.choose(run, 0, stakes).ok
+				and Journey.current(run.data).coins_change == fixture[1 if branch == 3 else 2],
+				"Winning or losing cash in an event records the new amount.")
+	var expedition := new_run(seed_for("elite", 2))
+	var cell: String = expedition.actor("hero").position
+	expedition.unlock_spell("ice_spell")
+	expedition.grant_relic("survey_bonus_stamp", "hero", cell)
+	expedition.claim_relic_reward("journey:chest:previous", "mint_distillate", "hero", cell)
+	expect(Journey.choose(expedition, 0, 2).ok, "Open the elite encounter for the chest-relic trigger.")
+	var elite := Chess.new()
+	if elite.begin(expedition, expedition.data.pending_battle, expedition.card_deck()).ok:
+		elite.commanders[Chess.ENEMY].hp = 0
+		elite._check_outcome()
+	expect(expedition.data.relic_effect_flags.has("chess_survey_bonus") and expedition.data.card_copies.has("ward"),
+		"The stamp awards an unowned collectible on an elite win after the chest, even with Ice Needle already owned.")
+
 func check_victory_card_choice(game: Node, claim_card: bool, finale: bool) -> void:
 	var run: RefCounted = game.run
 	var before: Array = run.card_deck()
@@ -292,6 +330,7 @@ func execute() -> void:
 	check_migration_and_failure()
 	check_battle_exit()
 	check_card_reward_pool()
+	check_cash_rewards()
 	var game := Main.instantiate()
 	root.add_child(game)
 	await process_frame

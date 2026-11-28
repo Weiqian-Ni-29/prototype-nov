@@ -2,6 +2,7 @@ extends RefCounted
 
 const Catalog = preload("res://scripts/domain/catalog.gd")
 const Relics = preload("res://scripts/domain/relic_catalog.gd")
+const Economy = preload("res://scripts/domain/journey_economy.gd")
 
 const STOPS = 7
 # Encounter keys are stable so existing routes keep their order when loaded.
@@ -148,6 +149,12 @@ static func battle_enemies(data: Dictionary, pending: Dictionary) -> Array:
 static func scale(data: Dictionary, amount: int) -> int:
 	return _scaled(amount, encounter(data).choices[int(current(data).choice)].stakes)
 
+static func victory_coins(data: Dictionary, source: String, elite: bool, finale: bool) -> int:
+	var pay := Economy.FINAL_VICTORY if finale else Economy.ELITE_VICTORY if elite else Economy.ORDINARY_VICTORY
+	var roller := _roller(str(int(data.seed)), "battle-coins:" + source)
+	var coins := roller.randi_range(pay.x, pay.y)
+	return coins if finale else scale(data, coins)
+
 static func settle(run: RefCounted, message: String) -> void:
 	var data: Dictionary = run.data
 	var entry := current(data)
@@ -207,7 +214,7 @@ static func _resolve(run: RefCounted, kind: String, roller: RandomNumberGenerato
 			hero.hp = mini(int(hero.hp_max), int(hero.hp) + restoration)
 			message = "你扶正两张湿椅子，坐下歇了一会儿。"
 		"chest":
-			data.lamp_coins += _scaled(roller.randi_range(7, 11), stakes)
+			data.lamp_coins += _scaled(roller.randi_range(Economy.CHEST.x, Economy.CHEST.y), stakes)
 			message = "湿货箱里有一袋灯铢。"
 			var source := "journey:chest:%d" % int(data.journey.step)
 			var relic := _grant_relic(run, source, run.relic_offer(source, Relics.DATA.keys(), 0.25 * SCALES[stakes]))
@@ -244,9 +251,9 @@ static func _event(run: RefCounted, roller: RandomNumberGenerator, stakes: int) 
 				return data.flags.failure_reason
 			return "浮板翻了，你撞伤了胳膊。"
 		2:
-			data.lamp_coins = maxi(0, int(data.lamp_coins) - _scaled(5, stakes))
+			data.lamp_coins = maxi(0, int(data.lamp_coins) - _scaled(Economy.EVENT_LOSS, stakes))
 			return "钱袋落水，几枚灯铢沉了下去。"
-	data.lamp_coins += _scaled(5, stakes)
+	data.lamp_coins += _scaled(Economy.EVENT_GAIN, stakes)
 	return "你捞起一桶酒，桶主给了你几枚灯铢。"
 
 static func _grant_relic(run: RefCounted, source: String, offer: String) -> String:
