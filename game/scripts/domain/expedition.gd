@@ -790,6 +790,41 @@ func save_card_deck(deck: Array) -> Dictionary:
 			data.card_deck = previous
 	return saved
 
+func victory_card_offers(battle_id: String) -> Array[String]:
+	var deck := card_deck()
+	var available := Cards.collection(data.actors, data)
+	var pool := available.filter(func(id): return Cards.is_victory_card(id, data) and deck.count(id) < Cards.limit(id))
+	var roller := RandomNumberGenerator.new()
+	roller.seed = hash("%d:victory-cards:%s" % [int(data.seed), battle_id])
+	var offers: Array[String] = []
+	while not pool.is_empty() and offers.size() < Cards.VICTORY_OFFER_SIZE:
+		offers.append(pool.pop_at(roller.randi_range(0, pool.size() - 1)))
+	return offers
+
+func victory_card_pending() -> bool:
+	var receipt: Dictionary = data.get("pending_victory", {})
+	return not receipt.get("card_offers", []).is_empty() and not receipt.has("card_reward")
+
+func resolve_victory_card(id: String) -> Dictionary:
+	if not victory_card_pending() or data.status not in ["exploring", "won"]:
+		return fail("这场战斗的卡牌奖励已经结算。")
+	var receipt: Dictionary = data.pending_victory
+	var deck := card_deck()
+	if not id.is_empty():
+		if id not in receipt.card_offers:
+			return fail("请选择本场战斗提供的卡牌。")
+		deck.append(id)
+		if not Cards.valid_deck(deck, data.actors, false, data):
+			return fail("这张卡牌现在无法加入卡组。")
+	var previous := data.duplicate(true)
+	if not id.is_empty():
+		data.card_deck = deck
+	receipt.card_reward = id
+	var saved := save_game()
+	if not saved.ok:
+		data = previous
+	return saved
+
 func save_game(path: String = "") -> Dictionary:
 	if path.is_empty():
 		path = save_path
@@ -1113,6 +1148,15 @@ func _validate_save(loaded: Dictionary) -> String:
 			return "胜利结算无效"
 		if result.has("coins") and (not _whole_number(result.coins) or result.coins < 0):
 			return "胜利报酬无效"
+		var offers: Variant = result.get("card_offers", [])
+		if (not offers is Array or offers.size() > Cards.VICTORY_OFFER_SIZE
+				or not offers.all(func(id): return id is String and offers.count(id) == 1 and Cards.is_victory_card(id, loaded))):
+			return "战后卡牌候选无效"
+		if result.has("card_reward"):
+			var card: Variant = result.card_reward
+			if offers.is_empty() or not card is String or (not card.is_empty() and
+					(card not in offers or card not in loaded.get("card_deck", []))):
+				return "战后卡牌领取记录无效"
 	for id in loaded.get("relics", {}):
 		if not Relics.DATA.has(id) or loaded.relics[id] != true:
 			return "未知遗器"
