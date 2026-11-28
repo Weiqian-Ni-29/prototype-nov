@@ -79,6 +79,23 @@ func capture_unit_ranges(chess: Control, battle: RefCounted) -> void:
 	battle.board[6] = {}
 	chess.render()
 	await process_frame
+	var opponent: Dictionary = battle.board[1]
+	battle.board[1] = {}
+	battle.board[7] = opponent
+	chess.render()
+	await process_frame
+	chess.cells[10].pressed.emit()
+	await point_at(chess.cells[7].get_node("PieceFace/Identity/Portrait"))
+	await RenderingServer.frame_post_draw
+	expect(chess.aim_arrow.visible and chess.aim_arrow.valid and chess.aim_arrow.color == ChessView.AIM_TINTS.attack
+		and chess.aim_arrow.shape == ChessView.TargetArrow.Shape.ATTACK and not chess.hover_detail.visible,
+		"Native hover over a legal attack target shows only the filled attack preview")
+	root.get_texture().get_image().save_png("user://chess-attack-hover-preview.png")
+	chess._cancel_aim()
+	battle.board[7] = {}
+	battle.board[1] = opponent
+	chess.render()
+	await process_frame
 
 func capture_armor(chess: Control, battle: RefCounted) -> void:
 	battle.board[10].hp -= 2

@@ -48,7 +48,7 @@ const ENEMY_CARD_HOLD = 1.25
 const ENEMY_CARD_FLIGHT = 0.32
 const CARD_TINTS = {"partner": Color("294639"), "weapon": Color("494033"),
 	"armor": Color("494033"), "accessory": Color("494033"), "spell": Color("3a4659")}
-const AIM_TINTS = {"move": Color("ffd690"), "damage": Color("ffad93"), "relocate": Color("d9bcff"),
+const AIM_TINTS = {"move": Color("ffd690"), "attack": Color("ff806b"), "damage": Color("ffad93"), "relocate": Color("d9bcff"),
 	"heal": Color("a9e9bf")}
 
 var battle: RefCounted
@@ -274,7 +274,7 @@ func render(hold_square: int = -1, hold_board: bool = false) -> void:
 	_update_draw_counts()
 	_update_mana_display()
 	if detail_kind == "unit" and hover_detail.visible:
-		if battle.board[detail_index].is_empty():
+		if selected_square >= 0 or battle.board[detail_index].is_empty():
 			_hide_detail()
 		else:
 			_show_unit_detail(detail_index, detail_slot)
@@ -571,6 +571,20 @@ func _clear_aim_pointer() -> void:
 	aim_keyboard = false
 	_update_aim()
 
+func _square_at_aim_point(point: Vector2) -> int:
+	for index in cells.size():
+		if aim_arrow.rect_in_layer(cells[index]).has_point(point):
+			return index
+	return -1
+
+func _aim_shape(cue: String) -> int:
+	match cue:
+		"attack":
+			return TargetArrow.Shape.ATTACK
+		"move", "relocate":
+			return TargetArrow.Shape.MOVE
+	return TargetArrow.Shape.STANDARD
+
 func _update_aim() -> void:
 	if aim_arrow == null:
 		return
@@ -583,11 +597,8 @@ func _update_aim() -> void:
 		square = cells.find(get_viewport().gui_get_focus_owner())
 	elif aim_pointer != Vector2.INF:
 		point = aim_arrow.get_global_transform_with_canvas().affine_inverse() * aim_pointer
-		for index in cells.size():
-			if aim_arrow.rect_in_layer(cells[index]).has_point(point):
-				square = index
-				break
-	if square < 0 or square == selected_square or aim_targets.get(square) == "attack":
+		square = _square_at_aim_point(point)
+	if square < 0 or square == selected_square:
 		aim_arrow.clear_preview()
 		hand_status.text = _default_hand_status()
 		return
@@ -597,8 +608,9 @@ func _update_aim() -> void:
 		_hide_detail()
 	if turn_banner.visible:
 		_hide_turn_banner()
+	var cue := "attack" if aim_targets.get(square) == "attack" else aim_kind
 	aim_arrow.aim(_aim_origin(), destination, destination.get_center() if aim_keyboard else point,
-		AIM_TINTS[aim_kind], valid, reduce_movement or aim_keyboard)
+		AIM_TINTS[cue], valid, reduce_movement or aim_keyboard, _aim_shape(cue))
 	hand_status.text = HAND_GUIDE if valid else _aim_problem(square)
 
 func _default_hand_status() -> String:
@@ -615,6 +627,10 @@ func _cancel_aim() -> void:
 	selected_card = -1
 	_hide_detail()
 	render()
+	if not aim_keyboard and aim_pointer.is_finite():
+		var square := _square_at_aim_point(aim_arrow.get_global_transform_with_canvas().affine_inverse() * aim_pointer)
+		if square >= 0:
+			_inspect_tile_at(square, get_canvas_transform().affine_inverse() * aim_pointer)
 
 func _input(event: InputEvent) -> void:
 	if aim_arrow == null:
@@ -654,7 +670,8 @@ func _select_tile(square: int) -> void:
 			if selected_card >= 0 else battle.move(selected_square, square)
 		if accepted:
 			if not aim_kind.is_empty() and legal.get(square) != "attack":
-				aim_arrow.confirm(_aim_origin(), aim_arrow.rect_in_layer(cells[square]), AIM_TINTS[aim_kind], reduce_movement)
+				aim_arrow.confirm(_aim_origin(), aim_arrow.rect_in_layer(cells[square]), AIM_TINTS[aim_kind],
+					reduce_movement, _aim_shape(aim_kind))
 			_notify_action()
 		return
 	if square == selected_square:
@@ -1303,7 +1320,8 @@ func _tile_mouse_input(event: InputEvent, square: int) -> void:
 		_inspect_tile_at(square, cells[square].get_global_transform() * event.position)
 
 func _inspect_tile_at(square: int, point: Vector2) -> void:
-	if is_action_playing() or card_history.popover.visible or aim_arrow.visible or battle.board[square].is_empty():
+	if selected_square >= 0 or is_action_playing() or card_history.popover.visible \
+			or aim_arrow.visible or battle.board[square].is_empty():
 		return
 	var slot := ""
 	var rack := cells[square].get_node_or_null("PieceFace/EquipmentSlots")
