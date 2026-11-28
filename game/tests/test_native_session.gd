@@ -293,6 +293,18 @@ func execute() -> void:
 	await process_frame
 	await RenderingServer.frame_post_draw
 	root.get_texture().get_image().save_png("user://chess-deck-editor.png")
+	var accessory_id: String = "gear:" + r.actor("hero").equipment.accessory
+	var accessory_tile := editor._tile(accessory_id) as Button
+	var accessory_row := editor._deck_card(accessory_id) as Button
+	expect(accessory_tile != null and accessory_row != null
+		and accessory_tile.find_children("*", "Label", true, false).any(func(label): return label.text == "旧灯护符")
+		and accessory_row.find_children("*", "Label", true, false).any(func(label): return label.text == "旧灯护符"),
+		"The collection and deck show the common unenhanced accessory by its base name")
+	if accessory_tile != null and accessory_row != null:
+		editor.collection_scroll.ensure_control_visible(accessory_tile)
+		editor.deck_scroll.ensure_control_visible(accessory_row)
+		await RenderingServer.frame_post_draw
+		root.get_texture().get_image().save_png("user://chess-deck-gear-names.png")
 	await check_deck_layout(editor)
 	await check_deck_motion(editor)
 	editor.cost_buttons[8].pressed.emit()

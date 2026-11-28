@@ -73,6 +73,13 @@ func execute() -> void:
 	var upgraded := Cards.owned_definition(blade_id, run.data.actors, run.data)
 	expect(upgraded.level == 1 and upgraded.equip_guard == 1 and run.card_deck() == deck and original.level == 0,
 		"Upgrading a gear instance updates the card without editing its deck slot")
+	expect(original.name == "巡路短刃" and upgraded.name == "巡路短刃 · 普通 +1",
+		"Common gear card names show enhancement only once upgraded")
+	var accessory_id: String = run.actor("hero").equipment.accessory
+	run.data.gear_instances[accessory_id].quality = "rare"
+	expect(Cards.owned_definition("gear:" + accessory_id, run.data.actors, run.data).name == "旧灯护符 · 稀有",
+		"Unenhanced rare cards still show rarity")
+	run.data.gear_instances[accessory_id].quality = "common"
 	var store: String = run.data.start
 	run.data.pending_victory = {"enemies": 1, "members": ["hero"], "revived": [], "relic": ""}
 	run.open_battle_shop()
