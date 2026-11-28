@@ -97,10 +97,10 @@ func click_deck_point(point: Vector2) -> void:
 		root.push_input(event, true)
 
 func check_deck_motion(editor: Control) -> void:
-	editor.search.text = "伊芙"
+	editor.search.text = "砾牙"
 	editor.search.text_changed.emit(editor.search.text)
 	await process_frame
-	var tile := editor.find_child("Collection_eve", true, false) as Button
+	var tile := editor.find_child("Collection_grit", true, false) as Button
 	expect(tile != null, "The encounter collection includes the recruited partner")
 	if tile == null:
 		return
@@ -113,7 +113,7 @@ func check_deck_motion(editor: Control) -> void:
 		return
 	await editor.click_timer.timeout
 	var detail = editor.detail
-	expect(detail != null and detail.frame.scale.x < 1 and detail.heading.text == "伊芙",
+	expect(detail != null and detail.frame.scale.x < 1 and detail.heading.text == "砾牙",
 		"Detail begins at the card at a reduced scale")
 	if detail == null:
 		return
@@ -133,13 +133,13 @@ func check_deck_motion(editor: Control) -> void:
 	await process_frame
 	await process_frame
 	var flight := editor.find_child("DeckCardTransfer", true, false)
-	expect(flight != null and flight.joining and not flight.from_drag and editor.deck.count("eve") == 1,
+	expect(flight != null and flight.joining and not flight.from_drag and editor.deck.count("grit") == 1,
 		"Double-click updates the count while an illustrated card flies into the list")
 	if flight != null:
 		await create_timer(0.13).timeout
 		await RenderingServer.frame_post_draw
 		root.get_texture().get_image().save_png("user://chess-deck-card-flight.png")
-	var deck_row := editor._deck_card("eve") as Button
+	var deck_row := editor._deck_card("grit") as Button
 	if deck_row != null:
 		editor.deck_scroll.ensure_control_visible(deck_row)
 		await process_frame
