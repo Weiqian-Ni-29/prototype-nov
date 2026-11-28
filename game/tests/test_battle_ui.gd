@@ -407,7 +407,7 @@ func check_spell_feedback() -> void:
 	await process_frame
 	await process_frame
 	view.hand_buttons[0].pressed.emit()
-	expect(view.selected_card == -1 and view.hint.text.begins_with("先选") and battle.mana[Chess.PLAYER] == 1,
+	expect(view.selected_card == -1 and view.hand_status.text.begins_with("先选") and battle.mana[Chess.PLAYER] == 1,
 		"Selecting a damage spell before the caster leaves the card and mana untouched")
 	view.cells[7].pressed.emit()
 	view.hand_buttons[0].pressed.emit()
@@ -461,7 +461,7 @@ func check_mobility_spells() -> void:
 		await movement.finished
 	expect(view.cells[6].has_node("PieceFace") and not view.is_action_playing(), "The landed piece is restored to the board")
 	await click(view.hand_buttons[0])
-	expect(view.selected_card == -1 and view.hint.text.begins_with("先选"), "A movement spell asks for a source before selecting the card")
+	expect(view.selected_card == -1 and view.hand_status.text.begins_with("先选"), "A movement spell asks for a source before selecting the card")
 	await click(view.cells[6])
 	await click(view.hand_buttons[0])
 	expect(battle.mana[Chess.PLAYER] == 2 and battle.board[6] == ally and view._legal().get(0) == "move",
@@ -1206,7 +1206,7 @@ func check_mana_display() -> void:
 		and badge.position.x < pike.size.x * 0.5 and badge.position.y < pike.size.y * 0.5,
 		"Hand cards show their cost in the top left")
 	await click(pike)
-	expect(view.selected_card == -1 and "法力不足" in view.hint.text, "Clicking an unaffordable card explains the shortfall")
+	expect(view.selected_card == -1 and "法力不足" in view.hand_status.text, "Clicking an unaffordable card explains the shortfall")
 	battle.mana_capacity[Chess.PLAYER] = 3
 	battle.mana[Chess.PLAYER] = 1
 	battle.hands[Chess.ENEMY] = ["brace"]
@@ -1470,7 +1470,7 @@ func check_target_arrow() -> void:
 	var enemy := view.cells[5]
 	var blocked_point := enemy.get_global_transform_with_canvas() * (enemy.size * Vector2(0.62, 0.43))
 	await move_mouse(blocked_point)
-	expect(arrow.visible and not arrow.valid and view.hint.text == "路径被棋子挡住",
+	expect(arrow.visible and not arrow.valid and view.hand_status.text == "路径被棋子挡住",
 		"An obstructed spell route shows the invalid arrow and explains the blocker")
 	enemy.pressed.emit()
 	expect(view.selected_card == 0 and battle.played_cards.is_empty() and battle.mana[Chess.PLAYER] == 2,
@@ -1513,7 +1513,7 @@ func check_healing_feedback() -> void:
 	view.hand_buttons[0].pressed.emit()
 	var full := view.cells[9]
 	await move_mouse(full.get_global_transform_with_canvas() * (full.size * 0.5))
-	expect(view.aim_arrow.visible and not view.aim_arrow.valid and view.hint.text == "生命已满",
+	expect(view.aim_arrow.visible and not view.aim_arrow.valid and view.hand_status.text == "生命已满",
 		"Full health is an invalid target for a pure healing spell")
 	full.pressed.emit()
 	expect(view.selected_card == 0 and view.stat_gain_effect == null and battle.mana[Chess.PLAYER] == 2,

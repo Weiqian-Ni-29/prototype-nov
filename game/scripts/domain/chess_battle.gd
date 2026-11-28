@@ -56,7 +56,6 @@ var log_lines: Array[String] = []
 var enemy_types: Array = []
 var participants: Array[String] = ["hero"]
 var initial_hero_hp := 0
-var initial_board_hp := 0
 var initial_board_hp_max := 0
 var uid_serial := 0
 var relic_ids: Array = []
@@ -133,7 +132,8 @@ func begin(expedition: RefCounted, encounter: Dictionary, deck: Array) -> Dictio
 		"relic_offer": run.data.battle_offers[source]}, true)
 	run.data.pending_battle = pending.duplicate(true)
 	var inventory_before: Dictionary = run.data.relic_inventory.duplicate()
-	if prep == "bitter_exchange_vial" and ceili(float((int(commander_definition(run).hp) + int(life_seed_active)) * hero.hp) / hero.hp_max) <= 2:
+	var commander := commander_definition(run)
+	if prep == "bitter_exchange_vial" and int(commander.hp) + int(life_seed_active) <= 2:
 		return {"ok": false, "message": "主战者生命不足，不能携带苦酿换息瓶。"}
 	var revision_before: int = int(run.data.item_revision)
 	if not prep.is_empty():
@@ -148,13 +148,10 @@ func begin(expedition: RefCounted, encounter: Dictionary, deck: Array) -> Dictio
 	for square in COLS * ROWS:
 		board.append({})
 	var boss_type: String = "war_god" if final_battle else str(types[0])
-	var commander_card := commander_definition(run)
-	board[10] = _piece(commander_card, PLAYER, true)
+	board[10] = _piece(commander, PLAYER, true)
 	board[1] = _piece(enemy_definition(run, boss_type, true, difficulty), ENEMY, true)
 	commanders.assign([board[10], board[1]])
 	initial_hero_hp = int(hero.hp)
-	board[10].hp = maxi(1, ceili(float(board[10].hp_max * hero.hp) / hero.hp_max))
-	initial_board_hp = int(board[10].hp)
 	initial_board_hp_max = int(board[10].hp_max)
 	var roller := RandomNumberGenerator.new()
 	roller.seed = hash("%d:card-battle:%s:%d" % [int(run.data.seed), source, int(run.data.battles)])
@@ -164,7 +161,7 @@ func begin(expedition: RefCounted, encounter: Dictionary, deck: Array) -> Dictio
 		_ensure_opening_attack()
 	piles[ENEMY] = _enemy_deck(types, boss_type, roller)
 	var before_opening := _card_board_snapshot()
-	before_opening[10].armor = commander_card.armor
+	before_opening[10].armor = commander.armor
 	_draw(PLAYER, Cards.OPENING_HAND)
 	_draw(ENEMY, Cards.OPENING_HAND)
 	_relic("opening")
@@ -254,7 +251,8 @@ static func enemy_definition(expedition: RefCounted, id: String, leader: bool = 
 	if tier < 0:
 		var cell: String = expedition.actor("hero").position
 		tier = difficulty_tier(expedition.exploration_percent(), is_elite_encounter(expedition, cell), id == "war_god")
-	var hp := maxi(4, roundi(float(source.hp) / (13.0 if leader else 19.0)))
+	var base_hp := int(source.hp_max) if npc else int(source.hp)
+	var hp := maxi(4, roundi(float(base_hp) / (13.0 if leader else 19.0)))
 	var attack := maxi(2, roundi(float(source.attack) / 7.0))
 	var armor := 1 if leader or not ranged else 0
 	var reach := 2 if ranged else 1
@@ -1166,9 +1164,8 @@ func _finish(result: String) -> void:
 		return
 	outcome = result
 	var hero: Dictionary = run.actor("hero")
-	var extra_max := int(commanders[PLAYER].hp_max) - initial_board_hp_max
-	var change := int(commanders[PLAYER].hp) - initial_board_hp - extra_max
-	var scaled := floori(float(change * hero.hp_max) / maxi(1, initial_board_hp_max))
+	var health_change := int(commanders[PLAYER].hp) - int(commanders[PLAYER].hp_max)
+	var scaled := floori(float(health_change * hero.hp_max) / maxi(1, initial_board_hp_max))
 	var on_journey := pending.has("journey_step")
 	if on_journey and not final_battle and scaled < 0:
 		scaled = -Journey.scale(run.data, -scaled)

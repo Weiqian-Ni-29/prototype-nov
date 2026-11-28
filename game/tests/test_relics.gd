@@ -62,6 +62,22 @@ func check_effects(run: RefCounted) -> void:
 		if Relics.is_active(id):
 			expect(not Relics.current_effect(id).is_empty(), "Every active relic has a chess effect: " + id)
 
+func check_preparation_health(run: RefCounted) -> void:
+	run.new_run(20261104, "wayfarer")
+	var hero: Dictionary = run.actor("hero")
+	hero.hp = 1
+	var cell: String = hero.position
+	run.data.tiles[cell].enemies = ["boar"]
+	run.grant_relic("bitter_exchange_vial", "hero", cell)
+	run.prepared_relic = "bitter_exchange_vial"
+	var combat := Battle.new()
+	var encounter := {"position": cell, "origin": cell, "ambush": false, "npc": ""}
+	var started := combat.begin(run, encounter, run.card_deck())
+	expect(started.ok and combat.commanders[Battle.PLAYER].hp == combat.commanders[Battle.PLAYER].hp_max - 2
+		and combat.hands[Battle.PLAYER].size() == Cards.OPENING_HAND + 2
+		and not run.data.relic_inventory.has("bitter_exchange_vial"),
+		"The prepared vial spends two fresh combat health and draws two cards even when journey health is low")
+
 func check_battle_drop(run: RefCounted) -> void:
 	var seed_value = 1
 	run.new_run(seed_value, "wayfarer")
@@ -135,6 +151,7 @@ func execute() -> void:
 	run.save_path = "user://test-relic-domain.json"
 	expect(Relics.REMOVED_WEATHER_RELICS.all(func(id): return not Relics.DATA.has(id)), "Weather relics are absent from the catalog")
 	check_effects(run)
+	check_preparation_health(run)
 	check_battle_drop(run)
 	await check_victory_receipt(run.save_path)
 	await check_backpack()

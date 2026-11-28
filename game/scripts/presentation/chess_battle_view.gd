@@ -21,6 +21,8 @@ const ARMOR_ICON = preload("res://assets/ui/chess-armor.png")
 const RETREAT_ICON = preload("res://assets/ui/chess-retreat.svg")
 const MENU_ICON = preload("res://assets/ui/story-main-menu.svg")
 const CARD_BACK = preload("res://assets/ui/lantern-card-back.webp")
+const BOARD_SURFACE = preload("res://assets/ui/battle-board-slate.webp")
+const HAND_SURFACE = preload("res://assets/ui/battle-hand-cloth.webp")
 const MANA_CRYSTAL = preload("res://assets/ui/mana-crystal.png")
 const MANA_LIT = Color("8deaff")
 const MANA_SPENT = Color("63798d")
@@ -31,6 +33,7 @@ const SLOT_LABELS = {"weapon": "武器", "armor": "护甲", "accessory": "饰品
 const SLOT_ICONS = {"weapon": "trail_blade", "armor": "padded_coat", "accessory": "lamp_charm"}
 const HAND_CARD_WIDTH = 114.0
 const HAND_CARD_HEIGHT = HAND_CARD_WIDTH * 7.0 / 5.0
+const HAND_GUIDE = "点牌抬起 · 选择高亮目标"
 const CARD_STAT_SIZE = 29
 const DECK_CARD_SIZE = Vector2(84.0, 84.0 * 7.0 / 5.0)
 const DECK_STACK_OFFSET = Vector2(4, 3)
@@ -54,7 +57,6 @@ var turn_banner: PanelContainer
 var turn_banner_text: Label
 var turn_banner_tween: Tween
 var displayed_turn := -1
-var hint: Label
 var retreat: Button
 var menu: Button
 var end_turn_button: Button
@@ -69,6 +71,7 @@ var pile: Label
 var deck_layers: Array[TextureRect] = []
 var empty_deck: Panel
 var hand_label: Label
+var hand_status: Label
 var hand_buttons: Array[Button] = []
 var hand_ids: Array = []
 var hand_generation := 0
@@ -93,7 +96,6 @@ var reduce_movement := false
 var aim_arrow: TargetArrow
 var aim_kind := ""
 var aim_targets := {}
-var aim_hint := ""
 var aim_pointer := Vector2.INF
 var aim_keyboard := false
 var card_history: CardHistory
@@ -136,13 +138,19 @@ func setup(model: RefCounted, scene: Texture2D, reduced_motion: bool = false) ->
 	var board_panel := UI.panel(battlefield, Color("203b32"))
 	var board_frame := board_panel.get_parent() as Control
 	board_frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var grid_frame := PanelContainer.new()
+	grid_frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	grid_frame.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
+	grid_frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	board_panel.add_child(grid_frame)
+	_add_surface(grid_frame, BOARD_SURFACE)
 	var grid := GridContainer.new()
 	grid.name = "ChessGrid"
 	grid.columns = Battle.COLS
 	grid.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	grid.add_theme_constant_override("h_separation", 0)
 	grid.add_theme_constant_override("v_separation", 0)
-	board_panel.add_child(grid)
+	grid_frame.add_child(grid)
 	for square in Battle.ROWS * Battle.COLS:
 		var tile := UI.button(grid, "", _select_tile.bind(square))
 		tile.name = "ChessSquare%d" % square
@@ -155,17 +163,18 @@ func setup(model: RefCounted, scene: Texture2D, reduced_motion: bool = false) ->
 		tile.focus_entered.connect(_refresh_aim_after_layout)
 		cells.append(tile)
 	grid.resized.connect(_refresh_aim_after_layout)
-	hint = UI.label(board_panel, "", 15, UI.GOLD, true)
 	_build_battle_controls(battlefield)
 	card_history.setup(self, cells)
 
-	var footer := UI.panel(layout)
+	var footer := UI.panel(layout, Color("20372f"), Color("796d50"))
+	_add_surface(footer.get_parent() as PanelContainer, HAND_SURFACE)
 	var hand_header := HBoxContainer.new()
 	footer.add_child(hand_header)
 	hand_label = UI.label(hand_header, "", 18, UI.GOLD)
 	hand_label.name = "ChessHandCount"
 	hand_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	UI.label(hand_header, "点牌抬起 · 选择高亮目标", 14, UI.MUTED)
+	hand_status = UI.label(hand_header, HAND_GUIDE, 14, UI.MUTED)
+	hand_status.name = "ChessHandStatus"
 	var hand_table := HBoxContainer.new()
 	footer.add_child(hand_table)
 	hand = Control.new()
@@ -209,6 +218,14 @@ func setup(model: RefCounted, scene: Texture2D, reduced_motion: bool = false) ->
 	if not opening_armor.is_empty():
 		_present_stat_gain({"armor_gains": opening_armor}, Vector2.INF)
 
+func _add_surface(frame: PanelContainer, texture: Texture2D) -> void:
+	var image := TextureRect.new()
+	image.texture = texture
+	image.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	image.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	frame.add_child(image)
+	frame.move_child(image, 0)
+
 func _show_turn_banner() -> void:
 	if not battle.outcome.is_empty():
 		turn_banner.hide()
@@ -243,39 +260,12 @@ func render(hold_square: int = -1, hold_board: bool = false) -> void:
 	var picked := _selected_card_definition()
 	aim_kind = _aim_kind(picked)
 	aim_targets = legal
-	var equipment_slot := Cards.equipment_slot(picked)
 	for square in cells.size():
 		if hold_board or square == hold_square:
 			cells[square].disabled = true
 			continue
 		_render_tile(cells[square], square, legal.get(square, ""))
-	if selected_card >= 0:
-		if equipment_slot == "weapon":
-			var required := Cards.attack_type(picked)
-			hint.text = "当前没有可装备的%s棋子。" % required if legal.is_empty() \
-				else "仅%s棋子可装备。替换下来的武器牌会回到手牌。" % required
-		elif Cards.requires_spell_source(picked):
-			hint.text = "%s施放「%s」。" % [battle.board[selected_square].name, picked.name]
-			if legal.is_empty():
-				hint.text += " 这枚棋子没有合法目标，可改选友方棋子。"
-			else:
-				hint.text += " 选择高亮空格。" if picked.has("relocate") else " 选择高亮敌棋。"
-		elif Cards.is_healing_card(picked):
-			hint.text = "选择高亮友方棋子施放「%s」。" % picked.name if not legal.is_empty() else "当前没有「%s」的合法目标。" % picked.name
-		else:
-			hint.text = "选择高亮棋子装备，替换下来的装备牌会回到手牌。" if not equipment_slot.is_empty() else "选择高亮目标出牌。"
-	elif selected_square >= 0:
-		hint.text = "已选中%s。%s" % [battle.board[selected_square].name,
-			"可选高亮格走棋，或点手牌施法。" if battle.can_move_piece() else "可点手牌施法。"]
-	elif not usable:
-		hint.text = ""
-		if battle.turn == Battle.ENEMY:
-			var message: String = battle.last_enemy_action.get("message", "")
-			hint.text = "敌方行动中。" if message.is_empty() else "敌方 · " + message
-	elif not battle.can_move_piece():
-		hint.text = "本回合已走棋。可继续出牌，施法时先选友方棋子。"
-	else:
-		hint.text = "可出牌，或选一枚己方棋子移动或普攻。"
+	hand_status.text = _default_hand_status()
 	_render_hand()
 	_update_enemy_resources()
 	_update_draw_counts()
@@ -289,7 +279,6 @@ func render(hold_square: int = -1, hold_board: bool = false) -> void:
 		revealed_card_count = battle.played_cards.size()
 		card_history.show_through(battle.battle_history)
 	_show_turn_banner()
-	aim_hint = hint.text
 	_update_aim()
 
 func is_attack_playing() -> bool:
@@ -309,8 +298,6 @@ func present_action() -> void:
 	var armor: Array[Dictionary] = battle.take_armor_gains()
 	var count: int = battle.played_cards.size()
 	if not armor.is_empty():
-		if event.is_empty() and count > revealed_card_count:
-			event["card"] = battle.played_cards[-1].card.name
 		event["armor_gains"] = armor
 	if count > revealed_card_count and battle.played_cards[-1].side == Battle.ENEMY:
 		_present_enemy_card(battle.played_cards[-1], event)
@@ -332,6 +319,7 @@ func _present_board_event(event: Dictionary, healing_origin: Vector2 = Vector2.I
 func _lock_board_action() -> void:
 	aim_kind = ""
 	aim_arrow.clear_preview()
+	hand_status.text = HAND_GUIDE
 	_hide_detail()
 	_hide_turn_banner()
 	menu.disabled = true
@@ -352,8 +340,6 @@ func _present_attack(event: Dictionary) -> void:
 		elif uid == event.attacker.uid and not event.retaliation.is_empty():
 			gain.before = event.retaliation.armor
 	_lock_board_action()
-	hint.text = "%s 对 %s 释放「%s」" % [event.attacker.name, event.defender.name, event.spell] if event.has("spell") \
-		else "%s 攻击 %s" % [event.attacker.name, event.defender.name]
 	for square in cells.size():
 		_render_tile(cells[square], square, "", square == event.from or square == event.target, false,
 			_face_before_gains(square, event))
@@ -370,10 +356,6 @@ func _present_attack(event: Dictionary) -> void:
 
 func _present_movement(event: Dictionary) -> void:
 	_lock_board_action()
-	var destination := Battle.square_name(event.target)
-	hint.text = "%s 移动到%s" % [event.mover.name, destination]
-	if not event.spell.is_empty():
-		hint.text = "%s 借「%s」移动到%s" % [event.mover.name, event.spell, destination]
 	for square in cells.size():
 		_render_tile(cells[square], square, "", square == event.from or square == event.target, true)
 		cells[square].disabled = true
@@ -407,7 +389,6 @@ func _present_stat_gain(event: Dictionary, origin: Vector2) -> void:
 		origin = _card_aim_point(hand_buttons[event.card_index]) if event.card_index < hand_buttons.size() \
 			else get_global_transform().affine_inverse() * card_history.landing_rect().get_center()
 	_lock_board_action()
-	hint.text = "使用「%s」" % event.card if event.has("card") else "护盾成形中"
 	for square in cells.size():
 		_render_tile(cells[square], square, "", false, false, _face_before_gains(square, event))
 		cells[square].disabled = true
@@ -420,20 +401,14 @@ func _present_stat_gain(event: Dictionary, origin: Vector2) -> void:
 	_update_draw_counts()
 	_update_mana_display()
 	add_child(stat_gain_effect)
-	stat_gain_effect.contact.connect(_show_stat_gain_result.bind(event))
+	stat_gain_effect.contact.connect(_show_stat_gain_result)
 	stat_gain_effect.released.connect(_finish_stat_gain)
 	stat_gain_effect.play(event, origin, cells, reduce_movement)
 
-func _show_stat_gain_result(event: Dictionary) -> void:
-	var recovery: Array[String] = []
-	for result: Dictionary in event.get("armor_gains", []):
-		recovery.append("%s护甲 +%d" % [result.name, result.amount])
-	for result: Dictionary in event.get("restored", []):
-		recovery.append("%s回复 %d 点生命" % [result.name, result.amount])
+func _show_stat_gain_result() -> void:
 	for square in cells.size():
 		_render_tile(cells[square], square, "")
 		cells[square].disabled = true
-	hint.text = " · ".join(recovery)
 
 func _finish_stat_gain() -> void:
 	stat_gain_effect = null
@@ -450,9 +425,7 @@ func _present_enemy_card(play: Dictionary, event: Dictionary) -> void:
 	render(event.get("target", -1), event.has("mover") or event.has("restored") or event.has("armor_gains"))
 	_hide_turn_banner()
 	menu.disabled = true
-	hint.text = "敌方打出「%s」" % play.card.name
-	if event.is_empty():
-		hint.text += " · " + CardHistory.summary(play, 1).replace("\n", " · ")
+	hand_status.text = HAND_GUIDE
 	reveal_card = Panel.new()
 	reveal_card.name = "EnemyCardReveal"
 	reveal_card.z_index = 50
@@ -583,7 +556,7 @@ func _update_aim() -> void:
 				break
 	if square < 0 or square == selected_square or aim_targets.get(square) == "attack":
 		aim_arrow.clear_preview()
-		hint.text = aim_hint
+		hand_status.text = _default_hand_status()
 		return
 	var destination := aim_arrow.rect_in_layer(cells[square])
 	var valid := aim_targets.has(square)
@@ -593,7 +566,10 @@ func _update_aim() -> void:
 		_hide_turn_banner()
 	aim_arrow.aim(_aim_origin(), destination, destination.get_center() if aim_keyboard else point,
 		AIM_TINTS[aim_kind], valid, reduce_movement or aim_keyboard)
-	hint.text = "可确认 · %s" % Battle.square_name(square) if valid else _aim_problem(square)
+	hand_status.text = HAND_GUIDE if valid else _aim_problem(square)
+
+func _default_hand_status() -> String:
+	return "当前没有合法目标。" if selected_card >= 0 and aim_targets.is_empty() else HAND_GUIDE
 
 func _aim_problem(square: int) -> String:
 	var reason: String = battle.targeting_problem(selected_square, square, _selected_card_definition())
@@ -653,10 +629,10 @@ func _select_tile(square: int) -> void:
 		return
 	var unit: Dictionary = battle.board[square]
 	if unit.get("side", -1) == Battle.PLAYER and not Cards.weapon_fits(picked, unit):
-		hint.text = "「%s」仅%s棋子可装备。" % [picked.name.get_slice(" · ", 0), Cards.attack_type(picked)]
+		hand_status.text = "「%s」仅%s棋子可装备。" % [picked.name.get_slice(" · ", 0), Cards.attack_type(picked)]
 		return
 	if not aim_kind.is_empty() and (unit.get("side", -1) != Battle.PLAYER or selected_card >= 0 and not needs_source):
-		hint.text = _aim_problem(square)
+		hand_status.text = _aim_problem(square)
 		return
 	if not unit.is_empty():
 		selected_card = -1
@@ -668,13 +644,13 @@ func _select_card(index: int) -> void:
 		return
 	var card: Dictionary = battle.definition(hand_ids[index])
 	if card.cost > battle.mana[Battle.PLAYER]:
-		hint.text = "法力不足 · 需要 %d 点，当前 %d 点。" % [card.cost, battle.mana[Battle.PLAYER]]
+		hand_status.text = "法力不足 · 需要 %d 点，当前 %d 点。" % [card.cost, battle.mana[Battle.PLAYER]]
 		return
 	if Cards.requires_spell_source(card):
 		if selected_square < 0:
 			selected_card = -1
 			render()
-			hint.text = "先选一枚友方棋子，再选择「%s」。" % card.name
+			hand_status.text = "先选一枚友方棋子，再选择「%s」。" % card.name
 			return
 	else:
 		selected_square = -1
@@ -712,6 +688,7 @@ func _render_tile(tile: Button, square: int, action: String, hide_face: bool = f
 	var border := Color("a48a69") if row < 2 else Color("7f9b86")
 	var enemy_action: Dictionary = battle.last_enemy_action
 	var showcased: bool = pending_reveal and battle.played_cards[-1].effects.any(func(result): return result.square == square)
+	var enemy_target: bool = showcased or not hide_face and square == enemy_action.get("target", -1)
 	if not empty and not hide_face:
 		tint = tint.lightened(0.05)
 		border = UI.GOLD
@@ -723,12 +700,14 @@ func _render_tile(tile: Button, square: int, action: String, hide_face: bool = f
 	elif not action.is_empty():
 		tint = Color("426e56")
 		border = UI.GREEN
-	elif showcased or not hide_face and square == enemy_action.get("target", -1):
+	elif enemy_target:
 		tint = tint.lightened(0.14)
 		border = UI.ORANGE
 	elif not hide_face and square == enemy_action.get("from", -1):
 		border = Color("c99264")
-	var style := UI.box(tint, border, 0, 0)
+	var highlighted := square == selected_square or not action.is_empty() or enemy_target
+	var opacity := 0.80 if highlighted else 0.53 if empty else 0.72
+	var style := UI.box(Color(tint, opacity), border, 0, 0)
 	# An occupied square owns its edge against an empty one. For matching neighbors,
 	# only the square on the left or above draws the shared edge.
 	var left_edge: bool = col == 0 or (not empty and battle.board[square - 1].is_empty())
@@ -744,7 +723,7 @@ func _render_tile(tile: Button, square: int, action: String, hide_face: bool = f
 	for state in ["normal", "pressed", "disabled"]:
 		tile.add_theme_stylebox_override(state, style)
 	var hover_style := style.duplicate() as StyleBoxFlat
-	hover_style.bg_color = tint.lightened(0.09)
+	hover_style.bg_color = Color(tint.lightened(0.09), opacity)
 	tile.add_theme_stylebox_override("hover", hover_style)
 	tile.disabled = not battle.can_act() or empty and action.is_empty() and aim_kind.is_empty()
 	if hold_face and not empty and not hide_face:
@@ -829,10 +808,16 @@ func _build_piece_face(tile: Control, unit: Dictionary, action: String) -> void:
 	_stat_badge(tile, "Armor", ARMOR_ICON, unit.armor, Control.PRESET_TOP_RIGHT)
 	var tag := UI.attack_tag(tile, unit)
 	tag.set_anchors_and_offsets_preset(Control.PRESET_CENTER_RIGHT, Control.PRESET_MODE_MINSIZE, STAT_INSET + 2)
-	# At the minimum tile height the two stat shields nearly meet.
-	var fit_tag := func(): tag.visible = tile.size.y >= 2 * (STAT_SIZE + STAT_INSET) + tag.get_combined_minimum_size().y + 4
-	tile.resized.connect(fit_tag)
+	var fit_tag := _fit_attack_tag.bind(tile)
+	if not tile.resized.is_connected(fit_tag):
+		tile.resized.connect(fit_tag)
 	fit_tag.call()
+
+func _fit_attack_tag(tile: Control) -> void:
+	var tag := tile.get_node_or_null("AttackType") as Control
+	if tag != null:
+		# At the minimum tile height the two stat shields nearly meet.
+		tag.visible = tile.size.y >= 2 * (STAT_SIZE + STAT_INSET) + tag.get_combined_minimum_size().y + 4
 
 func _slot_icon(unit: Dictionary, slot: String) -> String:
 	return "chess_bow" if slot == "weapon" and Cards.is_ranged(unit) else SLOT_ICONS[slot]
@@ -1026,6 +1011,8 @@ func _build_deck(parent: HBoxContainer) -> void:
 		deck_layers.push_front(layer)
 	pile = UI.label(column, "", 14, UI.INK)
 	pile.name = "ChessPile"
+	pile.add_theme_color_override("font_outline_color", Color("132923"))
+	pile.add_theme_constant_override("outline_size", 3)
 	pile.custom_minimum_size.y = 40
 	pile.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 
