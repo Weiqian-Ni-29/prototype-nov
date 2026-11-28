@@ -20,13 +20,14 @@ var tiles: Array[Button]
 var launch: Vector2
 var target: int
 var reduced: bool
+var numbers_only: bool
 var elapsed := 0.0
 var landed := false
 var land_time: float
 var numbers: Array[PanelContainer] = []
 var number_groups := {}
 
-func play(event: Dictionary, start: Vector2, board_tiles: Array[Button], reduce: bool) -> void:
+func play(event: Dictionary, start: Vector2, board_tiles: Array[Button], reduce: bool, only_numbers: bool = false) -> void:
 	name = "ChessStatGainEffect"
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	z_index = 30
@@ -37,11 +38,12 @@ func play(event: Dictionary, start: Vector2, board_tiles: Array[Button], reduce:
 	launch = start
 	target = event.get("target", -1)
 	reduced = reduce
-	land_time = 0.0 if reduced else (FLIGHT if armor_gains.is_empty() else SHIELD_FORM)
+	numbers_only = only_numbers
+	land_time = 0.0 if reduced or numbers_only else (FLIGHT if armor_gains.is_empty() else SHIELD_FORM)
 	var release_time := 0.11 if reduced else RELEASE
 
 	var animation := create_tween()
-	if reduced:
+	if is_zero_approx(land_time):
 		_land()
 	else:
 		animation.tween_method(_animate, 0.0, land_time, land_time)
@@ -111,7 +113,7 @@ func _animate(time: float) -> void:
 	queue_redraw()
 
 func _draw() -> void:
-	if tiles.is_empty():
+	if tiles.is_empty() or numbers_only:
 		return
 	if not landed:
 		var progress := smoothstep(0.0, land_time, elapsed)
