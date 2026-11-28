@@ -246,7 +246,7 @@ static func _event(run: RefCounted, roller: RandomNumberGenerator, stakes: int) 
 				var companion: Dictionary = run.actor(id)
 				companion.position = hero.position
 				var result: Dictionary = run.join_companion(id, "hero")
-				data.card_deck = run.card_deck() + [id]
+				run.add_companion_card(id)
 				data.item_revision += 1
 				var message := "你拉起落水的%s。对方决定一起找出口。" % companion.name
 				if not result.relic.is_empty():
