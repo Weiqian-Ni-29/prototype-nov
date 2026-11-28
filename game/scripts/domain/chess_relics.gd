@@ -92,10 +92,15 @@ static func fire(b, event: String, context: Dictionary) -> void:
 		if not conditions.is_empty() and not Array(conditions.split(",")).all(func(tag): return _condition(b, tag, context)):
 			continue
 		b.relic_used[id] = int(b.relic_used.get(id, 0)) + 1
+		var visible_trigger: bool = not b.public_preview and event not in ["victory", "loot"]
+		var before: Array[Dictionary] = []
+		if visible_trigger and b.history_action.is_empty():
+			before = b._card_board_snapshot()
 		if not _apply(b, rule[2], rule[3], context, id):
 			b.relic_used[id] -= 1
-		elif not b.public_preview and event not in ["victory", "loot"]:
+		elif visible_trigger:
 			b._log("遗器触发：" + b.relic_name(id))
+			b.record_relic(id, before)
 	if event == "attack":
 		var attacker: Dictionary = context.unit
 		var victim: Dictionary = context.victim
@@ -112,9 +117,18 @@ static func fire(b, event: String, context: Dictionary) -> void:
 				context.unit.armor += 1
 				break
 	elif not b.public_preview and event == "turn_end" and b.prep == "stillwater_stone" and b.round_number == 1:
-		b._heal(b.commanders[0], 2, "relic")
+		_preparation_heal(b, 2)
 	elif event == "turn_start" and b.prep == "patient_recovery_oil" and b.round_number <= 2:
-		b._heal(b.commanders[0], 1, "relic")
+		_preparation_heal(b, 1)
+
+static func _preparation_heal(b, amount: int) -> void:
+	var previous_hp: int = b.commanders[0].hp
+	var before: Array[Dictionary] = []
+	if not b.public_preview:
+		before = b._card_board_snapshot()
+	b._heal(b.commanders[0], amount, "relic")
+	if not b.public_preview and b.commanders[0].hp > previous_hp:
+		b.record_relic(b.prep, before)
 
 static func _condition(b, tag: String, c: Dictionary) -> bool:
 	var unit: Dictionary = c.get("unit", {})
