@@ -281,6 +281,83 @@ func check_equipment_replacement() -> void:
 	expect(not battle.play(0, 10) and unit.hp_max == base_hp_max + 1 and battle.hands[Chess.PLAYER] == [stronger_charm],
 		"An unaffordable replacement leaves the equipment and hand intact")
 
+func check_equipment_feedback() -> void:
+	var battle = fixture()
+	var armor := "gear:" + Items.add_gear(battle.run.data, "frontier_guard_armor", "common", "actor", "hero")
+	var charm_uid := Items.add_gear(battle.run.data, "frontier_guard_accessory", "common", "actor", "hero")
+	battle.run.data.gear_instances[charm_uid].enhance_level = 3
+	var charm := "gear:" + charm_uid
+	battle.hands[Chess.PLAYER] = ["blade", armor, charm, "coat", "pike"]
+	battle.mana[Chess.PLAYER] = 10
+	battle.mana_capacity[Chess.PLAYER] = 10
+	battle.board[10].hp -= 3
+	battle.draw_count = 0
+	var view := ChessView.new()
+	root.add_child(view)
+	view.setup(battle, null)
+	var tile := view.cells[10]
+	for entry in [["weapon", "Attack", "巡路短刃"], ["armor", "Armor", "补钉门卫甲"], ["accessory", "Health", "交岗铜扣"]]:
+		var previous: String = tile.get_node(entry[1]).get_child(0).text
+		var recorded := view.card_history.shown_count
+		await click(view.hand_buttons[0])
+		await click(tile)
+		var effect := view.equipment_effect
+		expect(effect != null and effect.slot == entry[0] and effect.tile == tile and view.end_turn_button.disabled
+			and tile.get_node(entry[1]).get_child(0).text == previous and view.card_history.shown_count == recorded,
+			"The equip animation holds the affected slot, stat and history until contact")
+		if effect != null and not effect.landed:
+			await effect.contact
+		expect(is_instance_valid(effect) and effect.visible and not view.is_action_playing() and not view.end_turn_button.disabled
+			and entry[2] in tile.accessibility_name and tile.get_node(entry[1]).get_child(0).text != previous
+			and view.card_history.shown_count == recorded + 1,
+			"The slot, stat and history update together while the equip effect fades")
+		if entry[0] == "armor":
+			var feedback := view.stat_gain_overlay
+			expect(feedback != null and feedback.numbers_only and feedback.numbers[0].get_child(0).text == "护甲 +3",
+				"Armor equipping shows the resolved armor gain alongside the equipment effect")
+	var recovery := view.stat_gain_overlay
+	expect(recovery != null and recovery.numbers_only
+		and recovery.numbers.any(func(number): return number.get_child(0).text == "生命 +1"),
+		"An equipping heal reports only actual healing and does not look like a second spell")
+	await click(view.hand_buttons[0])
+	await click(tile)
+	expect(view.equipment_effect == null and view.stat_gain_effect != null
+		and battle.equipment_at(battle.board[10], "armor").card_id == armor,
+		"A defense card grants armor without playing an equipment animation or filling the slot")
+	if view.stat_gain_effect != null:
+		await view.stat_gain_effect.released
+	view.reduce_movement = true
+	await click(view.hand_buttons[0])
+	await click(tile)
+	expect(not view.is_action_playing() and "护沿短戟" in tile.accessibility_name and view.hand_ids == ["blade"]
+		and view.get_children().any(func(node): return node is ChessView.EquipmentEffect and node.reduced_motion and node.landed),
+		"Reduced-motion swaps update the slot immediately, return the old card, and leave a short highlight")
+	view.queue_free()
+	await process_frame
+
+	battle = fixture()
+	battle.turn = Chess.ENEMY
+	battle.hands[Chess.ENEMY] = ["blade"]
+	view = ChessView.new()
+	root.add_child(view)
+	view.setup(battle, null)
+	await process_frame
+	expect(battle.play(0, 1, Chess.ENEMY), "The opponent equips a weapon through the normal card play")
+	view.present_action()
+	expect(view.pending_reveal and view.equipment_effect == null and "武器 空槽" in view.cells[1].accessibility_name,
+		"The opponent's card reveal precedes the equipment animation and leaves the old slot visible")
+	if view.reveal_card != null:
+		await view.reveal_card.tree_exited
+	var effect := view.equipment_effect
+	expect(effect != null and effect.tile == view.cells[1] and view.card_history.shown_count == 0,
+		"After revealing the card, the opponent's animation begins on the receiving chess piece")
+	if effect != null and not effect.landed:
+		await effect.contact
+	expect("巡路短刃" in view.cells[1].accessibility_name and view.card_history.shown_count == 1,
+		"The opposing slot and history update on contact")
+	view.queue_free()
+	await process_frame
+
 func check_weapon_compatibility() -> void:
 	var battle = fixture("archer")
 	battle.board[7] = battle._piece(Cards.definition("eve"), Chess.PLAYER)
@@ -1746,13 +1823,14 @@ func check_hover_details() -> void:
 	var rack := tile.get_node("PieceFace/EquipmentSlots")
 	var occupied := rack.get_node("weapon") as Control
 	var empty := rack.get_node("armor") as Control
+	expect((empty.get_child(0) as Label).text == "防具", "The board labels the armor equipment slot 防具")
 	await move_mouse(occupied.get_global_rect().get_center())
 	text = _detail_text(view)
 	expect("近战武器 · 已装备" in text and "护沿短戟" in text and "攻击 +1" in text and "移动与攻击" not in text,
 		"Moving over the weapon slot shows only that equipment and its effects")
 	await move_mouse(empty.get_global_rect().get_center())
 	text = _detail_text(view)
-	expect("护甲" in text and "空槽" in text and "护沿短戟" not in text, "Moving across slots switches to the empty armor tooltip")
+	expect("防具" in text and "空槽" in text and "护沿短戟" not in text, "Moving across slots switches to the empty armor tooltip")
 	var identity := tile.get_node("PieceFace/Identity") as Control
 	await move_mouse(identity.get_global_rect().get_center())
 	expect("移动与攻击" in _detail_text(view), "Moving back to the portrait restores the unit tooltip")
@@ -1767,6 +1845,11 @@ func check_hover_details() -> void:
 	expect("点击替换" in _detail_text(view), "An occupied target explains where its old card goes")
 	var attack := int(tile.get_node("Attack").get_child(0).text)
 	await click(tile, (point - tile.global_position) / tile.size)
+	if view.equipment_effect != null:
+		await view.equipment_effect.contact
+	await process_frame
+	await process_frame
+	await process_frame
 	expect(view.hand_ids == ["pike"] and tile.get_node("Attack").get_child(0).text == str(attack + 1),
 		"Clicking through a slot replaces the weapon, puts the old card in the hand, and updates the attack badge")
 	expect("巡路短刃" in _detail_text(view) and "护沿短戟" not in _detail_text(view),
@@ -1796,6 +1879,7 @@ func execute() -> void:
 	check_enemy_turn_budget()
 	check_rules()
 	check_equipment_replacement()
+	await check_equipment_feedback()
 	check_weapon_compatibility()
 	check_ranged_balance()
 	check_retaliation()

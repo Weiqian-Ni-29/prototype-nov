@@ -8,6 +8,7 @@ signal menu_requested
 const Battle = preload("res://scripts/domain/chess_battle.gd")
 const AttackEffect = preload("res://scripts/presentation/chess_attack_effect.gd")
 const MovementEffect = preload("res://scripts/presentation/chess_movement_effect.gd")
+const EquipmentEffect = preload("res://scripts/presentation/chess_equipment_effect.gd")
 const StatGainEffect = preload("res://scripts/presentation/chess_stat_gain_effect.gd")
 const TargetArrow = preload("res://scripts/presentation/chess_target_arrow.gd")
 const CardHistory = preload("res://scripts/presentation/chess_card_history.gd")
@@ -29,7 +30,7 @@ const MANA_SPENT = Color("63798d")
 const STAT_SIZE = 38
 const STAT_INSET = 6
 const GRID_LINE = 2
-const SLOT_LABELS = {"weapon": "武器", "armor": "护甲", "accessory": "饰品"}
+const SLOT_LABELS = {"weapon": "武器", "armor": "防具", "accessory": "饰品"}
 const SLOT_ICONS = {"weapon": "trail_blade", "armor": "padded_coat", "accessory": "lamp_charm"}
 const HAND_CARD_WIDTH = 114.0
 const HAND_CARD_HEIGHT = HAND_CARD_WIDTH * 7.0 / 5.0
@@ -89,6 +90,7 @@ var detail_index := -1
 var detail_slot := ""
 var attack_effect: AttackEffect
 var movement_effect: MovementEffect
+var equipment_effect: EquipmentEffect
 var stat_gain_effect: StatGainEffect
 var stat_gain_overlay: StatGainEffect
 var armor_after_action: Array[Dictionary] = []
@@ -249,7 +251,7 @@ func _show_turn_banner() -> void:
 	turn_banner_tween.tween_callback(turn_banner.hide)
 
 func render(hold_square: int = -1, hold_board: bool = false) -> void:
-	if is_attack_playing() or movement_effect != null or stat_gain_effect != null:
+	if _is_board_effect_playing():
 		return
 	var usable: bool = battle.can_act()
 	menu.disabled = false
@@ -285,7 +287,10 @@ func is_attack_playing() -> bool:
 	return attack_effect != null
 
 func is_action_playing() -> bool:
-	return is_attack_playing() or movement_effect != null or stat_gain_effect != null or pending_reveal
+	return _is_board_effect_playing() or pending_reveal
+
+func _is_board_effect_playing() -> bool:
+	return is_attack_playing() or movement_effect != null or stat_gain_effect != null or equipment_effect != null
 
 func present_action() -> void:
 	if is_action_playing():
@@ -299,14 +304,19 @@ func present_action() -> void:
 	var count: int = battle.played_cards.size()
 	if not armor.is_empty():
 		event["armor_gains"] = armor
-	if count > revealed_card_count and battle.played_cards[-1].side == Battle.ENEMY:
-		_present_enemy_card(battle.played_cards[-1], event)
+	var play: Dictionary = battle.played_cards[-1] if count > revealed_card_count else {}
+	if not play.get("slot", "").is_empty():
+		event = {"equipment": play, "target": play.target, "gains": event}
+	if not play.is_empty() and play.side == Battle.ENEMY:
+		_present_enemy_card(play, event)
 	else:
 		_present_board_event(event)
 
 func _present_board_event(event: Dictionary, healing_origin: Vector2 = Vector2.INF) -> void:
 	if event.is_empty():
 		render()
+	elif event.has("equipment"):
+		_present_equipment(event.equipment, event.gains)
 	elif event.has("mover"):
 		armor_after_action.assign(event.get("armor_gains", []))
 		_present_movement(event)
@@ -370,6 +380,24 @@ func _present_movement(event: Dictionary) -> void:
 	movement_effect.play(event, cells[event.from], cells[event.target], via, _face_before_gains(event.target, event),
 		_build_piece_face, reduce_movement)
 
+func _present_equipment(play: Dictionary, gains: Dictionary) -> void:
+	_lock_board_action()
+	equipment_effect = EquipmentEffect.new()
+	add_child(equipment_effect)
+	equipment_effect.contact.connect(_land_equipment.bind(int(play.target), gains))
+	equipment_effect.play(cells[play.target], play.slot, reduce_movement)
+
+func _land_equipment(target: int, gains: Dictionary) -> void:
+	equipment_effect = null
+	render()
+	if not gains.is_empty():
+		_create_stat_gain_overlay().play(gains, Vector2.ZERO, cells, reduce_movement, true)
+	await get_tree().process_frame
+	if not aim_keyboard and aim_pointer.is_finite():
+		var pointer := get_canvas_transform().affine_inverse() * aim_pointer
+		if cells[target].get_global_rect().has_point(pointer):
+			_inspect_tile_at(target, pointer)
+
 func _face_before_gains(square: int, event: Dictionary) -> Dictionary:
 	var unit: Dictionary = battle.board[square]
 	for gain: Dictionary in event.get("armor_gains", []):
@@ -392,18 +420,21 @@ func _present_stat_gain(event: Dictionary, origin: Vector2) -> void:
 	for square in cells.size():
 		_render_tile(cells[square], square, "", false, false, _face_before_gains(square, event))
 		cells[square].disabled = true
-	if is_instance_valid(stat_gain_overlay):
-		stat_gain_overlay.hide()
-		stat_gain_overlay.queue_free()
-	stat_gain_effect = StatGainEffect.new()
-	stat_gain_overlay = stat_gain_effect
+	stat_gain_effect = _create_stat_gain_overlay()
 	_render_hand()
 	_update_draw_counts()
 	_update_mana_display()
-	add_child(stat_gain_effect)
 	stat_gain_effect.contact.connect(_show_stat_gain_result)
 	stat_gain_effect.released.connect(_finish_stat_gain)
 	stat_gain_effect.play(event, origin, cells, reduce_movement)
+
+func _create_stat_gain_overlay() -> StatGainEffect:
+	if is_instance_valid(stat_gain_overlay):
+		stat_gain_overlay.hide()
+		stat_gain_overlay.queue_free()
+	stat_gain_overlay = StatGainEffect.new()
+	add_child(stat_gain_overlay)
+	return stat_gain_overlay
 
 func _show_stat_gain_result() -> void:
 	for square in cells.size():
@@ -422,7 +453,8 @@ func _hide_turn_banner() -> void:
 func _present_enemy_card(play: Dictionary, event: Dictionary) -> void:
 	pending_reveal = true
 	_hide_detail()
-	render(event.get("target", -1), event.has("mover") or event.has("restored") or event.has("armor_gains"))
+	render(event.get("target", -1), event.has("mover") or event.has("restored")
+		or event.has("armor_gains") or event.has("equipment"))
 	_hide_turn_banner()
 	menu.disabled = true
 	hand_status.text = HAND_GUIDE
@@ -834,6 +866,7 @@ func _build_equipment_slot(rack: HBoxContainer, slot: String, item: Dictionary, 
 	category.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	category.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	var frame := PanelContainer.new()
+	frame.name = "Socket"
 	frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	var fill := Color(0.12, 0.08, 0.04, 0.35 if equipped else 0.17)

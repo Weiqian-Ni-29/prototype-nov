@@ -571,11 +571,17 @@ func _apply_hit_snapshot(board_before: Array[Dictionary], square: int, hit: Dict
 func _healing_event(card: Dictionary, index: int, target: int, before: Array[Dictionary], after: Array[Dictionary]) -> Dictionary:
 	if not Cards.is_healing_card(card):
 		return {}
+	var equipment := not Cards.equipment_slot(card).is_empty()
 	var restored: Array[Dictionary] = []
 	for square in board.size():
 		if before[square].is_empty() or after[square].is_empty():
 			continue
-		var amount := int(after[square].hp) - int(before[square].hp)
+		var previous_health := int(before[square].hp)
+		if equipment and square == target:
+			# Equipping a different life bonus shifts current life before any actual recovery.
+			var bonus_change := int(after[square].hp_max) - int(before[square].hp_max)
+			previous_health = clampi(previous_health + bonus_change, 1, int(after[square].hp_max))
+		var amount := int(after[square].hp) - previous_health
 		if amount > 0:
 			restored.append({"square": square, "name": after[square].name, "amount": amount})
 	if restored.is_empty():

@@ -4,6 +4,7 @@ const Main = preload("res://scenes/main.tscn")
 const Chess = preload("res://scripts/domain/chess_battle.gd")
 const ChessView = preload("res://scripts/presentation/chess_battle_view.gd")
 const Run = preload("res://scripts/domain/expedition.gd")
+const Items = preload("res://scripts/domain/expedition_items.gd")
 var game: Node
 var checks = 0
 var failures = 0
@@ -96,6 +97,43 @@ func capture_armor(chess: Control, battle: RefCounted) -> void:
 		await RenderingServer.frame_post_draw
 		expect(effect.has_node("ArmorAmount7") and not effect.has_node("ArmorAmount10"), "The native shield follows the moved piece")
 		root.get_texture().get_image().save_png("user://chess-armor-after-movement.png")
+
+func capture_equipping() -> void:
+	var run := Run.new()
+	run.new_run(41, "wayfarer")
+	var site: String = run.actor("hero").position
+	run.data.tiles[site].enemies = ["boar"]
+	var battle := Chess.new()
+	expect(battle.begin(run, {"position": site, "origin": site, "npc": "", "ambush": false}, run.card_deck()).ok,
+		"Native equipment fixture starts a battle")
+	var armor := "gear:" + Items.add_gear(run.data, "frontier_guard_armor", "common", "actor", "hero")
+	var charm := "gear:" + Items.add_gear(run.data, "frontier_guard_accessory", "common", "actor", "hero")
+	battle.hands[Chess.PLAYER] = ["blade", armor, charm]
+	battle.mana[Chess.PLAYER] = 6
+	battle.mana_capacity[Chess.PLAYER] = 6
+	battle.draw_count = 0
+	game._close_modal()
+	game._clear(game.ui)
+	var chess := ChessView.new()
+	game.ui.add_child(chess)
+	chess.setup(battle, null)
+	await process_frame
+	await process_frame
+	await point_at(chess.cells[9])
+	for slot in ["weapon", "armor", "accessory"]:
+		chess.hand_buttons[0].pressed.emit()
+		chess.cells[10].pressed.emit()
+		var effect := chess.equipment_effect
+		expect(effect != null and effect.slot == slot, "Native equipment plays the effect for " + slot)
+		if effect == null:
+			break
+		await effect.contact
+		await create_timer(0.03).timeout
+		await RenderingServer.frame_post_draw
+		expect(effect.landed and effect._slot_rect.has_area() and not chess.is_action_playing(),
+			"The equipment effect is visible on the settled slot and input is restored")
+		root.get_texture().get_image().save_png("user://chess-equip-%s.png" % slot)
+		await effect.tree_exited
 
 func check_deck_layout(editor: Control) -> void:
 	var original_size := root.content_scale_size
@@ -500,6 +538,7 @@ func execute() -> void:
 		codex.find_child("ConfirmCompanionBreakthrough", true, false).pressed.emit()
 	expect(r.actor("ember").breakthrough == 3 and r.data.lamp_coins == 0, "All three breakthroughs can be purchased in the native UI")
 	await capture_healing()
+	await capture_equipping()
 	print("NATIVE SESSION: %d checks, %d failures" % [checks,failures])
 	game.queue_free()
 	await create_timer(1.0).timeout
