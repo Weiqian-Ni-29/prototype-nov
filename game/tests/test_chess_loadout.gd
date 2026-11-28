@@ -26,18 +26,15 @@ func check_expanded_collection() -> void:
 	loaded.save_path = run.save_path
 	expect(loaded.load_game(run.save_path).ok and loaded.card_deck() == starter_deck,
 		"Opening an existing deck keeps the cards the player saved")
-	var expanded: Array = []
+	var expanded := Cards.COLLECTION_CARDS.keys()
 	var owned := Cards.collection(loaded.data.actors, loaded.data)
-	for cost in range(1, Chess.MANA_LIMIT + 1):
-		var cards := Cards.COLLECTION_CARDS.keys().filter(func(id): return Cards.definition(id).cost == cost)
-		var kinds := cards.map(func(id): return Cards.definition(id).kind)
-		expect(cards.size() == 2 and "spell" in kinds and "defense" in kinds,
-			"Cost %d adds one spell and one defense" % cost)
-		for id in cards:
-			expect(id in owned and Cards.limit(id) == 2
-				and ResourceLoader.exists("res://assets/ui/item-icons/%s.png" % Cards.definition(id).icon, "Texture2D"),
-				"%s is available to old saves, has art, and respects the action-card copy limit" % id)
-		expanded.append_array(cards)
+	expect(expanded.size() == 20, "All twenty collection cards are retained")
+	for id in expanded:
+		var card := Cards.definition(id)
+		expect(id in owned and Cards.limit(id) == 2 and card.kind == "spell"
+			and card.cost >= 1 and card.cost <= Chess.MANA_LIMIT
+			and ResourceLoader.exists("res://assets/ui/item-icons/%s.png" % card.icon, "Texture2D"),
+			"%s is an available spell with art, a legal cost, and a two-copy limit" % id)
 	var deck := starter_deck + expanded
 	expect(loaded.save_card_deck(deck).ok and run.load_game(run.save_path).ok and run.card_deck() == deck,
 		"The expansion cards can all be saved in a deck and reloaded")
@@ -60,9 +57,9 @@ func execute() -> void:
 			partners.append(id)
 		if card.has("relocate"):
 			mobility.append(id)
-	expect(curve == {1: 5, 2: 4, 3: 3, 4: 2, 5: 1, 6: 1, 7: 1, 8: 1, 9: 1, 10: 1}
+	expect(curve == {1: 6, 2: 4, 3: 3, 4: 3, 6: 2, 7: 1, 8: 1}
 		and partners == ["highdrake", "oathguard", "lorne", "eve"]
-		and mobility == ["tailwind_spell", "sidestep_spell"], "The starter deck covers all ten mana costs and includes four partners and two movement spells")
+		and mobility == ["tailwind_spell", "sidestep_spell"], "The starter deck matches the reviewed cost curve")
 	expect(Cards.valid_deck(deck, run.data.actors, true, run.data) and "ice_spell" not in owned,
 		"The entire starter deck is owned and ice remains an unlock")
 	var blade_id: String = "gear:" + run.actor("hero").equipment.weapon
@@ -96,11 +93,12 @@ func execute() -> void:
 	expect(battle.begin(run, encounter, deck).ok and battle.hands[0].size() == 3
 		and battle.hands[1].size() == 3 and battle.piles[0].size() == deck.size() - 3, "Both sides draw exactly three from shuffled decks")
 	battle.hands[0] = [blade_id]
+	battle.mana[Chess.PLAYER] = upgraded.cost
 	expect(battle.play(0, 10) and battle.board[10].armor == 2 and battle.attack_power(battle.board[10]) == 6
 		and battle.board[10].weapon == blade_id and battle.can_move_piece(), "The enhanced card equips the commander without using the board action")
 	battle.hands[Chess.PLAYER] = ["highdrake"]
-	battle.mana[Chess.PLAYER] = 2
-	expect(battle.play(0, 9) and battle.board[9].name == "铅翼" and battle.mana[Chess.PLAYER] == 0,
+	battle.mana[Chess.PLAYER] = 3
+	expect(battle.play(0, 9) and battle.board[9].name == "山岭酒客" and battle.mana[Chess.PLAYER] == 0,
 		"A starter partner deploys for its printed cost")
 	battle.retreat() # The next encounter below starts from a separate expedition.
 	run.new_run(81, "wayfarer")
@@ -113,7 +111,7 @@ func execute() -> void:
 	expect(battle.begin(run, encounter, run.card_deck()).ok
 		and battle.piles[0].size() == run.card_deck().size() - 3
 		and battle.hands[0].has("temp:ember_spell") and battle.hands[0].size() == 5,
-		"A temporary spell enters hand without drawing or changing deck size")
+		"A spell granted by a relic enters hand without drawing or changing deck size")
 	var spell_index: int = battle.hands[0].find("temp:ember_spell")
 	var enemy := battle._piece(battle.definition("foe:boar"), Chess.ENEMY)
 	enemy.armor = 2
@@ -128,12 +126,39 @@ func execute() -> void:
 	expect(loaded.load_game(run.save_path).ok and "ice_spell" in Cards.collection(loaded.data.actors, loaded.data),
 		"A relic spell unlock survives reloading")
 	check_progression()
+	check_small_deck_damage_curve()
 	check_mobility_spell_shop()
 	check_legacy_loadout()
 	check_weather_migration()
 	check_expedition_save_migration()
 	print("CHESS LOADOUT: %d checks, %d failures" % [checks, failures])
 	quit(1 if failures > 0 else 0)
+
+func check_small_deck_damage_curve() -> void:
+	var run := Run.new()
+	run.save_path = "user://test-small-deck-mana-curve.json"
+	run.new_run(81, "wayfarer")
+	var cell: String = run.actor("hero").position
+	run.data.tiles[cell].enemies = ["boar"]
+	var battle := Chess.new()
+	var deck := ["ember_spell", "ember_spell", "stone_shard", "stone_shard"]
+	expect(battle.begin(run, {"position": cell, "origin": cell, "npc": ""}, deck).ok,
+		"The four-card damage deck is legal")
+	var opponent: Dictionary = battle.commanders[Chess.ENEMY]
+	opponent.hp = 30
+	opponent.armor = 0
+	expect(battle.move(10, 7) and battle.play(battle.hands[Chess.PLAYER].find("ember_spell"), 1, Chess.PLAYER, 7),
+		"The guaranteed first-turn damage card has a two-square line after the free move")
+	# Keep the target in place to measure the ceiling imposed by the fees alone.
+	battle._start_turn(Chess.PLAYER)
+	var rock: int = battle.hands[Chess.PLAYER].find("stone_shard")
+	expect(battle.piles[Chess.PLAYER].is_empty() and rock >= 0
+		and not battle.play(rock, 1, Chess.PLAYER, 7)
+		and battle.play(battle.hands[Chess.PLAYER].find("ember_spell"), 1, Chess.PLAYER, 7),
+		"Drawing the whole small deck on turn two does not make the four-damage spell affordable")
+	battle._start_turn(Chess.PLAYER)
+	expect(battle.play(0, 1, Chess.PLAYER, 7) and opponent.hp == 22 and battle.fatigue[Chess.PLAYER] == 1,
+		"The uninterrupted three-turn spell ceiling remains eight and thin decks already take fatigue")
 
 func check_mobility_spell_shop() -> void:
 	var run := Run.new()

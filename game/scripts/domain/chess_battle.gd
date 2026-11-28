@@ -14,6 +14,10 @@ const ENEMY = 1
 const MANA_LIMIT = 10
 const ENEMY_DECK_SIZE = 12
 const COMMANDER_DEFEAT_SCORE = 1000000
+const ENEMY_SUPPORT_COSTS = {
+	"boar": 2, "archer": 3, "spider": 2, "lurker": 2, "furnace": 2, "canal": 2,
+	"swarm": 2, "apothecary": 3, "hunter_elite": 3, "furnace_elite": 3, "lamp_boss": 3,
+}
 const ENEMY_DECK_SPECIALTIES = {
 	"guard": ["ward", "brace"],
 	"charge": ["pike", "ember_spell"],
@@ -60,6 +64,7 @@ var initial_board_hp_max := 0
 var uid_serial := 0
 var relic_ids: Array = []
 var relic_used: Dictionary = {}
+var equipment_played: Dictionary = {}
 var prep := ""
 var public_preview := false
 var revealed_enemy: Array = []
@@ -67,7 +72,7 @@ var deployments := 0
 var action_kind := ""
 var previous_action := ""
 var player_actions := 0
-var defense_played := false
+var armor_spell_played := false
 var enemy_losses := 0
 var ally_losses := 0
 var life_seed_active := false
@@ -281,16 +286,13 @@ static func enemy_definition(expedition: RefCounted, id: String, leader: bool = 
 		"attack": attack, "hp": hp, "armor": armor, "move": 1, "range": reach, "heal": 2 if healer else 0,
 		"diagonal": leader, "trait": movement}
 	Cards.balance_ranged(piece, leader)
+	if not leader:
+		piece.cost = ENEMY_SUPPORT_COSTS.get(id, piece.cost)
 	return piece
 
 func definition(id: String) -> Dictionary:
 	if id.begins_with("temp:"):
-		var entry := Cards.definition(id.trim_prefix("temp:")).duplicate()
-		entry.temporary = true
-		if entry.kind == "weapon":
-			entry.kind = "equipment"
-			entry.slot = "weapon"
-		return entry
+		return Cards.definition(id.trim_prefix("temp:"))
 	return enemy_definition(run, id.trim_prefix("foe:"), false, difficulty) if id.begins_with("foe:") else Cards.owned_definition(id, run.data.actors, run.data)
 
 func _piece(entry: Dictionary, side: int, leader: bool = false) -> Dictionary:
@@ -464,16 +466,12 @@ func card_targets(side: int, index: int, from: int = -1) -> Array[int]:
 			if reachable:
 				targets.append(square)
 		elif piece.get("side", -1) == side:
-			match card.kind:
-				"defense":
-					if not card.get("cup", false) or not piece.leader:
-						targets.append(square)
-				"weapon", "equipment":
-					if Cards.weapon_fits(card, piece):
-						targets.append(square)
-				"spell":
-					if card.has("heal") and piece.hp < piece.hp_max:
-						targets.append(square)
+			if not Cards.equipment_slot(card).is_empty() and Cards.weapon_fits(card, piece):
+				targets.append(square)
+			elif Cards.is_armor_spell(card) and (not card.get("cup", false) or not piece.leader):
+				targets.append(square)
+			elif card.kind == "spell" and not Cards.is_armor_spell(card) and card.has("heal") and piece.hp < piece.hp_max:
+				targets.append(square)
 	return targets
 
 func can_act(side: int = PLAYER) -> bool:
@@ -593,7 +591,9 @@ func _healing_event(card: Dictionary, index: int, target: int, before: Array[Dic
 		if equipment and square == target:
 			# Equipping a different life bonus shifts current life before any actual recovery.
 			var bonus_change := int(after[square].hp_max) - int(before[square].hp_max)
-			previous_health = clampi(previous_health + bonus_change, 1, int(after[square].hp_max))
+			if bonus_change != 0:
+				previous_health = clampi(previous_health + bonus_change - int(before[square].gear_health_debt),
+					1, int(after[square].hp_max))
 		var amount := int(after[square].hp) - previous_health
 		if amount > 0:
 			restored.append({"square": square, "name": after[square].name, "amount": amount})
@@ -633,7 +633,8 @@ func _card_board_snapshot() -> Array[Dictionary]:
 	var snapshot: Array[Dictionary] = []
 	for unit in board:
 		snapshot.append({} if unit.is_empty() else {"uid": unit.uid, "name": unit.name, "hp": unit.hp, "hp_max": unit.hp_max,
-			"armor": unit.armor, "attack": attack_power(unit), "slow": int(unit.get("slow_until", 0))})
+			"armor": unit.armor, "attack": attack_power(unit), "slow": int(unit.get("slow_until", 0)),
+			"gear_health_debt": int(unit.get("gear_health_debt", 0))})
 	return snapshot
 
 func _card_effects(target: int, before: Array[Dictionary], after: Array[Dictionary], slot: String, replaced: String, from: int) -> Array[Dictionary]:
@@ -729,7 +730,7 @@ func _enemy_tempo(option: Dictionary) -> int:
 	if option.has("from") and board[option.target].is_empty():
 		var hero_square: int = board.find(commanders[PLAYER])
 		return 3 * (_distance(option.from, hero_square) - _distance(option.target, hero_square))
-	if option.has("card") and option.card.kind == "defense" and board[option.target].armor >= 3:
+	if option.has("card") and Cards.is_armor_spell(option.card) and board[option.target].armor >= 3:
 		return -5
 	return 0
 
@@ -805,6 +806,7 @@ func _copy_public_position() -> RefCounted:
 	preview.public_preview = true
 	preview.relic_ids = relic_ids.duplicate()
 	preview.relic_used = relic_used.duplicate(true)
+	preview.equipment_played = equipment_played.duplicate()
 	preview.prep = prep
 	preview.round_number = round_number
 	preview.turns_started = turns_started.duplicate()
@@ -984,7 +986,8 @@ func _exchange_hits(from: int, target: int, strike: Dictionary) -> void:
 	var counter := {}
 	if not Cards.is_ranged(attacker):
 		counter = _attack_context(target, from)
-		var retaliation := _hit_damage(attack_power(defender), counter)
+		var armor_counter := int(equipment_at(defender, "armor").get("counter_bonus", 0)) if damage > 0 else 0
+		var retaliation := _hit_damage(attack_power(defender) + armor_counter, counter)
 		# Apply both hits before either side can trigger healing or removal.
 		_apply_hit(damage, strike)
 		_apply_hit(retaliation, counter)
@@ -1004,7 +1007,8 @@ func _attack_presentation(from: int, target: int, distance: int) -> Dictionary:
 func _hit_damage(base: int, context: Dictionary) -> int:
 	if context.victim.side == PLAYER:
 		_relic("incoming", context)
-	return maxi(0, base + mini(2, int(context.bonus)) - int(context.block))
+	var armor_block := int(equipment_at(context.victim, "armor").get("damage_reduction", 0))
+	return maxi(0, base + mini(2, int(context.bonus)) - int(context.block) - armor_block)
 
 func _apply_hit(damage: int, context: Dictionary) -> void:
 	var victim: Dictionary = context.victim
@@ -1070,7 +1074,9 @@ func _apply_card(side: int, id: String, card: Dictionary, target: int, from: int
 				RelicRules.prepared_deploy(self, board[target])
 			_heal_adjacent(target)
 		"spell":
-			if card.has("damage"):
+			if Cards.is_armor_spell(card):
+				_cast_armor_spell(side, id, card, target)
+			elif card.has("damage"):
 				if not public_preview:
 					var source := from if from >= 0 else _spell_source(side, target, card.get("cast_range", 2))
 					last_attack = _attack_presentation(source, target, _distance(source, target))
@@ -1091,41 +1097,56 @@ func _apply_card(side: int, id: String, card: Dictionary, target: int, from: int
 				_heal(piece, int(card.heal), "spell")
 			elif card.has("relocate"):
 				_move_piece(from, target)
-		"weapon", "equipment":
+		"weapon", "armor", "accessory":
 			_equip_card(side, id, card, target)
-		"defense":
-			for square in board.size():
-				if square != target and not (card.get("column", false) and square % COLS == target % COLS) \
-						and not (card.get("row", false) and _row(square) == _row(target)):
-					continue
-				var ally: Dictionary = board[square]
-				if ally.get("side", -1) == side:
-					ally.armor += int(card.armor)
-					_heal(ally, int(card.get("heal", 0)), "defense")
-			if card.get("cup", false):
-				var leader: Dictionary = commanders[side]
-				if _neighbors(target, board.find(leader)):
-					_heal(leader, 1, "defense")
-			_log("打出「%s」。" % card.name)
-			if side == PLAYER:
-				defense_played = true
-				_relic("defense", {"unit": piece, "square": target, "id": id})
+
+func _cast_armor_spell(side: int, id: String, card: Dictionary, target: int) -> void:
+	for square in board.size():
+		if square != target and not (card.get("column", false) and square % COLS == target % COLS) \
+				and not (card.get("row", false) and _row(square) == _row(target)):
+			continue
+		var ally: Dictionary = board[square]
+		if ally.get("side", -1) == side:
+			ally.armor += int(card.armor)
+			_heal(ally, int(card.get("heal", 0)), "armor_spell")
+	if card.get("cup", false):
+		var leader: Dictionary = commanders[side]
+		if _neighbors(target, board.find(leader)):
+			_heal(leader, 1, "armor_spell")
+	_log("打出「%s」。" % card.name)
+	if side == PLAYER:
+		armor_spell_played = true
+		_relic("armor_spell", {"unit": board[target], "square": target, "id": id})
 
 func _equip_card(side: int, id: String, card: Dictionary, target: int) -> void:
 	var piece := board[target]
 	var slot := Cards.equipment_slot(card)
 	var previous := equipment_at(piece, slot)
+	var self_damage := int(card.get("self_damage", 0))
+	if self_damage > 0:
+		piece.hp -= self_damage
+		_log("「%s」使%s失去 %d 点生命。" % [card.name, piece.name, self_damage])
+		if piece.hp <= 0:
+			_remove_piece(target, {})
+			return
 	var item := card.duplicate()
 	item.card_id = id
-	item.armor_remaining = int(card.get("armor", 0)) + int(card.get("equip_guard", 0))
+	var first_equip := not equipment_played.has(id)
+	equipment_played[id] = true
+	item.armor_remaining = int(card.get("armor", 0)) + (int(card.get("equip_guard", 0)) if first_equip else 0)
 	piece.armor = maxi(0, int(piece.armor) - int(previous.get("armor_remaining", 0))) + item.armor_remaining
 	var hp_change := int(card.get("hp_bonus", 0)) - int(previous.get("hp_bonus", 0))
-	piece.hp_max += hp_change
-	piece.hp = clampi(int(piece.hp) + hp_change, 1, int(piece.hp_max))
+	if hp_change != 0:
+		piece.hp_max += hp_change
+		# Leaving the wearer at one life must not generate life on the next swap.
+		var health := int(piece.hp) + hp_change - int(piece.get("gear_health_debt", 0))
+		piece.gear_health_debt = maxi(0, 1 - health)
+		piece.hp = clampi(health, 1, int(piece.hp_max))
 	piece.gear[slot] = item
 	if slot == "weapon":
 		piece.weapon = id
-	_heal(piece, int(card.get("heal", 0)), "gear")
+	if first_equip:
+		_heal(piece, int(card.get("heal", 0)), "gear")
 	_log("%s装备%s。" % [piece.name, card.name])
 	if side == PLAYER:
 		_relic("equip", {"unit": piece, "square": target, "slot": slot, "id": id, "icon": card.get("icon", "")})

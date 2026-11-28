@@ -47,7 +47,7 @@ const DRAW_STAGGER = 0.08
 const ENEMY_CARD_HOLD = 1.25
 const ENEMY_CARD_FLIGHT = 0.32
 const CARD_TINTS = {"partner": Color("294639"), "weapon": Color("494033"),
-	"equipment": Color("494033"), "defense": Color("344b50"), "spell": Color("3a4659")}
+	"armor": Color("494033"), "accessory": Color("494033"), "spell": Color("3a4659")}
 const AIM_TINTS = {"move": Color("ffd690"), "damage": Color("ffad93"), "relocate": Color("d9bcff"),
 	"heal": Color("a9e9bf")}
 
@@ -1142,7 +1142,7 @@ func _build_card_face(parent: Control, entry: Dictionary, header: String = "") -
 	var title := UI.label(content, short_name, 16)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	var kind_text: String = ("临时 · " if entry.get("temporary", false) else "") + Cards.KINDS[entry.kind]
+	var kind_text: String = Cards.KINDS[entry.kind]
 	if not Cards.card_attack_type(entry).is_empty():
 		var footer := HBoxContainer.new()
 		footer.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -1476,8 +1476,6 @@ func _fill_equipment_detail(unit: Dictionary, square: int, slot: String) -> void
 	var status := category + " · 已装备"
 	if slot == "weapon":
 		status = "%s%s · 已装备" % [Cards.attack_type(item), category]
-	if item.get("temporary", false):
-		status += " · 临时"
 	_detail_header(item, status, UI.GREEN)
 	_section("装备效果")
 	UI.label(hover_detail_body, item.trait, 13, UI.INK, true)
@@ -1487,7 +1485,7 @@ func _fill_equipment_detail(unit: Dictionary, square: int, slot: String) -> void
 		UI.label(hover_detail_body, "点击替换，原装备牌回到手牌。", 13, UI.GREEN, true)
 
 func _fill_card_detail(card: Dictionary) -> void:
-	var kind: String = ("临时 · " if card.get("temporary", false) else "") + Cards.KINDS[card.kind] + "牌"
+	var kind: String = Cards.KINDS[card.kind] + "牌"
 	var type := Cards.card_attack_type(card)
 	if not type.is_empty():
 		kind += " · " + type
@@ -1538,7 +1536,7 @@ func _partner_movement_text(entry: Dictionary) -> String:
 func _card_stats(card: Dictionary) -> String:
 	if card.kind == "partner":
 		return Cards.stats(card)
-	if card.kind == "spell":
+	if card.kind == "spell" and not Cards.is_armor_spell(card):
 		if card.has("damage"):
 			return "伤害 %d 点%s" % [int(card.damage),
 				" · 施加减速" if card.get("slow", false) else ""]
@@ -1546,7 +1544,7 @@ func _card_stats(card: Dictionary) -> String:
 			return "治疗 %d 点生命" % int(card.heal)
 		if card.has("relocate"):
 			return "立即直移最多 2 格" if card.relocate == "straight" else "立即斜移 1 格"
-	if card.kind == "defense":
+	if Cards.is_armor_spell(card):
 		var guard: Array[String] = ["护甲 + %d" % int(card.get("armor", 0))]
 		if card.has("heal"):
 			guard.append("回复 %d 点生命" % int(card.heal))
@@ -1563,6 +1561,10 @@ func _card_stats(card: Dictionary) -> String:
 			weapon.append("直线射程 %d 格" % int(card.range))
 		return " · ".join(weapon)
 	var gear: Array[String] = []
+	if card.has("damage_reduction"):
+		gear.append("敌方伤害 −%d" % int(card.damage_reduction))
+	if card.has("counter_bonus"):
+		gear.append("近战反击 +%d" % int(card.counter_bonus))
 	if card.has("armor"):
 		gear.append("护甲 + %d" % int(card.armor))
 	if card.has("hp_bonus"):

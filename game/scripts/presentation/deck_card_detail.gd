@@ -68,7 +68,7 @@ func show_art(card: Dictionary) -> void:
 	UI.clear(art)
 	var tint := Color("254238")
 	match card.kind:
-		"equipment", "weapon": tint = Color("484131")
+		"weapon", "armor", "accessory": tint = Color("484131")
 		"defense": tint = Color("2a454a")
 		"spell": tint = Color("303d51")
 	art.add_theme_stylebox_override("panel", UI.box(tint, Color("617f6b"), 0, 8))

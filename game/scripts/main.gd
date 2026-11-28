@@ -562,7 +562,7 @@ func _shop_offers(trader_id: String, buying: bool) -> Array[Dictionary]:
 				var instance: Dictionary = run.data.gear_instances[id]
 				entry.base = Gear.price(instance)
 				entry.owned = 0 if buying else 1
-				entry.title = Gear.DATA[instance.definition_id].name
+				entry.title = Gear.display_name(instance.definition_id)
 				if buying:
 					entry.effect += "\n购买后自动加入卡组。"
 				var grade: String = Gear.QUALITY_NAMES[Gear.QUALITIES.find(instance.quality)]

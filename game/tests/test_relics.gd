@@ -46,8 +46,8 @@ func check_effects(run: RefCounted) -> void:
 		"The prepared bandage is consumed and grants its temporary card")
 	expect(combat.board[10].hp_max == 14 and combat.board[10].armor == 3, "Life seed and lamp badge modify the actual commander")
 	combat.hands[0] = ["support_vanguard"]
-	combat.mana_capacity[Battle.PLAYER] = 2
-	combat.mana[Battle.PLAYER] = 2
+	combat.mana_capacity[Battle.PLAYER] = 3
+	combat.mana[Battle.PLAYER] = 3
 	expect(combat.play(0, 6) and combat.board[6].hp_max == 8 and combat.board[6].armor == 2,
 		"The seeded earth partner gets its starting armor and the lamp badge bonus")
 	run.grant_relic("banked_ember_box", "hero", start)

@@ -125,8 +125,6 @@ func _build_collection(left: VBoxContainer) -> void:
 	var filters := HBoxContainer.new()
 	left.add_child(filters)
 	for id in Cards.KINDS:
-		if id == "weapon":
-			continue
 		var button := UI.button(filters, Cards.KINDS[id], _select_kind.bind(id))
 		button.toggle_mode = true
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -340,7 +338,8 @@ func _add_tile(id: String) -> void:
 	button.custom_minimum_size = Vector2(card_width, CARD_SIZE.y)
 	button.toggle_mode = true
 	button.set_pressed_no_signal(id == selected)
-	var tint: Color = {"partner": Color("294639"), "weapon": Color("494033"), "equipment": Color("494033"), "defense": Color("344b50"), "spell": Color("3a4659")}[card.kind]
+	var tint: Color = {"partner": Color("294639"), "weapon": Color("494033"), "armor": Color("494033"),
+		"accessory": Color("494033"), "spell": Color("3a4659")}[card.kind]
 	button.add_theme_stylebox_override("normal", UI.box(tint, Color("687f70")))
 	button.add_theme_stylebox_override("hover", UI.box(tint.lightened(0.09), UI.GOLD))
 	var active := UI.box(tint.lightened(0.06), UI.GOLD)
@@ -471,7 +470,7 @@ func _render_detail() -> void:
 	UI.label(detail.description, card.trait, 17, UI.INK, true)
 	var copies := UI.label(detail.description, "", 15, UI.MUTED)
 	copies.name = "DetailCopies"
-	if card.kind == "equipment" and run_model != null:
+	if detail_id.begins_with("gear:") and run_model != null:
 		var uid := detail_id.trim_prefix("gear:")
 		var owner: String = run_model.data.gear_instances[uid].owner.id
 		var quote: Dictionary = run_model.enhancement_quote(owner, uid)

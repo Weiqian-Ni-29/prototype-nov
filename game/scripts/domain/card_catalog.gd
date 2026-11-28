@@ -36,21 +36,57 @@ const PARTNERS = {
 	"oathguard": {"attack": 3, "hp": 7, "armor": 3,
 		"trait": "横竖走一格，带着 3 点护甲登场。", "board_trait": "带着 3 点护甲登场。"},
 }
+const PARTNER_CARDS = {
+	"frost_archer": {"name": "霜林弓手", "cost": 2, "attack": 3, "hp": 5},
+	"storm_caller": {"name": "引雷术士", "cost": 2},
+	"wind_runner": {"name": "逐风帆手", "cost": 3},
+	"stone_guard": {"name": "高地搬运工", "cost": 4},
+	"ironforge": {"name": "矮人铁匠", "cost": 3},
+	"granite": {"name": "山岭石匠", "cost": 2},
+	"mistleaf": {"name": "湿地园丁", "cost": 2},
+	"willow": {"name": "林溪钓手", "cost": 3, "diagonal": true,
+		"trait": "横竖走一格，可沿无阻挡的直线攻击两格。可以斜向移动或攻击一格。"},
+	"ashhorn": {"name": "沙丘提灯人", "cost": 3},
+	"oathguard": {"name": "遗迹门卫", "cost": 2},
+	"highdrake": {"name": "山岭酒客", "cost": 3},
+	"cloudscale": {"name": "草原索具工", "cost": 2},
+	"longroad": {"name": "平原向导", "cost": 3, "move": 2,
+		"trait": "横竖最多走两格，可沿无阻挡的直线攻击两格。"},
+	"fieldmedic": {"name": "随船医师", "cost": 3},
+	"siltguard": {"name": "湿地摆渡人", "cost": 3},
+	"seasons": {"name": "林地厨师", "cost": 2, "heal": 1,
+		"trait": "横竖走一格，可沿无阻挡的直线攻击两格。落位时治疗相邻的最缺血友方 1 点。"},
+	"earth_god": {"name": "山地木匠", "cost": 3},
+	"sky_god": {"name": "沙丘瞭望员", "cost": 3, "range": 3,
+		"trait": "横竖走一格，可沿无阻挡的直线攻击三格。"},
+	"snowforge": {"name": "雪岭修理工", "cost": 3},
+	"cen": {"name": "林地猎手", "cost": 3, "attack": 4, "hp": 6},
+	"lorne": {"name": "山道送酒人", "cost": 2, "diagonal": true,
+		"trait": "横竖走一格，可沿无阻挡的直线攻击两格。可以斜向移动或攻击一格。"},
+	"eve": {"name": "精灵医师", "cost": 3},
+	"grit": {"name": "龙族渔人", "cost": 4},
+	"ember": {"name": "恶魔炉工", "cost": 3},
+	"tide": {"name": "沿岸水手", "cost": 3, "armor": 2,
+		"trait": "横竖走一格，可沿无阻挡的直线攻击两格。带着 2 点护甲登场。",
+		"board_trait": "带着 2 点护甲登场。"},
+}
+const SUPPORT_COSTS = {
+	"support_vanguard": 3, "support_archer": 2, "support_medic": 2, "support_guard": 2, "support_caster": 1,
+}
 const ACTIONS = {
-	"blade": {"cost": 1, "name": "巡路短刃", "kind": "weapon", "attack_delivery": "melee", "icon": "trail_blade", "attack": 2, "trait": "仅近战棋子可装备。攻击 +2。替换下来的武器牌回到手牌。"},
+	"blade": {"cost": 2, "name": "巡路短刃", "kind": "weapon", "attack_delivery": "melee", "icon": "trail_blade", "attack": 2, "trait": "仅近战棋子可装备。攻击 +2。替换下来的武器牌回到手牌。"},
 	"pike": {"cost": 2, "name": "护沿短戟", "kind": "weapon", "attack_delivery": "melee", "icon": "frontier_guard_weapon", "attack": 1, "range": 2, "trait": "仅近战棋子可装备。攻击 +1，可沿无阻挡的直线攻击两格。替换下来的武器牌回到手牌。"},
-	"staff": {"cost": 2, "name": "分枝诊杖", "kind": "weapon", "attack_delivery": "ranged", "icon": "grove_mender_weapon", "attack": 2, "trait": "仅远程棋子可装备。攻击 +2。替换下来的武器牌回到手牌。"},
-	"coat": {"cost": 1, "name": "夹棉旅衣", "kind": "defense", "icon": "padded_coat", "armor": 3, "trait": "选一枚友方棋子，增加 3 点护甲。"},
-	"brace": {"cost": 1, "name": "护身", "kind": "defense", "icon": "shield", "art": "brace", "armor": 3, "trait": "选一枚友方棋子，增加 3 点护甲。"},
-	"ward": {"cost": 2, "name": "列阵", "kind": "defense", "icon": "shield", "art": "ward", "armor": 2, "column": true, "trait": "选一枚友方棋子，同列所有己方棋子各获得 2 点护甲。"},
+	"staff": {"cost": 3, "name": "分枝诊杖", "kind": "weapon", "attack_delivery": "ranged", "icon": "grove_mender_weapon", "attack": 2, "trait": "仅远程棋子可装备。攻击 +2。替换下来的武器牌回到手牌。"},
+	"brace": {"cost": 1, "name": "护身", "kind": "spell", "icon": "shield", "art": "brace", "armor": 3, "trait": "选一枚友方棋子，增加 3 点护甲。"},
+	"ward": {"cost": 2, "name": "列阵", "kind": "spell", "icon": "shield", "art": "ward", "armor": 2, "column": true, "trait": "选一枚友方棋子，同列所有己方棋子各获得 2 点护甲。"},
 	"ember_spell": {"cost": 1, "name": "余烬", "kind": "spell", "icon": "spell_ember", "damage": 2, "trait": "对射程内的敌棋造成 2 点伤害。射程为所选友方棋子横竖 2 格，路径须畅通。"},
 	"ice_spell": {"cost": 1, "name": "冰针", "kind": "spell", "icon": "spell_ice", "damage": 1, "slow": true, "trait": "对射程内的敌棋造成 1 点伤害，并使其下回合最多移动 1 格。从所选友方棋子横竖施放，射程 2 格，路径须畅通。"},
 	"mend_spell": {"cost": 1, "name": "回春", "kind": "spell", "icon": "spell_mend", "heal": 2, "trait": "选一枚受伤的友方棋子，回复 2 点生命。"},
 	"bandage_card": {"cost": 1, "name": "包扎", "kind": "spell", "icon": "spell_bandage", "heal": 3, "trait": "选一枚受伤的友方棋子，回复 3 点生命。"},
-	"broth_card": {"cost": 2, "name": "热汤", "kind": "defense", "icon": "balanced_broth_jar", "art": "broth_card", "armor": 1, "heal": 2, "trait": "选一枚友方棋子，回复 2 点生命并获得 1 点护甲。"},
-	"cup_card": {"cost": 1, "name": "递饮", "kind": "defense", "icon": "passing_cup", "art": "cup_card", "armor": 2, "cup": true, "trait": "选一枚友方伙伴，使其获得 2 点护甲。若主战者与其相邻，主战者回复 1 点生命。"},
-	"loaf_card": {"cost": 2, "name": "分食", "kind": "defense", "icon": "divided_warm_loaf", "art": "loaf_card", "armor": 1, "heal": 1, "row": true, "trait": "选一枚友方棋子，同排友方各回复 1 点生命并获得 1 点护甲。"},
-	"tailwind_spell": {"cost": 1, "name": "顺风", "kind": "spell", "icon": "spell_tailwind", "relocate": "straight",
+	"broth_card": {"cost": 1, "name": "热汤", "kind": "spell", "icon": "balanced_broth_jar", "art": "broth_card", "armor": 1, "heal": 2, "trait": "选一枚友方棋子，回复 2 点生命并获得 1 点护甲。"},
+	"cup_card": {"cost": 1, "name": "递饮", "kind": "spell", "icon": "passing_cup", "art": "cup_card", "armor": 2, "cup": true, "trait": "选一枚友方伙伴，使其获得 2 点护甲。若主战者与其相邻，主战者回复 1 点生命。"},
+	"loaf_card": {"cost": 2, "name": "分食", "kind": "spell", "icon": "divided_warm_loaf", "art": "loaf_card", "armor": 1, "heal": 1, "row": true, "trait": "选一枚友方棋子，同排友方各回复 1 点生命并获得 1 点护甲。"},
+	"tailwind_spell": {"cost": 2, "name": "顺风", "kind": "spell", "icon": "spell_tailwind", "relocate": "straight",
 		"trait": "将所选友方棋子横竖移动最多 2 格到空格，路径须畅通。减速时最多走 1 格。可在普通走棋后施放。"},
 	"sidestep_spell": {"cost": 1, "name": "斜步", "kind": "spell", "icon": "spell_sidestep", "relocate": "diagonal",
 		"trait": "将所选友方棋子斜移 1 格到空格。可在普通走棋后施放。"},
@@ -59,50 +95,50 @@ const UNLOCKABLE_SPELLS = ["ember_spell", "ice_spell", "mend_spell", "tailwind_s
 const COLLECTION_CARDS = {
 	"spark_needle": {"cost": 1, "name": "跳火针", "kind": "spell", "icon": "conductive_needle", "art": "spark_needle",
 		"damage": 1, "cast_range": 3, "trait": "对所选友方棋子横竖 3 格内的敌棋造成 1 点伤害，路径须畅通。"},
-	"field_dressing": {"cost": 1, "name": "裹伤", "kind": "defense", "icon": "tender_gauze", "art": "field_dressing",
+	"field_dressing": {"cost": 1, "name": "裹伤", "kind": "spell", "icon": "tender_gauze", "art": "field_dressing",
 		"heal": 1, "armor": 1, "trait": "选一枚友方棋子，回复 1 点生命并获得 1 点护甲。"},
-	"thin_frost": {"cost": 2, "name": "薄霜", "kind": "spell", "icon": "rime_thimble", "art": "thin_frost",
+	"thin_frost": {"cost": 1, "name": "薄霜", "kind": "spell", "icon": "rime_thimble", "art": "thin_frost",
 		"damage": 2, "slow": true, "trait": "对所选友方棋子横竖 2 格内的敌棋造成 2 点伤害，并使其下回合最多移动 1 格。路径须畅通。"},
-	"windbreak": {"cost": 2, "name": "挡风列", "kind": "defense", "icon": "gale_runner_armor", "art": "windbreak",
+	"windbreak": {"cost": 2, "name": "挡风列", "kind": "spell", "icon": "gale_runner_armor", "art": "windbreak",
 		"row": true, "armor": 2, "trait": "选一枚友方棋子，同排友方各获得 2 点护甲。"},
 	"stone_shard": {"cost": 3, "name": "岩刺", "kind": "spell", "icon": "stone_vow_weapon", "art": "stone_shard",
 		"damage": 4, "trait": "对所选友方棋子横竖 2 格内的敌棋造成 4 点伤害，路径须畅通。"},
-	"camp_respite": {"cost": 3, "name": "营火歇息", "kind": "defense", "icon": "shared_kettle_lid", "art": "camp_respite",
+	"camp_respite": {"cost": 3, "name": "营火歇息", "kind": "spell", "icon": "shared_kettle_lid", "art": "camp_respite",
 		"row": true, "heal": 3, "armor": 1, "trait": "选一枚友方棋子，同排友方各回复 3 点生命并获得 1 点护甲。"},
-	"furnace_surge": {"cost": 4, "name": "炉涌", "kind": "spell", "icon": "banked_ember_box", "art": "furnace_surge",
+	"furnace_surge": {"cost": 3, "name": "炉涌", "kind": "spell", "icon": "banked_ember_box", "art": "furnace_surge",
 		"damage": 5, "trait": "对所选友方棋子横竖 2 格内的敌棋造成 5 点伤害，路径须畅通。"},
-	"ironbark_guard": {"cost": 4, "name": "铁木甲", "kind": "defense", "icon": "stone_vow_armor", "art": "ironbark_guard",
+	"ironbark_guard": {"cost": 4, "name": "铁木甲", "kind": "spell", "icon": "stone_vow_armor", "art": "ironbark_guard",
 		"armor": 8, "trait": "选一枚友方棋子，使其获得 8 点护甲。"},
-	"cliffwind": {"cost": 5, "name": "断崖长风", "kind": "spell", "icon": "crossed_wind_chimes", "art": "cliffwind",
+	"cliffwind": {"cost": 4, "name": "断崖长风", "kind": "spell", "icon": "crossed_wind_chimes", "art": "cliffwind",
 		"damage": 5, "cast_range": 3, "trait": "对所选友方棋子横竖 3 格内的敌棋造成 5 点伤害，路径须畅通。"},
-	"firebreak": {"cost": 5, "name": "封火线", "kind": "defense", "icon": "ember_warden_armor", "art": "firebreak",
+	"firebreak": {"cost": 4, "name": "封火线", "kind": "spell", "icon": "ember_warden_armor", "art": "firebreak",
 		"column": true, "heal": 1, "armor": 4, "trait": "选一枚友方棋子，同列友方各回复 1 点生命并获得 4 点护甲。"},
-	"frost_tide": {"cost": 6, "name": "冻潮冰锋", "kind": "spell", "icon": "rime_path_weapon", "art": "frost_tide",
+	"frost_tide": {"cost": 4, "name": "冻潮冰锋", "kind": "spell", "icon": "rime_path_weapon", "art": "frost_tide",
 		"damage": 5, "cast_range": 3, "slow": true,
 		"trait": "对所选友方棋子横竖 3 格内的敌棋造成 5 点伤害，并使其下回合最多移动 1 格。路径须畅通。"},
-	"dune_shelter": {"cost": 6, "name": "沙脊掩护", "kind": "defense", "icon": "dune_keeper_armor", "art": "dune_shelter",
+	"dune_shelter": {"cost": 5, "name": "沙脊掩护", "kind": "spell", "icon": "dune_keeper_armor", "art": "dune_shelter",
 		"row": true, "heal": 2, "armor": 4, "trait": "选一枚友方棋子，同排友方各回复 2 点生命并获得 4 点护甲。"},
-	"ashfall": {"cost": 7, "name": "赤灰陨火", "kind": "spell", "icon": "ember_warden_weapon", "art": "ashfall",
+	"ashfall": {"cost": 5, "name": "赤灰陨火", "kind": "spell", "icon": "ember_warden_weapon", "art": "ashfall",
 		"damage": 9, "trait": "对所选友方棋子横竖 2 格内的敌棋造成 9 点伤害，路径须畅通。"},
-	"camp_spring": {"cost": 7, "name": "归营泉", "kind": "defense", "icon": "stillwater_stone", "art": "camp_spring",
+	"camp_spring": {"cost": 6, "name": "归营泉", "kind": "spell", "icon": "stillwater_stone", "art": "camp_spring",
 		"column": true, "heal": 4, "armor": 3, "trait": "选一枚友方棋子，同列友方各回复 4 点生命并获得 3 点护甲。"},
-	"thunderstrike": {"cost": 8, "name": "霆击", "kind": "spell", "icon": "storm_conductor_weapon", "art": "thunderstrike",
+	"thunderstrike": {"cost": 6, "name": "霆击", "kind": "spell", "icon": "storm_conductor_weapon", "art": "thunderstrike",
 		"damage": 10, "trait": "对所选友方棋子横竖 2 格内的敌棋造成 10 点伤害，路径须畅通。"},
-	"root_wall": {"cost": 8, "name": "森垒", "kind": "defense", "icon": "rootbound_bracelet", "art": "root_wall",
+	"root_wall": {"cost": 7, "name": "森垒", "kind": "spell", "icon": "rootbound_bracelet", "art": "root_wall",
 		"row": true, "armor": 7, "trait": "选一枚友方棋子，同排友方各获得 7 点护甲。"},
-	"winter_lock": {"cost": 9, "name": "深冬封锁", "kind": "spell", "icon": "rime_path_accessory", "art": "winter_lock",
+	"winter_lock": {"cost": 6, "name": "深冬封锁", "kind": "spell", "icon": "rime_path_accessory", "art": "winter_lock",
 		"damage": 9, "cast_range": 3, "slow": true,
 		"trait": "对所选友方棋子横竖 3 格内的敌棋造成 9 点伤害，并使其下回合最多移动 1 格。路径须畅通。"},
-	"deepwater_refuge": {"cost": 9, "name": "深泉庇护", "kind": "defense", "icon": "tide_weaver_accessory", "art": "deepwater_refuge",
+	"deepwater_refuge": {"cost": 7, "name": "深泉庇护", "kind": "spell", "icon": "tide_weaver_accessory", "art": "deepwater_refuge",
 		"row": true, "heal": 6, "armor": 4, "trait": "选一枚友方棋子，同排友方各回复 6 点生命并获得 4 点护甲。"},
-	"sunforge_flare": {"cost": 10, "name": "日铸焰火", "kind": "spell", "icon": "ember_warden_accessory", "art": "sunforge_flare",
+	"sunforge_flare": {"cost": 8, "name": "日铸焰火", "kind": "spell", "icon": "ember_warden_accessory", "art": "sunforge_flare",
 		"damage": 12, "cast_range": 3, "trait": "对所选友方棋子横竖 3 格内的敌棋造成 12 点伤害，路径须畅通。"},
-	"lantern_vigil": {"cost": 10, "name": "长灯守夜", "kind": "defense", "icon": "guard_candle_cap", "art": "lantern_vigil",
+	"lantern_vigil": {"cost": 8, "name": "长灯守夜", "kind": "spell", "icon": "guard_candle_cap", "art": "lantern_vigil",
 		"column": true, "heal": 5, "armor": 7, "trait": "选一枚友方棋子，同列友方各回复 5 点生命并获得 7 点护甲。"},
 }
 const PREP_CARDS = ["bandage_card", "broth_card", "cup_card", "loaf_card"]
-const BASIC_DEFENSES = ["brace", "ward"]
-const KINDS = {"all": "全部", "partner": "伙伴", "weapon": "武器", "equipment": "装备", "defense": "防御", "spell": "法术"}
+const BASIC_SPELLS = ["brace", "ward"]
+const KINDS = {"all": "全部", "partner": "伙伴", "weapon": "武器", "armor": "防具", "accessory": "饰品", "spell": "法术"}
 const TALENTS = {
 	"diagonal": {"name": "斜行", "text": "可以斜向移动或攻击一格。", "changes": {"diagonal": true}},
 	"march": {"name": "疾行", "text": "可以横竖移动两格，路径须畅通。", "changes": {"move": 2}},
@@ -112,6 +148,8 @@ const TALENTS = {
 }
 
 static func definition(id: String, rank: int = 0) -> Dictionary:
+	if id == "coat":
+		return Gear.card({"definition_id": "padded_coat", "quality": "common", "enhance_level": 0})
 	if ACTIONS.has(id):
 		return ACTIONS[id]
 	if COLLECTION_CARDS.has(id):
@@ -123,6 +161,7 @@ static func definition(id: String, rank: int = 0) -> Dictionary:
 		support.cost = 2
 		support.hp += STARTING_PARTNER_HP_BONUS
 		balance_ranged(support)
+		support.cost = SUPPORT_COSTS[id]
 		return support
 	if not Catalog.COMPANIONS.has(id):
 		return {}
@@ -137,6 +176,7 @@ static func definition(id: String, rank: int = 0) -> Dictionary:
 	entry.merge(PARTNERS.get(id, {}), true)
 	entry.hp += STARTING_PARTNER_HP_BONUS
 	balance_ranged(entry)
+	entry.merge(PARTNER_CARDS.get(id, {}), true)
 	if entry.move > 1:
 		entry.range = maxi(entry.range, entry.move)
 	if rank >= 1:
@@ -170,6 +210,9 @@ static func requires_spell_source(card: Dictionary) -> bool:
 static func is_healing_card(card: Dictionary) -> bool:
 	return card.get("kind") != "partner" and (card.has("heal") or card.get("cup", false))
 
+static func is_armor_spell(card: Dictionary) -> bool:
+	return card.get("kind") == "spell" and int(card.get("armor", 0)) > 0
+
 static func balance_ranged(piece: Dictionary, starts_on_board: bool = false) -> void:
 	if not is_ranged(piece):
 		return
@@ -180,9 +223,7 @@ static func balance_ranged(piece: Dictionary, starts_on_board: bool = false) -> 
 		piece.attack -= 1
 
 static func equipment_slot(card: Dictionary) -> String:
-	if card.get("kind") == "weapon":
-		return "weapon"
-	return card.get("slot", "") if card.get("kind") == "equipment" else ""
+	return "weapon" if card.get("kind") == "weapon" else card.get("slot", "")
 
 static func is_archer(actor: Dictionary) -> bool:
 	return actor.get("skill") in ["frost_arrow", "trail_shot"] or actor.get("ultimate") == "arrow_rain"
@@ -190,7 +231,7 @@ static func is_archer(actor: Dictionary) -> bool:
 static func breakthrough_talent(id: String) -> Dictionary:
 	if id in ["eve", "fieldmedic", "mistleaf"]:
 		return TALENTS.heal
-	if id in ["grit", "oathguard", "granite", "stone_guard", "snowforge", "siltguard"]:
+	if id in ["grit", "oathguard", "granite", "stone_guard", "snowforge", "siltguard", "sky_god"]:
 		return {"name": TALENTS.guard.name, "text": TALENTS.guard.text, "changes": {}, "armor_bonus": 2}
 	if id in ["highdrake", "ember", "cloudscale", "wind_runner"]:
 		return TALENTS.diagonal
@@ -213,7 +254,7 @@ static func collection(actors: Dictionary, state: Dictionary = {}, legacy_suppor
 			result.append(id)
 	if state.is_empty():
 		result.append_array(["blade", "pike", "coat"])
-	result.append_array(BASIC_DEFENSES)
+	result.append_array(BASIC_SPELLS)
 	for id in UNLOCKABLE_SPELLS:
 		if id in state.get("spell_collection", []):
 			result.append(id)
@@ -225,9 +266,9 @@ static func collection(actors: Dictionary, state: Dictionary = {}, legacy_suppor
 	return result
 
 static func is_victory_card(id: String, state: Dictionary) -> bool:
-	if not COLLECTION_CARDS.has(id) and id not in BASIC_DEFENSES and id not in state.get("spell_collection", []):
+	if not COLLECTION_CARDS.has(id) and id not in BASIC_SPELLS and id not in state.get("spell_collection", []):
 		return false
-	return definition(id).get("kind") in ["spell", "defense"]
+	return definition(id).get("kind") == "spell"
 
 static func migrate_deck(deck: Array, actors: Dictionary) -> Array:
 	var result := deck.duplicate()
@@ -240,7 +281,7 @@ static func migrate_deck(deck: Array, actors: Dictionary) -> Array:
 	return result
 
 static func limit(id: String) -> int:
-	return 2 if ACTIONS.has(id) or COLLECTION_CARDS.has(id) else 1
+	return 2 if id == "coat" or ACTIONS.has(id) or COLLECTION_CARDS.has(id) else 1
 
 static func valid_deck(deck: Variant, actors: Dictionary, require_minimum: bool = false, state: Dictionary = {}, legacy_support: bool = false) -> bool:
 	if not deck is Array or (require_minimum and deck.size() < MIN_DECK_SIZE):

@@ -91,10 +91,10 @@ func check_expanded_cards() -> void:
 		expect(not card.has("element") and battle.card_targets(Chess.PLAYER, 0).is_empty(),
 			"%s has no element and checks its mana cost" % id)
 		battle.mana[Chess.PLAYER] = card.cost
-		var target := nearby_enemy if card.kind == "spell" else hero
+		var target := nearby_enemy if card.has("damage") else hero
 		var source := hero if Cards.requires_spell_source(card) else -1
 		expect(battle.play(0, target, Chess.PLAYER, source) and battle.mana[Chess.PLAYER] == 0, "%s can be played at its listed cost" % id)
-		if card.kind == "spell":
+		if card.has("damage"):
 			expect(victim.hp == 30 - int(card.damage) and victim.has("slow_until") == card.get("slow", false),
 				"%s deals the listed damage and applies its status" % id)
 		else:
@@ -109,8 +109,8 @@ func check_expanded_cards() -> void:
 	battle.board[nearby_enemy] = battle._piece(battle.definition("foe:boar"), Chess.ENEMY)
 	expect(enemy not in battle.card_targets(Chess.PLAYER, 1), "A blocker still stops the three-square spell")
 	battle.board[nearby_enemy] = {}
-	expect(battle.play(1, enemy, Chess.PLAYER, hero) and battle.last_attack.from == hero and battle.mana[Chess.PLAYER] == 0,
-		"The ten-cost spell uses the actual three-square attack source")
+	expect(battle.play(1, enemy, Chess.PLAYER, hero) and battle.last_attack.from == hero and battle.mana[Chess.PLAYER] == 2,
+		"The eight-cost spell uses the actual three-square attack source")
 
 func check_enemy_turn_budget() -> void:
 	var battle = fixture()
@@ -166,8 +166,8 @@ func check_rules() -> void:
 		"Both teams draw exactly three opening cards")
 	expect(battle.moves(10).keys() == [6, 7, 8, 9, 11], "Commander can move one square horizontally, vertically or diagonally")
 	battle.hands[Chess.PLAYER] = ["highdrake"]
-	battle.mana_capacity[Chess.PLAYER] = 2
-	battle.mana[Chess.PLAYER] = 2
+	battle.mana_capacity[Chess.PLAYER] = 3
+	battle.mana[Chess.PLAYER] = 3
 	expect(not battle.play(0, 4) and not battle.play(0, 10) and battle.can_act(), "Cannot deploy onto enemy ground or an occupied square")
 	expect(battle.play(0, 7) and battle.board[7].hp == 8 and battle.can_move_piece(),
 		"Partner deployment uses the relic's life bonus and leaves the board action available")
@@ -183,7 +183,7 @@ func check_rules() -> void:
 	expect(battle.moves(7).get(4) == "attack" and not battle.moves(7).has(1),
 		"Enemy blocks the two-square move behind it")
 	expect(battle.move(7, 4) and battle.board[4].hp == 2 and battle.board[4].armor == 0
-		and battle.board[7].name == "铅翼", "Nonlethal attack consumes armor first and leaves both pieces in place")
+		and battle.board[7].name == "山岭酒客", "Nonlethal attack consumes armor first and leaves both pieces in place")
 	var hit: Dictionary = battle.take_attack()
 	expect(hit.from == 7 and hit.target == 4 and hit.defender.hp == 6 and hit.defender.armor == 1
 		and hit.hp == 2 and hit.armor == 0 and hit.hp_loss == 4 and hit.armor_loss == 1
@@ -194,7 +194,7 @@ func check_rules() -> void:
 	expect(exchange.kind == "attack" and exchange.attack.damage == 5 and exchange.attack.retaliation.hp_loss == 2
 		and exchange.attack.defender.hp == 6, "Taking the animation payload leaves a historical snapshot of both hits")
 	battle._start_turn(Chess.PLAYER)
-	expect(battle.move(7, 4) and battle.board[7].is_empty() and battle.board[4].name == "铅翼",
+	expect(battle.move(7, 4) and battle.board[7].is_empty() and battle.board[4].name == "山岭酒客",
 		"Only the lethal attack captures the square")
 	hit = battle.take_attack()
 	expect(hit.lethal and hit.hp_loss == 2 and hit.hp == 0 and hit.retaliation.hp_loss == 3
@@ -213,8 +213,9 @@ func check_rules() -> void:
 	var wayfarer_gear := Gear.card({"definition_id": "grave_wayfarer_armor", "enhance_level": 0, "quality": Gear.QUALITIES[0]})
 	var armor_before: int = battle.board[10].armor
 	battle._apply_card(Chess.PLAYER, "gear:wayfarer", wayfarer_gear, 10)
-	expect(not wayfarer_gear.has("affinity_guard") and battle.board[10].armor == armor_before + int(wayfarer_gear.armor),
-		"Wayfarer gear adds the armor printed on the card")
+	expect(wayfarer_gear.damage_reduction == 2 and battle.board[10].armor == armor_before
+		and battle.equipment_at(battle.board[10], "armor").name == "磐纹重铠",
+		"Wayfarer armor from an existing save resolves to the persistent armor design")
 	battle.hands[Chess.PLAYER] = ["brace"]
 	battle.mana[Chess.PLAYER] = 1
 	expect(battle.play(0, 7) and battle.take_attack().is_empty(),
@@ -246,40 +247,82 @@ func check_equipment_replacement() -> void:
 		"A replacement cannot target an enemy")
 	expect(battle.play(0, 10) and battle.hands[Chess.PLAYER] == ["temp:pike"] and unit.weapon == "blade"
 		and battle.attack_power(unit) == base_attack + 2 and battle._attack_range(unit) == 1
-		and battle.mana[Chess.PLAYER] == 7 and battle.can_move_piece(),
+		and battle.mana[Chess.PLAYER] == 6 and battle.can_move_piece(),
 		"Swapping the weapon charges only the new card, returns the exact ID, and replaces attack and range")
 
-	var armor_uid := Items.add_gear(battle.run.data, "padded_coat", "common", "actor", "hero")
+	var armor_uid := Items.add_gear(battle.run.data, "frontier_guard_armor", "common", "actor", "hero")
 	var other_armor_uid := Items.add_gear(battle.run.data, "padded_coat", "common", "actor", "hero")
 	battle.run.data.gear_instances[armor_uid].enhance_level = 2
 	var armor := "gear:" + armor_uid
 	var other_armor := "gear:" + other_armor_uid
 	var base_armor: int = unit.armor
+	battle.mana[Chess.PLAYER] = 10
 	battle.hands[Chess.PLAYER] = [armor, other_armor, "brace"]
-	expect(battle.play(0, 10) and unit.armor == base_armor + 5, "The upgraded coat grants five armor")
-	expect(battle.take_armor_gains().map(func(gain): return gain.amount) == [5], "Equipping the new coat reports its actual gain")
+	expect(battle.play(0, 10) and unit.armor == base_armor + 5, "The shieldplate grants its five armor")
+	expect(battle.take_armor_gains().map(func(gain): return gain.amount) == [5], "Equipping the shieldplate reports its actual gain")
 	battle._damage(unit, 2)
 	expect(battle.play(1, 10) and battle.take_armor_gains().map(func(gain): return gain.amount) == [3],
 		"A subsequent defense reports only the new armor")
-	expect(battle.play(0, 10) and unit.armor == base_armor + 6 and battle.take_armor_gains().is_empty()
+	expect(battle.play(0, 10) and unit.armor == base_armor + 3 and battle.take_armor_gains().is_empty()
 		and battle.hands[Chess.PLAYER] == [armor] and battle.definition(armor).level == 2 and unit.weapon == "blade",
 		"An armor swap removes remaining armor from the old coat and preserves defense buffs and card upgrades")
 
 	var charm_uid := Items.add_gear(battle.run.data, "lamp_charm", "common", "actor", "hero")
 	var stronger_charm_uid := Items.add_gear(battle.run.data, "lamp_charm", "common", "actor", "hero")
-	battle.run.data.gear_instances[stronger_charm_uid].enhance_level = 2
+	battle.run.data.gear_instances[stronger_charm_uid].enhance_level = 4
 	var charm := "gear:" + charm_uid
 	var stronger_charm := "gear:" + stronger_charm_uid
 	var base_hp_max: int = unit.hp_max
 	battle.hands[Chess.PLAYER] = [stronger_charm, charm]
-	battle.mana[Chess.PLAYER] = 6
-	expect(battle.play(0, 10) and unit.hp_max == base_hp_max + 2, "The stronger charm raises maximum health")
+	battle.mana[Chess.PLAYER] = 3
+	expect(battle.play(0, 10) and unit.hp_max == base_hp_max + 3, "The stronger charm raises maximum health")
 	unit.hp = 1
 	expect(battle.play(0, 10) and unit.hp_max == base_hp_max + 1 and unit.hp == 1
 		and battle.hands[Chess.PLAYER] == [stronger_charm],
 		"Swapping to a weaker charm removes its previous HP bonus without defeating the wearer")
 	expect(not battle.play(0, 10) and unit.hp_max == base_hp_max + 1 and battle.hands[Chess.PLAYER] == [stronger_charm],
 		"An unaffordable replacement leaves the equipment and hand intact")
+	battle.mana[Chess.PLAYER] = 2
+	expect(battle.play(0, 10) and unit.hp == 1 and unit.hp_max == base_hp_max + 3 and unit.armor == base_armor + 3,
+		"Re-equipping neither refunds the low-health floor nor repeats the same item's armor and healing")
+
+func check_persistent_armor() -> void:
+	var battle = fixture()
+	var run_data: Dictionary = battle.run.data
+	var heavy := "gear:" + Items.add_gear(run_data, "stone_vow_armor", "common", "actor", "hero")
+	var thorns := "gear:" + Items.add_gear(run_data, "oath_witness_armor", "common", "actor", "hero")
+	var blood := "gear:" + Items.add_gear(run_data, "ember_warden_armor", "common", "actor", "hero")
+	var unit: Dictionary = battle.commanders[Chess.PLAYER]
+	var enemy: Dictionary = battle.commanders[Chess.ENEMY]
+	battle.mana[Chess.PLAYER] = 10
+	battle.hands[Chess.PLAYER] = [heavy, thorns, blood]
+	unit.armor = 0
+	var initial_hp: int = unit.hp
+	expect(battle.play(0, 10) and battle.mana[Chess.PLAYER] == 5, "Heavy armor equips at five mana")
+	battle.board[1] = {}
+	battle.board[4] = enemy
+	battle.turn = Chess.ENEMY
+	battle.hands[Chess.ENEMY] = ["ember_spell"]
+	expect(battle.play(0, 10, Chess.ENEMY, 4) and unit.hp == initial_hp
+		and battle.take_attack().damage == 0, "Persistent reduction can stop a two-point rival spell")
+	battle._fatigue(Chess.PLAYER)
+	expect(unit.hp == initial_hp - 1, "Fatigue bypasses persistent reduction")
+	battle.turn = Chess.PLAYER
+	expect(battle.play(0, 10), "Thorn armor replaces the previous armor")
+	battle.board[4] = {}
+	battle.board[7] = enemy
+	enemy.hp = 15
+	enemy.armor = 0
+	unit.armor = 3
+	battle.turn = Chess.ENEMY
+	expect(battle.move(7, 10, Chess.ENEMY) and enemy.hp == 9
+		and battle.take_attack().retaliation.damage == 6, "An enemy melee hit absorbed by armor still empowers the response")
+	battle.turn = Chess.PLAYER
+	battle.mana[Chess.PLAYER] = 3
+	unit.armor = 5
+	unit.hp = 3
+	expect(battle.play(0, 10) and battle.outcome == "defeat" and battle.board[10].is_empty()
+		and unit.armor == 5, "Blood armor can defeat the wearer before its armor bonus is applied")
 
 func check_equipment_feedback() -> void:
 	var battle = fixture()
@@ -287,7 +330,7 @@ func check_equipment_feedback() -> void:
 	var charm_uid := Items.add_gear(battle.run.data, "frontier_guard_accessory", "common", "actor", "hero")
 	battle.run.data.gear_instances[charm_uid].enhance_level = 3
 	var charm := "gear:" + charm_uid
-	battle.hands[Chess.PLAYER] = ["blade", armor, charm, "coat", "pike"]
+	battle.hands[Chess.PLAYER] = ["blade", armor, charm, "brace", "pike"]
 	battle.mana[Chess.PLAYER] = 10
 	battle.mana_capacity[Chess.PLAYER] = 10
 	battle.board[10].hp -= 3
@@ -296,7 +339,7 @@ func check_equipment_feedback() -> void:
 	root.add_child(view)
 	view.setup(battle, null)
 	var tile := view.cells[10]
-	for entry in [["weapon", "Attack", "巡路短刃"], ["armor", "Armor", "补钉门卫甲"], ["accessory", "Health", "交岗铜扣"]]:
+	for entry in [["weapon", "Attack", "巡路短刃"], ["armor", "Armor", "叠盾守甲"], ["accessory", "Health", "交岗铜扣"]]:
 		var previous: String = tile.get_node(entry[1]).get_child(0).text
 		var recorded := view.card_history.shown_count
 		await click(view.hand_buttons[0])
@@ -313,7 +356,7 @@ func check_equipment_feedback() -> void:
 			"The slot, stat and history update together while the equip effect fades")
 		if entry[0] == "armor":
 			var feedback := view.stat_gain_overlay
-			expect(feedback != null and feedback.numbers_only and feedback.numbers[0].get_child(0).text == "护甲 +3",
+			expect(feedback != null and feedback.numbers_only and feedback.numbers[0].get_child(0).text == "护甲 +5",
 				"Armor equipping shows the resolved armor gain alongside the equipment effect")
 	var recovery := view.stat_gain_overlay
 	expect(recovery != null and recovery.numbers_only
@@ -326,6 +369,8 @@ func check_equipment_feedback() -> void:
 		"A defense card grants armor without playing an equipment animation or filling the slot")
 	if view.stat_gain_effect != null:
 		await view.stat_gain_effect.released
+	battle.mana[Chess.PLAYER] = 2
+	view.render()
 	view.reduce_movement = true
 	await click(view.hand_buttons[0])
 	await click(tile)
@@ -338,6 +383,7 @@ func check_equipment_feedback() -> void:
 	battle = fixture()
 	battle.turn = Chess.ENEMY
 	battle.hands[Chess.ENEMY] = ["blade"]
+	battle.mana[Chess.ENEMY] = 2
 	view = ChessView.new()
 	root.add_child(view)
 	view.setup(battle, null)
@@ -365,16 +411,16 @@ func check_weapon_compatibility() -> void:
 	var uid := Items.add_gear(battle.run.data, "grove_mender_weapon", "common", "actor", "hero")
 	var staff := "gear:" + uid
 	battle.hands[Chess.PLAYER] = [staff, "blade", "temp:pike"]
-	battle.mana[Chess.PLAYER] = 5
+	battle.mana[Chess.PLAYER] = 7
 	expect(battle.card_targets(Chess.PLAYER, 0) == [7] and battle.card_targets(Chess.PLAYER, 1) == [10],
 		"Ranged and melee weapons only target matching allies")
-	expect(not battle.play(0, 10) and not battle.play(1, 7) and battle.mana[Chess.PLAYER] == 5
+	expect(not battle.play(0, 10) and not battle.play(1, 7) and battle.mana[Chess.PLAYER] == 7
 		and battle.hands[Chess.PLAYER] == [staff, "blade", "temp:pike"], "Incompatible plays preserve the cards and mana")
 	expect(battle.play(0, 7) and battle.board[7].weapon == staff and battle.play(0, 10)
 		and battle.play(0, 10) and battle.hands[Chess.PLAYER] == ["blade"] and battle.board[10].weapon == "temp:pike",
 		"Matching weapon swaps still work and return the old melee weapon to hand")
 	battle.turn = Chess.ENEMY
-	battle.mana[Chess.ENEMY] = 1
+	battle.mana[Chess.ENEMY] = 2
 	battle.hands[Chess.ENEMY] = ["blade"]
 	expect(battle.card_targets(Chess.ENEMY, 0) == [4] and not battle.play(0, 1),
 		"The enemy follows the same restrictions for its ranged commander")
@@ -387,10 +433,10 @@ func check_ranged_balance() -> void:
 	var ivy := Cards.definition("eve")
 	var lorne := Cards.definition("lorne")
 	var highdrake := Cards.definition("highdrake")
-	expect(ivy.cost == 3 and ivy.attack == 2 and ivy.hp == 6 and lorne.cost == 3 and lorne.attack == 2 and lorne.hp == 6,
-		"Ranged companions cost more and have lower base stats while attack stays at least two")
-	expect(highdrake.cost == 2 and highdrake.attack == 5 and highdrake.hp == 8,
-		"The melee vanguard keeps its original cost and base stats")
+	expect(ivy.cost == 3 and ivy.attack == 2 and ivy.hp == 6 and lorne.cost == 2 and lorne.attack == 2
+		and lorne.hp == 6 and lorne.diagonal, "Low-cost and healing ranged companions have distinct roles")
+	expect(highdrake.cost == 3 and highdrake.attack == 5 and highdrake.hp == 8,
+		"The mobile melee vanguard deploys starting on turn three")
 	var archer: Dictionary = battle.definition("foe:archer")
 	var boar: Dictionary = battle.definition("foe:boar")
 	expect(archer.cost == 3 and archer.attack == 2 and archer.hp == 3 and boar.cost == 2,
@@ -517,9 +563,9 @@ func check_mobility_spells() -> void:
 	var ally: Dictionary = battle._piece(Cards.definition("lorne"), Chess.PLAYER)
 	battle.board[9] = ally
 	battle.hands[Chess.PLAYER] = ["tailwind_spell", "sidestep_spell"]
-	battle.mana[Chess.PLAYER] = 2
+	battle.mana[Chess.PLAYER] = 3
 	battle.draw_count = 0
-	expect(not battle.play(0, 9) and not battle.play(0, 4, Chess.PLAYER, 1) and battle.mana[Chess.PLAYER] == 2,
+	expect(not battle.play(0, 9) and not battle.play(0, 4, Chess.PLAYER, 1) and battle.mana[Chess.PLAYER] == 3,
 		"Missing and enemy spell sources are rejected without spending mana")
 	var view := ChessView.new()
 	root.add_child(view)
@@ -541,7 +587,7 @@ func check_mobility_spells() -> void:
 	expect(view.selected_card == -1 and view.hand_status.text.begins_with("先选"), "A movement spell asks for a source before selecting the card")
 	await click(view.cells[6])
 	await click(view.hand_buttons[0])
-	expect(battle.mana[Chess.PLAYER] == 2 and battle.board[6] == ally and view._legal().get(0) == "move",
+	expect(battle.mana[Chess.PLAYER] == 3 and battle.board[6] == ally and view._legal().get(0) == "move",
 		"Selecting the spell source previews the destination before committing")
 	battle.board[3] = battle._piece(Cards.definition("eve"), Chess.PLAYER)
 	expect(not view._legal().has(0) and not battle.play(0, 0, Chess.PLAYER, 6), "Tailwind cannot cross a blocked square")
@@ -578,6 +624,8 @@ func check_mobility_spells() -> void:
 		"The same unit can move a third time by spending its second spell and mana")
 	battle = fixture()
 	battle.hands[Chess.PLAYER] = ["tailwind_spell"]
+	expect(not battle.play(0, 4, Chess.PLAYER, 10), "One crystal cannot cast Tailwind")
+	battle.mana[Chess.PLAYER] = 2
 	expect(battle.play(0, 4, Chess.PLAYER, 10) and battle.can_move_piece() and battle.move(4, 7),
 		"Using a movement spell first preserves the ordinary board action")
 	view.queue_free()
@@ -588,7 +636,7 @@ func check_movement_routes() -> void:
 		var battle = fixture()
 		battle.board[11] = battle.board[10]
 		battle.board[10] = {}
-		battle.board[7] = battle._piece(Cards.definition("lorne"), Chess.PLAYER)
+		battle.board[7] = battle._piece(Cards.definition("frost_archer"), Chess.PLAYER)
 		battle.board[7].bend_move = true
 		if horizontal_blocked:
 			battle.board[6] = battle._piece(Cards.definition("eve"), Chess.PLAYER)
@@ -602,7 +650,7 @@ func check_enemy_movement() -> void:
 	var battle = fixture()
 	battle.turn = Chess.ENEMY
 	battle.hands[Chess.ENEMY] = ["tailwind_spell"]
-	battle.mana[Chess.ENEMY] = 1
+	battle.mana[Chess.ENEMY] = 2
 	var view := ChessView.new()
 	root.add_child(view)
 	view.setup(battle, null)
@@ -752,11 +800,11 @@ func check_enemy_strategy() -> void:
 	expect(battle.turn == Chess.PLAYER and not battle.moves(7).has(1),
 		"The lane stays blocked when the full turn ends")
 
-	battle = ranged_threat_fixture("coat")
+	battle = ranged_threat_fixture("brace")
 	battle.enemy_turn(true)
 	expect(battle.commanders[Chess.ENEMY].armor == 3 and battle.board[6].hp == 1
 		and battle.moves(7).has(1) and battle.attack_power(battle.board[7]) == 2,
-		"Enemy equips armor when it must survive an open firing lane")
+		"Enemy grants armor with a spell when it must survive an open firing lane")
 
 	battle = fixture()
 	battle.board[4] = battle._piece(Cards.definition("eve"), Chess.PLAYER)
@@ -769,7 +817,7 @@ func check_enemy_strategy() -> void:
 	battle.hands[Chess.ENEMY] = []
 	battle.turn = Chess.ENEMY
 	battle.enemy_turn()
-	expect(battle.board[4].get("name") == "伊芙" and battle.board.find(battle.commanders[Chess.ENEMY]) != 4,
+	expect(battle.board[4].get("name") == "精灵医师" and battle.board.find(battle.commanders[Chess.ENEMY]) != 4,
 		"Commander declines the capture that would step into a lethal two-square attack")
 
 	battle = fixture()
@@ -965,11 +1013,11 @@ func check_editor_draft() -> void:
 	await click(upgrade)
 	var tile := editor.find_child("Collection_" + suffix, true, false) as Button
 	expect(int(game.run.data.gear_instances[uid].enhance_level) == 1 and editor.deck == [gear_id]
-		and editor.cost_bars[0].value == 1 and editor.selected == gear_id and "+1" in tile.accessibility_name,
+		and editor.cost_bars[1].value == 1 and editor.selected == gear_id and "+1" in tile.accessibility_name,
 		"Enhancing refreshes the same gear card in place without changing the draft or cost distribution")
 	await close_card_detail(editor)
 	await click(editor.find_child("Remove_" + suffix, true, false))
-	expect(editor.deck.is_empty() and editor.cost_bars[0].value == 0 and not editor.done.disabled
+	expect(editor.deck.is_empty() and editor.cost_bars[1].value == 0 and not editor.done.disabled
 		and editor.deck_title.has_focus() and "草稿" in editor.guidance.text,
 		"An empty draft can be saved and focus goes to the list heading after removing its last row")
 	await click(editor.done)
@@ -1037,9 +1085,14 @@ func check_ui() -> void:
 		game.queue_free()
 		return
 	var initial_deck: Array = editor.deck.duplicate()
-	expect(editor.cost_bars.map(func(bar): return int(bar.value)) == [5, 4, 3, 2, 1, 1, 1, 1, 1, 1]
-		and editor.cost_bars.all(func(bar): return bar.max_value == 5),
-		"The twenty starter cards populate all ten cost bars")
+	await click(editor.type_buttons["weapon"])
+	expect(editor.grid.get_child_count() > 0 and editor.grid.get_children().all(func(tile):
+		return Cards.owned_definition(tile.card_id, game.run.data.actors, game.run.data).kind == "weapon"),
+		"The weapon filter shows the weapons in the collection")
+	await click(editor.type_buttons["all"])
+	expect(editor.cost_bars.map(func(bar): return int(bar.value)) == [6, 4, 3, 3, 0, 2, 1, 1, 0, 0]
+		and editor.cost_bars.all(func(bar): return bar.max_value == 6),
+		"The deck chart plots the reviewed twenty-card cost curve")
 	var displayed_costs: Array[int] = []
 	for row in editor.slots.get_children():
 		displayed_costs.append(int(row.find_child("CardCost", true, false).get_child(0).text))
@@ -1053,15 +1106,18 @@ func check_ui() -> void:
 	for cost in range(1, 11):
 		await click(editor.cost_buttons[cost])
 		var cards: Array[Node] = editor.grid.get_children()
-		expect(cards.size() >= 2 and cards.all(func(button): return ("%d 费" % cost) in button.accessibility_name),
+		var matching: int = editor.available.filter(func(id):
+			return Cards.owned_definition(id, game.run.data.actors, game.run.data).cost == cost).size()
+		expect(cards.size() == matching and cards.all(func(button): return ("%d 费" % cost) in button.accessibility_name),
 			"Clicking cost %d shows the owned cards at that cost" % cost)
+	await click(editor.cost_buttons[8])
 	await inspect_card(editor, editor.find_child("Collection_lantern_vigil", true, false))
 	await click(editor.add_button)
-	expect(editor.deck.count("lantern_vigil") == 1 and editor.cost_bars[9].value == 2,
-		"Adding the displayed ten-cost card updates the last chart bar")
+	expect(editor.deck.count("lantern_vigil") == 1 and editor.cost_bars[7].value == 2,
+		"Adding the displayed eight-cost card updates its chart bar")
 	await close_card_detail(editor)
 	await click(editor.find_child("Remove_lantern_vigil", true, false))
-	expect(editor.deck == initial_deck and editor.cost_bars[9].value == 1, "Removing the added card restores the last chart bar")
+	expect(editor.deck == initial_deck and editor.cost_bars[7].value == 1, "Removing the added card restores its chart bar")
 	await click(editor.find_child("ClearCardFilters", true, false))
 	editor.search.text = "选一枚受伤的友方棋子，回复 2 点生命"
 	editor.search.text_changed.emit(editor.search.text)
@@ -1072,13 +1128,13 @@ func check_ui() -> void:
 		and editor.find_child("ElementIcon", true, false) == null, "Collection cards and search have no element controls")
 	await click(editor.type_buttons["spell"])
 	await click(editor.cost_buttons[1])
-	editor.search.text = "生命"
+	editor.search.text = "选一枚受伤的友方棋子，回复 2 点生命"
 	editor.search.text_changed.emit(editor.search.text)
 	expect(editor.selected == "mend_spell" and editor.grid.get_child_count() == 1,
 		"Type, cost, and text filters intersect")
 	await click(editor.cost_buttons[2])
 	expect(editor.empty_collection.visible and editor.selected.is_empty()
-		and editor.deck == initial_deck and editor.cost_bars[0].value == 5,
+		and editor.deck == initial_deck and editor.cost_bars[0].value == 6,
 		"No matching cards clears the selection without touching the deck")
 	await click(editor.find_child("ClearCardFilters", true, false))
 	expect(editor.search.text.is_empty() and editor.kind == "all"
@@ -1112,7 +1168,7 @@ func check_ui() -> void:
 	expect(editor.deck == initial_deck and editor.error.visible and editor.search.text == "冰针",
 		"Dropping outside the list leaves the deck and search intact")
 	await drag_card(ice, editor.find_child("Remove_brace", true, false))
-	expect(editor.deck.count("ice_spell") == 1 and editor.cost_bars[0].value == 6
+	expect(editor.deck.count("ice_spell") == 1 and editor.cost_bars[0].value == 7
 		and not editor.error.visible and "已入组 1 张" in ice.accessibility_name,
 		"Dropping onto a deck row updates the card, deck, and distribution together")
 	await inspect_card(editor, ice)
@@ -1132,7 +1188,7 @@ func check_ui() -> void:
 	await drag_card(ice_row, editor.search)
 	expect(editor.deck.count("ice_spell") == 2, "Dragging out of the editor without reaching the collection cancels removal")
 	await drag_card(ice_row, ice)
-	expect(editor.deck.count("ice_spell") == 1 and editor.cost_bars[0].value == 6
+	expect(editor.deck.count("ice_spell") == 1 and editor.cost_bars[0].value == 7
 		and editor.selected == "ice_spell" and editor.search.text == "冰针" and editor._deck_card("ice_spell") == ice_row,
 		"Dragging back to a collection card removes one copy and preserves the same row and filters")
 	await click(editor.find_child("ConfirmCardDeck", true, false))
@@ -1801,14 +1857,15 @@ func check_hover_details() -> void:
 	await process_frame
 	move_map = view.hover_detail_body.find_child("MoveRange", true, false)
 	attack_map = view.hover_detail_body.find_child("AttackRange", true, false)
-	expect(move_map.targets.size() == 4 and attack_map.targets.size() == 8
-		and Vector2i(0, -2) in attack_map.targets and Vector2i(1, 1) not in attack_map.targets
-		and "免反伤" in _detail_text(view), "Lorne moves one straight square and shoots two straight squares without retaliation")
+	expect(move_map.targets.size() == 8 and attack_map.targets.size() == 12
+		and Vector2i(0, -2) in attack_map.targets and Vector2i(1, 1) in attack_map.targets
+		and "免反伤" in _detail_text(view), "The courier's native diagonal and straight ranged attack reach appears")
 	var old_blocker: Dictionary = game.combat.board[4]
 	game.combat.board[4] = game.combat._piece(game.combat.definition("oathguard"), Chess.PLAYER)
 	expect(not game.combat.moves(7).has(1) and Vector2i(0, -2) in attack_map.targets,
 		"An occupied path constrains legal targets without shortening the illustrated range")
 	game.combat.board[4] = old_blocker
+	lorne.diagonal = false
 	lorne.ready_move = 2
 	lorne.ready_diagonal = true
 	lorne.sight = 1
@@ -1887,7 +1944,7 @@ func check_hover_details() -> void:
 	expect("移动与攻击" in _detail_text(view), "Moving back to the portrait restores the unit tooltip")
 
 	game.combat.hands[Chess.PLAYER] = ["blade"]
-	game.combat.mana[Chess.PLAYER] = 1
+	game.combat.mana[Chess.PLAYER] = 2
 	view.render()
 	await click(view.hand_buttons[0])
 	occupied = tile.get_node("PieceFace/EquipmentSlots/weapon") as Control
@@ -1930,6 +1987,7 @@ func execute() -> void:
 	check_enemy_turn_budget()
 	check_rules()
 	check_equipment_replacement()
+	check_persistent_armor()
 	await check_equipment_feedback()
 	check_weapon_compatibility()
 	check_ranged_balance()

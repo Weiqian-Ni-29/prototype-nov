@@ -62,11 +62,16 @@ func capture_unit_ranges(chess: Control, battle: RefCounted) -> void:
 	chess.render()
 	await process_frame
 	for square in [10, 6]:
-		await point_at(chess.cells[square].get_node("PieceFace/Identity"))
-		await RenderingServer.frame_post_draw
+		var deadline := Time.get_ticks_msec() + 1500
+		# A frame or transient hover exit can arrive while the opening board settles.
+		while Time.get_ticks_msec() < deadline:
+			await point_at(chess.cells[square].get_node("PieceFace/Identity"))
+			await RenderingServer.frame_post_draw
+			if chess.hover_detail.visible and chess.detail_index == square:
+				break
 		var movement := chess.hover_detail_body.find_child("MoveRange", true, false) as Control
 		var attack := chess.hover_detail_body.find_child("AttackRange", true, false) as Control
-		expect(chess.hover_detail.visible and movement != null and attack != null
+		expect(chess.hover_detail.visible and chess.detail_index == square and movement != null and attack != null
 			and movement.get_global_rect().end.x < attack.get_global_rect().position.x
 			and root.get_visible_rect().encloses(chess.hover_detail.get_global_rect()),
 			"Native hover shows both diagrams side by side inside the viewport")
@@ -128,8 +133,8 @@ func capture_equipping() -> void:
 	var armor := "gear:" + Items.add_gear(run.data, "frontier_guard_armor", "common", "actor", "hero")
 	var charm := "gear:" + Items.add_gear(run.data, "frontier_guard_accessory", "common", "actor", "hero")
 	battle.hands[Chess.PLAYER] = ["blade", armor, charm]
-	battle.mana[Chess.PLAYER] = 6
-	battle.mana_capacity[Chess.PLAYER] = 6
+	battle.mana[Chess.PLAYER] = 8
+	battle.mana_capacity[Chess.PLAYER] = 8
 	battle.draw_count = 0
 	game._close_modal()
 	game._clear(game.ui)
@@ -198,7 +203,7 @@ func click_deck_point(point: Vector2) -> void:
 		root.push_input(event, true)
 
 func check_deck_motion(editor: Control) -> void:
-	editor.search.text = "砾牙"
+	editor.search.text = "龙族渔人"
 	editor.search.text_changed.emit(editor.search.text)
 	await process_frame
 	var tile := editor.find_child("Collection_grit", true, false) as Button
@@ -214,7 +219,7 @@ func check_deck_motion(editor: Control) -> void:
 		return
 	await editor.click_timer.timeout
 	var detail = editor.detail
-	expect(detail != null and detail.frame.scale.x < 1 and detail.heading.text == "砾牙",
+	expect(detail != null and detail.frame.scale.x < 1 and detail.heading.text == "龙族渔人",
 		"Detail begins at the card at a reduced scale")
 	if detail == null:
 		return
@@ -273,12 +278,12 @@ func execute() -> void:
 	root.get_texture().get_image().save_png("user://chess-deck-editor.png")
 	await check_deck_layout(editor)
 	await check_deck_motion(editor)
-	editor.cost_buttons.back().pressed.emit()
+	editor.cost_buttons[8].pressed.emit()
 	await process_frame
 	await RenderingServer.frame_post_draw
-	expect(editor.grid.get_child_count() == 2 and editor.cost_buttons.back().button_pressed,
-		"The native 10+ filter shows both new ten-cost cards")
-	root.get_texture().get_image().save_png("user://chess-deck-editor-10plus.png")
+	expect(editor.grid.get_child_count() == 2 and editor.cost_buttons[8].button_pressed,
+		"The native eight-cost filter shows both finishers")
+	root.get_texture().get_image().save_png("user://chess-deck-editor-8mana.png")
 	editor.find_child("ConfirmCardDeck", true, false).pressed.emit()
 	var b = game.combat
 	var chess = game.chess_view
