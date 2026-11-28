@@ -324,6 +324,8 @@ func _choose_journey(step: int, index: int) -> void:
 		_notice(result.message)
 		return
 	_refresh()
+	if Journey.shop_active(run.data):
+		_shop_dialog()
 
 func _advance_journey(step: int) -> void:
 	var result := Journey.advance(run, step)
@@ -340,9 +342,12 @@ func _journey_history() -> void:
 		_text(list, "旅途刚刚开始。", 18, muted)
 	for index in journey.history.size():
 		var entry: Dictionary = journey.history[index]
-		var passage: Array = Journey.ENCOUNTERS[journey.route[index]]
-		_text(list, "第 %d 段 · %s" % [index + 1, passage[0]], 20, gold)
-		_text(list, "%s · %s" % [passage[3][int(entry.choice)], Journey.LABELS[entry.kind]], 18)
+		var passage := Journey.encounter(run.data, index)
+		_text(list, "第 %d 段 · %s" % [index + 1, passage.title], 20, gold)
+		var outcome: String = Journey.LABELS[entry.kind]
+		if int(entry.choice) != Journey.SHOP_CHOICE:
+			outcome = "%s · %s" % [passage.choices[int(entry.choice)].label, outcome]
+		_text(list, outcome, 18)
 		if entry.settled:
 			_text(list, entry.text, 17)
 			_text(list, JourneyView.settlement(entry), 16, muted)
