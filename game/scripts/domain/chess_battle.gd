@@ -75,7 +75,6 @@ var player_actions := 0
 var armor_spell_played := false
 var enemy_losses := 0
 var ally_losses := 0
-var life_seed_active := false
 
 func relic_name(id: String) -> String:
 	return Relics.DATA[id].name
@@ -121,7 +120,6 @@ func begin(expedition: RefCounted, encounter: Dictionary, deck: Array) -> Dictio
 		return {"ok": false, "message": "这里没有敌人。"}
 	run = expedition
 	relic_ids = run.passive_relic_ids()
-	life_seed_active = run.data.relic_effect_flags.has("life_seed_applied")
 	prep = run.prepared_relic if run.prepared_relic in run.preparation_options() else ""
 	position = cell
 	pending = encounter.duplicate(true)
@@ -138,7 +136,7 @@ func begin(expedition: RefCounted, encounter: Dictionary, deck: Array) -> Dictio
 	run.data.pending_battle = pending.duplicate(true)
 	var inventory_before: Dictionary = run.data.relic_inventory.duplicate()
 	var commander := commander_definition(run)
-	if prep == "bitter_exchange_vial" and int(commander.hp) + int(life_seed_active) <= 2:
+	if prep == "bitter_exchange_vial" and int(commander.hp) + int("life_seed" in relic_ids) <= 2:
 		return {"ok": false, "message": "主战者生命不足，不能携带苦酿换息瓶。"}
 	var revision_before: int = int(run.data.item_revision)
 	if not prep.is_empty():
@@ -293,14 +291,14 @@ static func enemy_definition(expedition: RefCounted, id: String, leader: bool = 
 func definition(id: String) -> Dictionary:
 	if id.begins_with("temp:"):
 		return Cards.definition(id.trim_prefix("temp:"))
-	return enemy_definition(run, id.trim_prefix("foe:"), false, difficulty) if id.begins_with("foe:") else Cards.owned_definition(id, run.data.actors, run.data)
+	return enemy_definition(run, id.trim_prefix("foe:"), false, difficulty) if id.begins_with("foe:") else Cards.owned_definition(id, run.data)
 
 func _piece(entry: Dictionary, side: int, leader: bool = false) -> Dictionary:
 	var piece := entry.duplicate()
 	uid_serial += 1
 	piece.merge({"side": side, "leader": leader, "weapon": "", "gear": {}, "uid": uid_serial}, true)
 	if side == PLAYER:
-		piece.hp += int(life_seed_active)
+		piece.hp += int("life_seed" in relic_ids)
 		if "lamp_badge" in relic_ids:
 			piece.armor += roundi(float(piece.hp) * 0.12)
 	piece.hp_max = piece.hp
@@ -815,7 +813,6 @@ func _copy_public_position() -> RefCounted:
 	preview.ally_losses = ally_losses
 	preview.enemy_losses = enemy_losses
 	preview.deployments = deployments
-	preview.life_seed_active = life_seed_active
 	return preview
 
 func _score_player_reply(position_score: int, minimum_score: int) -> int:

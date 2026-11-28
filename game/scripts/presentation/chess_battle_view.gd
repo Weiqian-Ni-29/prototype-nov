@@ -1417,7 +1417,6 @@ func _fill_unit_detail(unit: Dictionary) -> void:
 	UI.label(hover_detail_body, "攻 %d · 血 %d/%d · 甲 %d" % [
 		battle.attack_power(unit), unit.hp, unit.hp_max, unit.armor], 14, UI.MUTED, true)
 	_fill_unit_ranges(unit)
-	var talent := _split_talent(unit.trait)
 	var traits: Array[String] = []
 	var entry_trait: String = unit.get("board_trait", "")
 	if not entry_trait.is_empty():
@@ -1436,9 +1435,6 @@ func _fill_unit_detail(unit: Dictionary) -> void:
 	if not equipment.is_empty():
 		_section("当前装备")
 		UI.label(hover_detail_body, "\n".join(equipment), 13, UI.GREEN, true)
-	if not talent.talent.is_empty():
-		_section("角色天赋")
-		UI.label(hover_detail_body, talent.talent, 13, UI.GREEN, true)
 	if unit.leader and unit.side == Battle.ENEMY and not battle.revealed_enemy.is_empty():
 		_section("已知敌方手牌")
 		var names: Array[String] = []
@@ -1517,18 +1513,8 @@ func _fill_card_detail(card: Dictionary) -> void:
 	if card.kind == "partner":
 		_section("移动与攻击")
 		UI.label(hover_detail_body, _partner_movement_text(card), 13, UI.INK, true)
-	var talent := _split_talent(card.trait)
 	_section("技能说明")
-	UI.label(hover_detail_body, talent.rules, 13, UI.INK, true)
-	if not talent.talent.is_empty():
-		_section("角色天赋")
-		UI.label(hover_detail_body, talent.talent, 13, UI.GREEN, true)
-
-func _split_talent(entry: String) -> Dictionary:
-	if not "\n天赋 · " in entry:
-		return {"rules": entry, "talent": ""}
-	var parts := entry.split("\n天赋 · ", true, 1)
-	return {"rules": parts[0].strip_edges(false, true), "talent": "天赋 · " + parts[1]}
+	UI.label(hover_detail_body, card.trait, 13, UI.INK, true)
 
 func _partner_movement_text(entry: Dictionary) -> String:
 	var walking := maxi(int(entry.get("move", 1)), int(entry.get("ready_move", 0)))

@@ -210,7 +210,7 @@ func check_rules() -> void:
 	battle.hands[Chess.PLAYER] = ["pike"]
 	battle.mana[Chess.PLAYER] = 2
 	expect(battle.play(0, 10) and battle.attack_power(battle.board[10]) == 5, "Weapon raises the attack of the chosen piece")
-	var wayfarer_gear := Gear.card({"definition_id": "grave_wayfarer_armor", "enhance_level": 0, "quality": Gear.QUALITIES[0]})
+	var wayfarer_gear := Gear.card({"definition_id": "grave_wayfarer_armor", "quality": Gear.QUALITIES[0]})
 	var armor_before: int = battle.board[10].armor
 	battle._apply_card(Chess.PLAYER, "gear:wayfarer", wayfarer_gear, 10)
 	expect(wayfarer_gear.damage_reduction == 2 and battle.board[10].armor == armor_before
@@ -252,7 +252,6 @@ func check_equipment_replacement() -> void:
 
 	var armor_uid := Items.add_gear(battle.run.data, "frontier_guard_armor", "common", "actor", "hero")
 	var other_armor_uid := Items.add_gear(battle.run.data, "padded_coat", "common", "actor", "hero")
-	battle.run.data.gear_instances[armor_uid].enhance_level = 2
 	var armor := "gear:" + armor_uid
 	var other_armor := "gear:" + other_armor_uid
 	var base_armor: int = unit.armor
@@ -264,27 +263,28 @@ func check_equipment_replacement() -> void:
 	expect(battle.play(1, 10) and battle.take_armor_gains().map(func(gain): return gain.amount) == [3],
 		"A subsequent defense reports only the new armor")
 	expect(battle.play(0, 10) and unit.armor == base_armor + 3 and battle.take_armor_gains().is_empty()
-		and battle.hands[Chess.PLAYER] == [armor] and battle.definition(armor).level == 2 and unit.weapon == "blade",
-		"An armor swap removes remaining armor from the old coat and preserves defense buffs and card upgrades")
+		and battle.hands[Chess.PLAYER] == [armor] and unit.weapon == "blade",
+		"An armor swap removes the old coat armor and preserves spell armor and the equipped weapon")
 
 	var charm_uid := Items.add_gear(battle.run.data, "lamp_charm", "common", "actor", "hero")
-	var stronger_charm_uid := Items.add_gear(battle.run.data, "lamp_charm", "common", "actor", "hero")
-	battle.run.data.gear_instances[stronger_charm_uid].enhance_level = 4
+	var legendary_charm_uid := Items.add_gear(battle.run.data, "lamp_charm", "legendary", "actor", "hero")
 	var charm := "gear:" + charm_uid
-	var stronger_charm := "gear:" + stronger_charm_uid
+	var legendary_charm := "gear:" + legendary_charm_uid
 	var base_hp_max: int = unit.hp_max
-	battle.hands[Chess.PLAYER] = [stronger_charm, charm]
+	battle.hands[Chess.PLAYER] = [legendary_charm, charm]
 	battle.mana[Chess.PLAYER] = 3
-	expect(battle.play(0, 10) and unit.hp_max == base_hp_max + 3, "The stronger charm raises maximum health")
+	unit.hp = 1
+	expect(battle.play(0, 10) and unit.hp_max == base_hp_max + 1 and unit.hp == 3 and unit.armor == base_armor + 4,
+		"The legendary charm grants its first-equip armor and healing")
 	unit.hp = 1
 	expect(battle.play(0, 10) and unit.hp_max == base_hp_max + 1 and unit.hp == 1
-		and battle.hands[Chess.PLAYER] == [stronger_charm],
-		"Swapping to a weaker charm removes its previous HP bonus without defeating the wearer")
-	expect(not battle.play(0, 10) and unit.hp_max == base_hp_max + 1 and battle.hands[Chess.PLAYER] == [stronger_charm],
+		and unit.armor == base_armor + 3 and battle.hands[Chess.PLAYER] == [legendary_charm],
+		"Swapping charms removes the old armor and retains the shared HP bonus")
+	expect(not battle.play(0, 10) and unit.hp == 1 and battle.hands[Chess.PLAYER] == [legendary_charm],
 		"An unaffordable replacement leaves the equipment and hand intact")
 	battle.mana[Chess.PLAYER] = 2
-	expect(battle.play(0, 10) and unit.hp == 1 and unit.hp_max == base_hp_max + 3 and unit.armor == base_armor + 3,
-		"Re-equipping neither refunds the low-health floor nor repeats the same item's armor and healing")
+	expect(battle.play(0, 10) and unit.hp == 1 and unit.hp_max == base_hp_max + 1 and unit.armor == base_armor + 3,
+		"Re-equipping the same legendary charm does not repeat its armor or healing")
 
 func check_persistent_armor() -> void:
 	var battle = fixture()
@@ -327,8 +327,7 @@ func check_persistent_armor() -> void:
 func check_equipment_feedback() -> void:
 	var battle = fixture()
 	var armor := "gear:" + Items.add_gear(battle.run.data, "frontier_guard_armor", "common", "actor", "hero")
-	var charm_uid := Items.add_gear(battle.run.data, "frontier_guard_accessory", "common", "actor", "hero")
-	battle.run.data.gear_instances[charm_uid].enhance_level = 3
+	var charm_uid := Items.add_gear(battle.run.data, "frontier_guard_accessory", "legendary", "actor", "hero")
 	var charm := "gear:" + charm_uid
 	battle.hands[Chess.PLAYER] = ["blade", armor, charm, "brace", "pike"]
 	battle.mana[Chess.PLAYER] = 10
@@ -836,9 +835,9 @@ func check_enemy_strategy() -> void:
 	expect(battle.outcome == "defeat" and battle.board[7].get("leader", false) and battle.board[3].hp == 1,
 		"Enemy takes the immediate commander win over a higher-damage attack on a partner")
 
-func check_companion_growth() -> void:
+func check_companion_recruitment() -> void:
 	var run := Run.new()
-	run.save_path = "user://test-companion-growth.json"
+	run.save_path = "user://test-companion-recruitment.json"
 	run.new_run(41, "wayfarer")
 	expect(not run.actor("lorne").joined and "lorne" in Cards.collection(run.data.actors, run.data)
 		and Cards.valid_deck(run.card_deck(), run.data.actors, true, run.data),
@@ -857,25 +856,10 @@ func check_companion_growth() -> void:
 	expect(run.recruit_companion("lorne").ok and run.data.lamp_coins == 0 and "lorne" in Cards.collection(run.data.actors)
 		and not run.recruit_companion("lorne").ok and run.card_deck().count("lorne") == 1,
 		"Recruitment charges once and keeps the existing starter card without duplicating it")
-	expect(not run.breakthrough_companion("lorne", 0).ok, "Breakthrough requires funds")
-	run.data.lamp_coins = 44
-	var normal_path: String = run.save_path
-	run.save_path = "user://missing-growth-%d/save.json" % OS.get_process_id()
-	expect(not run.breakthrough_companion("lorne", 0).ok and run.data.lamp_coins == 44
-		and run.actor("lorne").get("breakthrough", 0) == 0, "Write failure rolls back rank and coins")
-	run.save_path = normal_path
-	var base := Cards.definition("lorne")
-	expect(run.breakthrough_companion("lorne", 0).ok and not run.breakthrough_companion("lorne", 0).ok
-		and Cards.owned_definition("lorne", run.data.actors).hp == base.hp + 2 and run.data.lamp_coins == 36,
-		"The first breakthrough raises health and a stale confirmation cannot buy the next rank")
-	expect(run.breakthrough_companion("lorne", 1).ok and Cards.owned_definition("lorne", run.data.actors).armor == base.armor + 1,
-		"The second breakthrough raises starting armor")
-	expect(run.breakthrough_companion("lorne", 2).ok and run.data.lamp_coins == 0 and not run.breakthrough_companion("lorne", 3).ok,
-		"The third breakthrough unlocks the talent and caps progression")
 	var saved := Run.new()
-	saved.save_path = normal_path
-	expect(saved.load_game(normal_path).ok and saved.actor("lorne").breakthrough == 3,
-		"Paid recruitment and breakthroughs survive loading")
+	saved.save_path = run.save_path
+	expect(saved.load_game().ok and saved.actor("lorne").joined, "Paid recruitment survives loading")
+	var base := Cards.definition("lorne")
 	var deck: Array = saved.card_deck()
 	saved.data.tiles[cell].enemies = ["boar"]
 	saved.close_battle_shop()
@@ -888,10 +872,9 @@ func check_companion_growth() -> void:
 	battle.hands[Chess.PLAYER] = ["lorne"]
 	battle.mana_capacity[Chess.PLAYER] = base.cost
 	battle.mana[Chess.PLAYER] = base.cost
-	expect(battle.play(0, 10) and battle.board[10].attack == base.attack + 1 and battle.board[10].hp == base.hp + 3
-		and battle.moves(10).get(1) == "attack", "The breakthrough card deploys with its improved stats and three-square range")
-	battle.board[4] = battle._piece(battle.definition("foe:boar"), Chess.ENEMY)
-	expect(not battle.moves(10).has(1), "A blocker still stops a three-square shot")
+	expect(battle.play(0, 10) and battle.board[10].attack == base.attack and battle.board[10].hp == base.hp
+		and battle._attack_range(battle.board[10]) == 2 and not battle.moves(10).has(1),
+		"The recruited card deploys with its printed stats and two-square range")
 
 func check_battle_income() -> void:
 	for reward in [["furnace_elite", 8, 12], ["war_god", 16, 20]]:
@@ -985,7 +968,6 @@ func check_editor_draft() -> void:
 	game.run.save_path = "user://test-card-editor-draft.json"
 	game._start_new(false)
 	var gear_id: String = "gear:" + game.run.actor("hero").equipment.weapon
-	var uid := gear_id.trim_prefix("gear:")
 	var suffix := gear_id.replace(":", "_")
 	expect(game.run.save_card_deck([gear_id]).ok, "An expedition accepts a one-card draft")
 	game.run.data.lamp_coins = 0
@@ -997,24 +979,9 @@ func check_editor_draft() -> void:
 	editor.search.text_changed.emit(editor.search.text)
 	editor.reduce_motion = true
 	await inspect_card(editor, editor.find_child("Collection_" + suffix, true, false))
-	var upgrade := editor.find_child("EnhanceDeckCard", true, false) as Button
-	expect(upgrade != null and upgrade.disabled and upgrade.tooltip_text == "灯铢不足",
-		"The upgrade shows the price and explains why it is disabled")
-	game.run.data.lamp_coins = 100
-	await close_card_detail(editor)
-	await inspect_card(editor, editor.find_child("Collection_" + suffix, true, false))
-	upgrade = editor.find_child("EnhanceDeckCard", true, false) as Button
-	var save_path: String = game.run.save_path
-	game.run.save_path = "user://test-card-editor-missing-directory/draft.json"
-	await click(upgrade)
-	expect(int(game.run.data.gear_instances[uid].enhance_level) == 0 and editor.error.visible
-		and editor.deck == [gear_id], "A failed upgrade reports the error and keeps the gear and draft intact")
-	game.run.save_path = save_path
-	await click(upgrade)
-	var tile := editor.find_child("Collection_" + suffix, true, false) as Button
-	expect(int(game.run.data.gear_instances[uid].enhance_level) == 1 and editor.deck == [gear_id]
-		and editor.cost_bars[1].value == 1 and editor.selected == gear_id and "+1" in tile.accessibility_name,
-		"Enhancing refreshes the same gear card in place without changing the draft or cost distribution")
+	expect(editor.find_child("EnhanceDeckCard", true, false) == null and editor.detail.heading.text == "巡路短刃"
+		and editor.deck == [gear_id] and editor.cost_bars[1].value == 1 and editor.selected == gear_id,
+		"Inspecting gear shows its base name and leaves the card and deck intact")
 	await close_card_detail(editor)
 	await click(editor.find_child("Remove_" + suffix, true, false))
 	expect(editor.deck.is_empty() and editor.cost_bars[1].value == 0 and not editor.done.disabled
@@ -1087,7 +1054,7 @@ func check_ui() -> void:
 	var initial_deck: Array = editor.deck.duplicate()
 	await click(editor.type_buttons["weapon"])
 	expect(editor.grid.get_child_count() > 0 and editor.grid.get_children().all(func(tile):
-		return Cards.owned_definition(tile.card_id, game.run.data.actors, game.run.data).kind == "weapon"),
+		return Cards.owned_definition(tile.card_id, game.run.data).kind == "weapon"),
 		"The weapon filter shows the weapons in the collection")
 	await click(editor.type_buttons["all"])
 	expect(editor.cost_bars.map(func(bar): return int(bar.value)) == [6, 4, 3, 3, 0, 2, 1, 1, 0, 0]
@@ -1107,7 +1074,7 @@ func check_ui() -> void:
 		await click(editor.cost_buttons[cost])
 		var cards: Array[Node] = editor.grid.get_children()
 		var matching: int = editor.available.filter(func(id):
-			return Cards.owned_definition(id, game.run.data.actors, game.run.data).cost == cost).size()
+			return Cards.owned_definition(id, game.run.data).cost == cost).size()
 		expect(cards.size() == matching and cards.all(func(button): return ("%d 费" % cost) in button.accessibility_name),
 			"Clicking cost %d shows the owned cards at that cost" % cost)
 	await click(editor.cost_buttons[8])
@@ -1990,7 +1957,6 @@ func check_hover_details() -> void:
 	await move_mouse(view.cells[7].get_global_rect().get_center())
 	expect(not view.hover_detail.visible, "Leaving the piece closes its equipment tooltip")
 	game.combat.turn = Chess.PLAYER
-	game.combat.run.data.actors["eve"] = {"breakthrough": 3}
 	game.combat.hands[Chess.PLAYER] = ["eve"]
 	view.render()
 	await process_frame
@@ -1998,7 +1964,7 @@ func check_hover_details() -> void:
 	await process_frame
 	await process_frame
 	text = _detail_text(view)
-	expect("角色天赋" in text and "援护" in text, "Breakthrough talent appears in the hand card popup")
+	expect("落位时治疗" in text and "角色天赋" not in text, "Partner tooltip shows its innate healing")
 	expect("移动 · " in text and "攻击 · 远程" in text and "免反伤" in text,
 		"Partner card popup identifies Ivy as ranged and explains retaliation immunity")
 	view._unhover_card(0)
@@ -2019,7 +1985,7 @@ func execute() -> void:
 	check_retaliation()
 	check_fatigue()
 	check_enemy_strategy()
-	check_companion_growth()
+	check_companion_recruitment()
 	check_battle_income()
 	await check_attack_feedback()
 	await check_spell_feedback()

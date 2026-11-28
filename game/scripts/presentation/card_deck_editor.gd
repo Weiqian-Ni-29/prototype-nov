@@ -29,7 +29,6 @@ class CardDrag:
 		from_deck = from_list
 
 var available: Array[String]
-var roster: Dictionary
 var deck: Array
 var selected := ""
 var kind := "all"
@@ -71,7 +70,6 @@ func setup(actors: Dictionary, current: Array, encounter: bool, opponent: String
 		expedition: RefCounted = null, back_label: String = "", reduced_motion: bool = false) -> void:
 	name = "CardDeckEditor"
 	deck = current.duplicate()
-	roster = actors
 	run_model = expedition
 	available = Cards.collection(actors, _card_state())
 	in_encounter = encounter
@@ -171,7 +169,7 @@ func _build_deck_panel(right: VBoxContainer, opponent: String, back_label: Strin
 	total = UI.label(heading, "", 17, UI.GOLD)
 	total.name = "DeckCount"
 	_loadout(right, {"portrait": "hero"}, "旅人", "主战者 · 开局站场")
-	if run_model != null and run_model.data.relic_effect_flags.has("life_seed_applied"):
+	if run_model != null and run_model.has_relic("life_seed"):
 		_loadout(right, {"icon": "life_seed"}, "生命之种", "己方战棋生命上限 +1")
 	if run_model != null and in_encounter:
 		_preparation_controls(right)
@@ -318,7 +316,7 @@ func _filter() -> void:
 	var query := search.text.strip_edges().to_lower()
 	var results: Array[String] = []
 	for id in available:
-		var card := Cards.owned_definition(id, roster, _card_state())
+		var card := Cards.owned_definition(id, _card_state())
 		if (kind == "all" or card.kind == kind) \
 				and (cost_filter == 0 or cost_filter == _cost_bucket(card.cost)) \
 				and (query.is_empty() or query in ("%s %s %s" % [card.name, card.trait, Cards.card_attack_type(card)]).to_lower()):
@@ -332,7 +330,7 @@ func _filter() -> void:
 		_add_tile(id)
 
 func _add_tile(id: String) -> void:
-	var card := Cards.owned_definition(id, roster, _card_state())
+	var card := Cards.owned_definition(id, _card_state())
 	var button := _card_button(grid, id, false)
 	button.name = "Collection_" + _node_suffix(id)
 	button.custom_minimum_size = Vector2(card_width, CARD_SIZE.y)
@@ -454,7 +452,7 @@ func _finish_detail() -> void:
 	detail_id = ""
 
 func _render_detail() -> void:
-	var card := Cards.owned_definition(detail_id, roster, _card_state())
+	var card := Cards.owned_definition(detail_id, _card_state())
 	detail.show_art(card)
 	detail.heading.text = card.name
 	UI.clear(detail.meta)
@@ -470,20 +468,6 @@ func _render_detail() -> void:
 	UI.label(detail.description, card.trait, 17, UI.INK, true)
 	var copies := UI.label(detail.description, "", 15, UI.MUTED)
 	copies.name = "DetailCopies"
-	if detail_id.begins_with("gear:") and run_model != null:
-		var uid := detail_id.trim_prefix("gear:")
-		var owner: String = run_model.data.gear_instances[uid].owner.id
-		var quote: Dictionary = run_model.enhancement_quote(owner, uid)
-		if quote.ok:
-			var upgrade := UI.button(detail.description, "强化至 +%d · %d 灯铢" % [int(card.level) + 1, int(quote.price)],
-				_enhance_card.bind(detail_id, owner, uid))
-			upgrade.name = "EnhanceDeckCard"
-			upgrade.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-			upgrade.disabled = int(quote.price) > int(run_model.data.lamp_coins)
-			if upgrade.disabled:
-				upgrade.tooltip_text = "灯铢不足"
-		else:
-			UI.label(detail.description, quote.message, 14, UI.MUTED, true)
 	add_button = UI.button(detail.actions, "", func():
 		if not detail.closing:
 			_add_card(detail_id))
@@ -511,28 +495,6 @@ func _update_detail_copies() -> void:
 		remove_button.grab_focus()
 	if restore_remove and remove_button.disabled:
 		add_button.grab_focus()
-
-func _enhance_card(id: String, owner: String, uid: String) -> void:
-	if detail.closing:
-		return
-	var result: Dictionary = run_model.enhance_card(owner, uid)
-	if not result.ok:
-		show_error(result.message)
-		return
-	var tile := _tile(id)
-	if tile != null:
-		_render_tile_face(tile, id, Cards.owned_definition(id, roster, _card_state()))
-	_render_detail()
-	_render_deck()
-	_show_hint(result.message, UI.GREEN)
-	detail.feedback.add_theme_color_override("font_color", UI.GREEN)
-	detail.feedback.text = result.message
-	detail.feedback.show()
-	var upgrade := detail.find_child("EnhanceDeckCard", true, false) as Button
-	if upgrade != null and not upgrade.disabled:
-		upgrade.grab_focus()
-	else:
-		detail.close_button.grab_focus()
 
 func _press_card(event: InputEvent, button: CardButton) -> void:
 	if not event is InputEventMouseButton or event.button_index != MOUSE_BUTTON_LEFT:
@@ -604,7 +566,7 @@ func _bind_drop_zone(zone: Control, into_deck: bool) -> void:
 func _drag_card(_position: Vector2, button: CardButton) -> Variant:
 	pressed_card = null
 	_clear_pending()
-	var card := Cards.owned_definition(button.card_id, roster, _card_state())
+	var card := Cards.owned_definition(button.card_id, _card_state())
 	var tint := Transfer.REMOVE_LIGHT if button.from_deck else Transfer.ADD_LIGHT
 	button.set_drag_preview(Transfer.card_face(card, tint, get_theme_font("font")))
 	active_drag = CardDrag.new(button.card_id, button.from_deck)
@@ -668,7 +630,7 @@ func _change_by_gesture(id: String, adding: bool, origin: Vector2, dropped: bool
 	effect.z_index = 8
 	effect.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(effect)
-	effect.play(Cards.owned_definition(id, roster, _card_state()), origin, destination, adding, dropped, reduce_motion)
+	effect.play(Cards.owned_definition(id, _card_state()), origin, destination, adding, dropped, reduce_motion)
 
 func _add_card(id: String) -> bool:
 	if deck.count(id) >= Cards.limit(id):
@@ -695,7 +657,7 @@ func _remove_card(id: String, focus_list: bool = true) -> bool:
 	return true
 
 func _refresh_deck(id: String, added: bool) -> void:
-	var card := Cards.owned_definition(id, roster, _card_state())
+	var card := Cards.owned_definition(id, _card_state())
 	var button := _tile(id)
 	if button != null:
 		_update_tile_quantity(button, id, card)
@@ -720,7 +682,7 @@ func _render_deck() -> void:
 	for index in available.size():
 		var id := available[index]
 		if counts.has(id):
-			var card := Cards.owned_definition(id, roster, _card_state())
+			var card := Cards.owned_definition(id, _card_state())
 			entries.append({"id": id, "card": card, "order": index})
 	entries.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
 		return a.order < b.order if a.card.cost == b.card.cost else a.card.cost < b.card.cost)

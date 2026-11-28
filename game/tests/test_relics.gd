@@ -29,14 +29,14 @@ func check_effects(run: RefCounted) -> void:
 	expect(not run.grant_relic("trail_boots", "hero", start)
 		and run.relic_offer("retired-only", ["trail_boots"], 1.0).is_empty(), "Retired effort relics cannot drop")
 	run.grant_relic("life_seed", "hero", start)
-	expect(run.use_relic("hero", "life_seed").ok and hero.hp_max == 95, "Life seed grows chess pieces")
+	expect(run.has_relic("life_seed") and hero.hp_max == 95, "Life seed applies to battle while held")
 	run.grant_relic("life_seed", "hero", start)
-	expect(not run.use_relic("hero", "life_seed").ok and run.data.relic_inventory.life_seed == 1, "A duplicate seed cannot reapply growth")
+	expect(run.data.relic_inventory.life_seed == 2 and run.passive_relic_ids().count("life_seed") == 1, "Duplicate seeds do not stack")
 	run.grant_relic("rime_thimble", "hero", start)
 	expect("ice_spell" in Cards.collection(run.data.actors, run.data), "Finding a relic unlocks its spell in the collection")
 	run.grant_relic("clean_bandage_roll", "hero", start)
 	run.grant_relic("lamp_badge", "hero", start)
-	expect(not run.use_relic("hero", "clean_bandage_roll").ok, "Consumables are prepared for battle")
+	expect("clean_bandage_roll" in run.preparation_options(), "Consumables are prepared for battle")
 	run.prepared_relic = "clean_bandage_roll"
 	run.data.tiles[start].enemies = ["boar"]
 	var combat = Battle.new()

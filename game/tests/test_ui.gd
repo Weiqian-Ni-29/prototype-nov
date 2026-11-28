@@ -264,11 +264,6 @@ func check_reward_art() -> void:
 			var key := str(texture.region) if texture is AtlasTexture else texture.resource_path
 			expect(not pictures.has(key), id + " uses its own illustration")
 			pictures[key] = true
-	for level in range(1, Gear.MAX_LEVEL + 1):
-		var art := InventoryPage.item_image(InventoryPage.icon("trail_blade"), level)
-		expect(art.material is ShaderMaterial and int(art.material.get_shader_parameter("level")) == level,
-			"Equipment illustration receives its enhancement level")
-		art.free()
 
 func select_story_reward(title: String) -> void:
 	var rewards = game.modal_layer.find_child("RewardItems", true, false)
@@ -373,16 +368,16 @@ func check_character_codex() -> void:
 	var inventory_tabs = game.modal_layer.find_child("InventoryTabs", true, false) as TabContainer
 	var weapon: Button
 	for slot in inventory_tabs.get_current_tab_control().grid.get_children():
-		if slot is Button and slot.tooltip_text.begins_with("巡路短刃 · 普通"):
+		if slot is Button and slot.tooltip_text == "巡路短刃":
 			weapon = slot
 			break
 	expect(inventory_tabs.current_tab == 1 and weapon != null, "Managing equipment opens the backpack equipment grid")
 	if weapon != null:
 		await click_button(weapon)
-	await press("强化至 +1")
+	expect(find_button(game.modal_layer, "强化") == null, "Equipment management has no enhancement action")
 	await click("返回角色图鉴")
 	codex = game.modal_layer.get_node("CharacterCodex")
-	expect(game.character_codex_state.tab == 1 and contains_text(codex, "普通 +1"), "Returning from equipment management refreshes the same tab")
+	expect(game.character_codex_state.tab == 1 and contains_text(codex, "巡路短刃"), "Returning from equipment management refreshes the same tab")
 	await click("×")
 	expect(game.modal_layer.get_child_count() == 0, "Closing the codex returns to the expedition")
 
@@ -403,12 +398,8 @@ func check_character_codex() -> void:
 	await click("洛恩")
 	await click("棋子")
 	expect(contains_text(game.modal_layer, "攻击两格") and game.selected_id == "hero", "The profile explains the companion card without switching the selected character")
-	for index in [1, 2, 3]:
-		await click("突破至 %d 阶" % index)
-		expect(run.actor("lorne").get("breakthrough", 0) == index, "Actual codex button purchases the next breakthrough")
-	expect(run.data.lamp_coins == 0 and contains_text(game.modal_layer, "直线攻击三格")
-		and find_button(game.modal_layer, "突破至") == null and saved_run().actors.lorne.breakthrough == 3,
-		"The third breakthrough exposes the talent and stops at the cap")
+	expect(run.data.lamp_coins == 44 and find_button(game.modal_layer, "突破至") == null
+		and not contains_text(game.modal_layer, "第三次突破"), "The character page shows the printed card without advancement actions")
 	await click("×")
 
 func check_post_battle_shop() -> void:
@@ -815,7 +806,7 @@ func execute() -> void:
 	var deck: Array = game.run.card_deck()
 	var quantities := {}
 	for id in deck:
-		var card := Cards.owned_definition(id, game.run.data.actors, game.run.data)
+		var card := Cards.owned_definition(id, game.run.data)
 		quantities[card.name] = quantities.get(card.name, 0) + 1
 	var names := PackedStringArray()
 	for title in quantities:
@@ -826,7 +817,7 @@ func execute() -> void:
 			rewards.find_children("*", "Button", true, false).map(func(button): return button.accessibility_name)),
 		"Departure lists exactly the starter deck")
 	for id in ["ember_spell", "mend_spell", "tailwind_spell", "sidestep_spell", "highdrake"]:
-		var card := Cards.owned_definition(id, game.run.data.actors, game.run.data)
+		var card := Cards.owned_definition(id, game.run.data)
 		await select_story_reward(card.name)
 		var detail = game.modal_layer.find_child("RewardDetails", true, false)
 		expect(detail != null and contains_text(detail, card.trait), "Selecting a starter card shows its battle effect")

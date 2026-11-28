@@ -363,8 +363,8 @@ func _label(parent: Node, text: String, size: int, color: Color, wrap: bool = fa
 	parent.add_child(label)
 	return label
 
-func _icon(parent: Node, key: String, minimum: Vector2, level: int = 0) -> void:
-	var art := InventoryPage.item_image(InventoryPage.icon(key), level)
+func _icon(parent: Node, key: String, minimum: Vector2) -> void:
+	var art := InventoryPage.item_image(InventoryPage.icon(key))
 	art.custom_minimum_size = minimum
 	parent.add_child(art)
 

@@ -51,7 +51,7 @@ func execute() -> void:
 	var partners := []
 	var mobility := []
 	for id in deck:
-		var card := Cards.owned_definition(id, run.data.actors, run.data)
+		var card := Cards.owned_definition(id, run.data)
 		curve[card.cost] = int(curve.get(card.cost, 0)) + 1
 		if card.kind == "partner":
 			partners.append(id)
@@ -64,15 +64,9 @@ func execute() -> void:
 		"The entire starter deck is owned and ice remains an unlock")
 	var blade_id: String = "gear:" + run.actor("hero").equipment.weapon
 	deck.append(blade_id)
-	var uid := blade_id.trim_prefix("gear:")
-	var original := Cards.owned_definition(blade_id, run.data.actors, run.data)
-	run.data.lamp_coins = 100
-	var quote: Dictionary = run.enhancement_quote("hero", uid)
-	expect(run.save_card_deck(deck).ok and run.enhance_card("hero", uid).ok
-		and run.data.lamp_coins == 100 - quote.price, "Enhancement charges lamps and saves the same card instance")
-	var upgraded := Cards.owned_definition(blade_id, run.data.actors, run.data)
-	expect(upgraded.level == 1 and upgraded.equip_guard == 1 and run.card_deck() == deck and original.level == 0,
-		"Upgrading a gear instance updates the card without editing its deck slot")
+	var blade := Cards.owned_definition(blade_id, run.data)
+	expect(run.save_card_deck(deck).ok and run.card_deck() == deck and blade.name == "巡路短刃" and not blade.has("level"),
+		"An equipment card uses its stable instance ID and has no enhancement level")
 	var store: String = run.data.start
 	run.data.pending_victory = {"enemies": 1, "members": ["hero"], "revived": [], "relic": ""}
 	run.open_battle_shop()
@@ -93,9 +87,9 @@ func execute() -> void:
 	expect(battle.begin(run, encounter, deck).ok and battle.hands[0].size() == 3
 		and battle.hands[1].size() == 3 and battle.piles[0].size() == deck.size() - 3, "Both sides draw exactly three from shuffled decks")
 	battle.hands[0] = [blade_id]
-	battle.mana[Chess.PLAYER] = upgraded.cost
-	expect(battle.play(0, 10) and battle.board[10].armor == 2 and battle.attack_power(battle.board[10]) == 6
-		and battle.board[10].weapon == blade_id and battle.can_move_piece(), "The enhanced card equips the commander without using the board action")
+	battle.mana[Chess.PLAYER] = blade.cost
+	expect(battle.play(0, 10) and battle.board[10].armor == 1 and battle.attack_power(battle.board[10]) == 6
+		and battle.board[10].weapon == blade_id and battle.can_move_piece(), "The equipment card equips the commander without using the board action")
 	battle.hands[Chess.PLAYER] = ["highdrake"]
 	battle.mana[Chess.PLAYER] = 3
 	expect(battle.play(0, 9) and battle.board[9].name == "山岭酒客" and battle.mana[Chess.PLAYER] == 0,

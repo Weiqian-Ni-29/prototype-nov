@@ -15,7 +15,7 @@ static func add_gear(data: Dictionary, definition: String, quality: String, kind
 	var uid = str(int(data.next_gear_uid))
 	data.next_gear_uid = int(data.next_gear_uid) + 1
 	data.gear_instances[uid] = {"definition_id": definition, "quality": quality,
-		"enhance_level": 0, "upgrade_paid": 0, "owner": {"kind": kind, "id": owner}}
+		"owner": {"kind": kind, "id": owner}}
 	return uid
 
 static func stock(data: Dictionary, legacy: bool) -> void:
@@ -105,8 +105,6 @@ static func migrate(data: Dictionary) -> void:
 		data.relic_seen[id] = true
 		if Relics.DATA[id].type == "P":
 			data.relic_inventory[id] = 1
-		elif id == "life_seed":
-			data.relic_effect_flags.life_seed_applied = true
 	for key in data.get("relic_checks", {}):
 		var id = str(data.relic_checks[key])
 		data.relic_claims[key] = {"success": not id.is_empty(), "relic_id": id, "delivered": true}
@@ -161,8 +159,7 @@ static func validate(data: Dictionary) -> bool:
 		var instance = data.gear_instances[uid]
 		if not uid.is_valid_int() or int(uid) < 1 or str(int(uid)) != uid or int(uid) >= data.next_gear_uid \
 				or not instance is Dictionary or not Gear.DATA.has(instance.get("definition_id")) \
-				or instance.get("quality") not in Gear.QUALITIES or not whole(instance.get("enhance_level")) \
-				or instance.enhance_level > Gear.MAX_LEVEL or not whole(instance.get("upgrade_paid")) or not instance.get("owner") is Dictionary:
+				or instance.get("quality") not in Gear.QUALITIES or not instance.get("owner") is Dictionary:
 			return false
 		var owner = instance.owner
 		match owner.get("kind"):
@@ -202,8 +199,8 @@ static func validate(data: Dictionary) -> bool:
 		if not data.relic_seen.has(id) or not whole(data.relic_inventory[id], 1):
 			return false
 	for id in data.relic_effect_flags:
-		if id not in ["life_seed_applied", "last_battle_wounded_victory", "chess_survey_elite", "chess_survey_ordinary",
-				"chess_survey_bonus", "chess_workshop_credit", "chess_spell_discount"] or data.relic_effect_flags[id] != true:
+		if id not in ["last_battle_wounded_victory", "chess_survey_elite", "chess_survey_ordinary",
+				"chess_survey_bonus", "chess_spell_discount"] or data.relic_effect_flags[id] != true:
 			return false
 	for claim in data.relic_claims.values():
 		if not claim is Dictionary or not claim.get("delivered") is bool or not claim.get("success") is bool \

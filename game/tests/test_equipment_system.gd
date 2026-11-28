@@ -39,25 +39,21 @@ func equip_set(run, actor: String, set_id: String, pieces: int = 3) -> void:
 		expect(run.equip(actor, uid).ok, "Equip fixture piece " + set_id + "_" + slot)
 
 func check_catalogs() -> void:
-	expect(Gear.DATA.size() == 39 and Gear.SETS.size() == 12 and Relics.DATA.size() == 81, "Complete catalog sizes")
-	var counts = {"P": 0, "C": 0, "L": 0}
+	expect(Gear.DATA.size() == 39 and Gear.SETS.size() == 12 and Relics.DATA.size() == 80, "Complete catalog sizes")
+	var counts = {"P": 0, "C": 0}
 	for id in Relics.DATA:
 		var definition = Relics.DATA[id]
 		counts[definition.type] += 1
 		expect(not definition.effect.is_empty() and not definition.story.is_empty() and (definition.params.has("limit") or not Relics.is_active(id)),
 			"Relic has effect parameters and player text: " + id)
-	expect(counts == {"P": 62, "C": 18, "L": 1}, "Relic categories")
+	expect(counts == {"P": 62, "C": 18}, "Relic categories")
 	for id in Gear.SETS:
 		for slot in Gear.SLOTS:
 			var item = Gear.DATA[id + "_" + slot]
 			expect(item.slot == slot and item.set_id == id and not item.story.is_empty(), "Complete suite entry " + id)
 	for i in Gear.QUALITIES.size():
-		var instance = {"definition_id": "trail_blade", "quality": Gear.QUALITIES[i], "enhance_level": 0, "upgrade_paid": 0}
-		var total = 0
-		for j in 5:
-			instance.enhance_level = j
-			total += Gear.upgrade_price(instance)
-		expect(total == [220, 275, 330, 385, 440][i], "All five enhancement costs for " + instance.quality)
+		var instance = {"definition_id": "trail_blade", "quality": Gear.QUALITIES[i]}
+		expect(Gear.price(instance) == [12, 24, 36, 60, 96][i], "Gear price reflects quality " + instance.quality)
 
 func check_equipment() -> void:
 	var run = fixture()
@@ -76,28 +72,26 @@ func check_equipment() -> void:
 	var primary: String = hero.equipment.weapon
 	run.data.lamp_coins = 1000
 	var revision = int(run.data.item_revision)
-	var enhance = run.enhance.bind("hero", spare)
-	var result: Dictionary = run.commit_item_operation("test-enhance", revision, enhance)
-	expect(result.ok and run.commit_item_operation("test-enhance", revision, enhance) == result
-		and not run.commit_item_operation("stale", revision, enhance).ok, "Repeated or stale enhancement confirmations are harmless")
-	expect(run.data.gear_instances[spare].enhance_level == 1 and run.data.gear_instances[primary].enhance_level == 0
-		and run.data.lamp_coins == 994, "Only the selected instance is strengthened")
-	expect(run.gear_transfer("hero", "lorne", spare).ok and not run.gear_transfer("hero", "lorne", primary).ok,
+	var transfer = run.gear_transfer.bind("hero", "lorne", spare)
+	var result: Dictionary = run.commit_item_operation("test-transfer", revision, transfer)
+	expect(result.ok and run.commit_item_operation("test-transfer", revision, transfer) == result
+		and not run.commit_item_operation("stale", revision, transfer).ok, "Repeated or stale transfer confirmations are harmless")
+	expect(spare in run.gear_owned("actor", "lorne") and not run.gear_transfer("hero", "lorne", primary).ok,
 		"An unmounted copy can be transferred while the worn copy remains equipped")
 	var sale: Dictionary = run.gear_trade("lorne", spare, false)
 	expect(sale.ok and spare in run.gear_owned("shop", shop), "Sale moves the original instance into stock")
 	var deck_before_purchase: Array = run.card_deck()
 	var purchased_card: String = "gear:" + spare
 	expect(run.gear_trade("hero", spare, true).ok and spare in run.gear_owned("actor", "hero")
-		and run.data.gear_instances[spare].enhance_level == 1 and run.card_deck() == deck_before_purchase + [purchased_card],
+		and run.data.gear_instances[spare].quality == "rare" and run.card_deck() == deck_before_purchase + [purchased_card],
 		"Buying back appends the exact instance without duplicating it in the default deck")
-	expect(run.equip("hero", spare).ok and run.stat("hero", "attack") == hero.attack + 6, "Enhanced weapon is reflected in stats")
+	expect(run.equip("hero", spare).ok and run.stat("hero", "attack") == hero.attack + 5, "Weapon quality is reflected in stats")
 	equip_set(run, "hero", "frontier_guard", 2)
 	expect(run.set_count("hero", "frontier_guard") == 2 and run.set_count("lorne", "frontier_guard") == 0,
 		"Only slots actually worn by one character are counted")
 	expect(run.save_game().ok and duplicate.load_game(run.save_path).ok, "Gear save loads successfully")
 	var saved_copy: Dictionary = duplicate.data.gear_instances.get(spare, {})
-	expect(saved_copy.get("enhance_level") == 1 and saved_copy.get("definition_id") == "trail_blade"
+	expect(saved_copy.get("quality") == "rare" and saved_copy.get("definition_id") == "trail_blade"
 		and duplicate.card_deck() == deck_before_purchase + [purchased_card]
 		and saved_copy.get("owner") == {"kind": "actor", "id": "hero"} and duplicate.data.gear_instances.size() == run.data.gear_instances.size(),
 		"Saving and loading preserves gear identity")
@@ -207,11 +201,9 @@ func check_relics() -> void:
 		and not run.has_relic("telescope") and run.data.relic_seen.has("telescope"),
 		"Selling the last copy stops the effect and preserves discovery")
 	run.grant_relic("stillwater_stone", "hero", shop)
-	expect(not run.use_relic("hero", "stillwater_stone").ok and run.data.relic_inventory.stillwater_stone == 1,
-		"An inapplicable consumable is not spent")
 	hero.mp = 0
-	expect(not run.use_relic("hero", "stillwater_stone").ok and "stillwater_stone" in run.preparation_options()
-		and not run.has_relic("stillwater_stone"),
+	expect("stillwater_stone" in run.preparation_options() and not run.has_relic("stillwater_stone")
+		and run.data.relic_inventory.stillwater_stone == 1 and hero.mp == 0,
 		"Consumable is available for the next battle without changing map resources")
 	var successes = 0
 	for seed in 10000:
@@ -258,11 +250,47 @@ func check_migration() -> void:
 	expect(loaded.data.version == Run.SAVE_VERSION and loaded.gear_owned("actor", "hero").size() == 5
 		and loaded.equipped_definition("hero", "weapon") == "trail_blade" and not a.inventory.has("trail_blade"),
 		"Migration does not create an extra copy for the worn weapon")
-	expect(a.hp == 21 and a.hp_max == 114 and loaded.data.relic_effect_flags.life_seed_applied
+	expect(a.hp == 21 and a.hp_max == 114 and loaded.has_relic("life_seed")
 		and loaded.has_relic("telescope") and not loaded.data.relic_inventory.has("rain_bell"),
 		"Migration preserves resources, passive relic effects and consumed relic history")
 	expect(loaded.data.relic_claims["battle:0,0:"].delivered and not loaded.data.relic_claims["battle:0,0:"].success,
 		"Previously failed sources are not redrawn")
+
+func check_removed_enhancements_migration() -> void:
+	var run = fixture()
+	run.save_path = "user://test-legacy-enhancements.json"
+	var blade: String = run.actor("hero").equipment.weapon
+	var deck: Array = run.card_deck() + ["gear:" + blade]
+	run.actor("lorne").position = run.actor("hero").position
+	expect(run.join_companion("lorne").ok and run.save_card_deck(deck).ok, "Set up a recruited companion and saved gear card")
+	run.data.version = 15
+	run.data.lamp_coins = 28
+	run.actor("lorne").breakthrough = 3
+	run.data.gear_instances[blade].enhance_level = 5
+	run.data.gear_instances[blade].upgrade_paid = 220
+	run.data.relic_seen.merge({"workshop_gauge": true, "life_seed": true})
+	run.data.relic_inventory.workshop_gauge = 1
+	run.data.relic_effect_flags.merge({"chess_workshop_credit": true, "life_seed_applied": true})
+	run.data.battle_offers["legacy:battle"] = "workshop_gauge"
+	run.data.relic_claims["legacy:loot"] = {"relic_id": "workshop_gauge", "success": true, "delivered": true}
+	expect(run.save_game().ok, "Write the older record")
+	var loaded := Run.new()
+	loaded.save_path = run.save_path
+	expect(loaded.load_game().ok, "Version 15 with enhancements can still load")
+	if loaded.data.is_empty():
+		return
+	var gear: Dictionary = loaded.data.gear_instances[blade]
+	expect(loaded.data.version == Run.SAVE_VERSION and loaded.actor("lorne").joined and loaded.card_deck() == deck
+		and loaded.actor("hero").equipment.weapon == blade and loaded.data.lamp_coins == 28,
+		"Migration preserves recruitment, equipment ownership, deck IDs, and coins")
+	expect(not gear.has("enhance_level") and not gear.has("upgrade_paid") and not loaded.actor("lorne").has("breakthrough")
+		and Gear.card(gear).attack == 2 and Gear.price(gear) == 12, "Obsolete levels and enhancements no longer affect cards or prices")
+	expect(not loaded.data.relic_inventory.has("workshop_gauge") and loaded.data.battle_offers["legacy:battle"] == ""
+		and not loaded.data.relic_claims["legacy:loot"].success and loaded.data.relic_effect_flags.is_empty()
+		and loaded.has_relic("life_seed") and loaded.data.relic_inventory.life_seed == 1,
+		"Retired relic references are cleared and a previously activated seed transfers to passive ownership")
+	expect(loaded.save_game().ok and loaded.load_game().ok and loaded.data.relic_inventory.life_seed == 1,
+		"Saving the migrated state keeps one passive seed")
 
 func check_battle() -> void:
 	var run = fixture()
@@ -299,7 +327,7 @@ func check_ui() -> void:
 	var grid: GridContainer = tabs.get_child(1).grid
 	var item: Button
 	for slot in grid.get_children():
-		if slot is Button and slot.tooltip_text.begins_with("巡路短刃 · 普通"):
+		if slot is Button and slot.tooltip_text == "巡路短刃":
 			item = slot
 			break
 	expect(item != null and item.icon != null and is_equal_approx(item.size.x, item.size.y),
@@ -307,16 +335,8 @@ func check_ui() -> void:
 	if item != null:
 		item.pressed.emit()
 		await process_frame
-		var enhance = find_button(game.modal_layer, "强化至 +1")
-		expect(enhance != null and not enhance.disabled, "Gear detail exposes the real enhancement quote")
-		if enhance != null:
-			enhance.pressed.emit()
-			await process_frame
-			var uid: String = game.run.actor("hero").equipment.weapon
-			tabs = game.modal_layer.find_child("InventoryTabs", true, false) as TabContainer
-			expect(game.run.data.gear_instances[uid].enhance_level == 1 and game.run.data.lamp_coins == 96
-				and tabs.current_tab == 1 and tabs.get_child(1).selected_id == uid,
-				"UI enhancement updates both the instance and wallet and keeps the gear selected")
+		expect(find_button(game.modal_layer, "强化") == null and find_button(game.modal_layer, "阅读装备故事") != null
+			and game.run.data.lamp_coins == 100, "Gear detail displays its story without an enhancement action")
 	var position: String = game.run.actor("hero").position
 	game.run.grant_relic("tender_gauze", "hero", position)
 	game._inventory_dialog("hero", 2, "tender_gauze")
@@ -338,6 +358,7 @@ func execute() -> void:
 	check_bulk_trade()
 	check_relics()
 	check_migration()
+	check_removed_enhancements_migration()
 	check_battle()
 	await check_ui()
 	print("EQUIPMENT SYSTEM: %d checks, %d failures" % [checks, failures])
