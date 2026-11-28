@@ -442,7 +442,7 @@ func _starter_deck_entries() -> Array[Dictionary]:
 	for id in run.starter_card_deck():
 		counts[id] = counts.get(id, 0) + 1
 	for id in counts:
-		var card := Cards.owned_definition(id, run.data.actors, run.data)
+		var card := Cards.owned_definition(id, run.data)
 		entries.append(card.merged({"title": card.name, "category": Cards.KINDS[card.kind] + "牌",
 			"count": counts[id], "effect": card.trait, "story": card.get("story", "")}, true))
 	return entries
@@ -469,7 +469,7 @@ func _reward_entries(items: Array) -> Array[Dictionary]:
 			"gear":
 				var gear: Dictionary = run.data.gear_instances[id]
 				var card := Gear.card(gear)
-				entry.merge({"title": card.name, "category": "装备牌", "effect": card.trait, "level": card.level})
+				entry.merge({"title": card.name, "category": "装备牌", "effect": card.trait})
 				entry.icon = card.icon
 				entry.story = card.story
 			"spell":
@@ -477,12 +477,11 @@ func _reward_entries(items: Array) -> Array[Dictionary]:
 				entry.merge({"title": card.name, "category": "法术牌谱", "effect": card.trait + "\n购买后自动加入卡组。"})
 				entry.icon = card.icon
 			"companion":
-				var card := Cards.owned_definition(id, run.data.actors)
-				var talent := Cards.breakthrough_talent(id)
+				var card := Cards.definition(id)
 				entry.merge({"title": card.name, "category": "招募伙伴", "portrait": card.portrait,
-					"effect": "%s\n%s\n第三次突破 · %s：%s" % [Cards.stats(card), card.trait, talent.name, talent.text]})
+					"effect": "%s\n%s" % [Cards.stats(card), card.trait]})
 			"coins":
-				entry.merge({"title": "灯铢", "category": "货币", "effect": "可用于招募伙伴、突破和商店交易。"})
+				entry.merge({"title": "灯铢", "category": "货币", "effect": "可用于招募伙伴和商店交易。"})
 		entries.append(entry)
 	return entries
 
@@ -565,8 +564,7 @@ func _shop_offers(trader_id: String, buying: bool) -> Array[Dictionary]:
 				entry.title = Gear.display_name(instance.definition_id)
 				if buying:
 					entry.effect += "\n购买后自动加入卡组。"
-				var grade: String = Gear.QUALITY_NAMES[Gear.QUALITIES.find(instance.quality)]
-				entry.grade = "%s +%d" % [grade, int(instance.enhance_level)]
+				entry.grade = Gear.QUALITY_NAMES[Gear.QUALITIES.find(instance.quality)]
 			"companion":
 				entry.base = run.recruit_shop_price(trader.position)
 				entry.owned = 0
@@ -649,7 +647,7 @@ func _close_character_codex() -> void:
 	_close_modal()
 	_refresh()
 
-func _inventory_dialog(id: String, current_tab: int = 0, selected_item: String = "", feedback: String = "") -> void:
+func _inventory_dialog(id: String, current_tab: int = 0, selected_item: String = "") -> void:
 	var box = _modal("", 900, 550)
 	var panel: PanelContainer = box.get_parent()
 	var frame := _style(Color("20352e"), Color("5a6855"), 10)
@@ -689,13 +687,13 @@ func _inventory_dialog(id: String, current_tab: int = 0, selected_item: String =
 		page.setup(width, gold)
 	tabs.current_tab = current_tab
 	_inventory_consumables(tabs.get_child(0), id, selected_item if current_tab == 0 else "")
-	_inventory_gear(tabs.get_child(1), id, selected_item if current_tab == 1 else "", feedback if current_tab == 1 else "")
-	_inventory_relics(tabs.get_child(2), id, selected_item if current_tab == 2 else "", feedback if current_tab == 2 else "")
+	_inventory_gear(tabs.get_child(1), id, selected_item if current_tab == 1 else "")
+	_inventory_relics(tabs.get_child(2), id, selected_item if current_tab == 2 else "")
 
-func _inventory_heading(content: VBoxContainer, title: String, icon_key: String, level: int = 0) -> void:
+func _inventory_heading(content: VBoxContainer, title: String, icon_key: String) -> void:
 	var texture := InventoryPage.icon(icon_key)
 	if texture != null:
-		var icon := InventoryPage.item_image(texture, level)
+		var icon := InventoryPage.item_image(texture)
 		icon.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 		icon.custom_minimum_size = Vector2(110, 110)
 		content.add_child(icon)
@@ -722,7 +720,7 @@ func _inventory_consumables(page: InventoryPage, id: String, selection: String) 
 			_button(content, "交接", _transfer_dialog.bind(id, item)).size_flags_horizontal = Control.SIZE_SHRINK_BEGIN)
 	page.set_items(entries, selection)
 
-func _inventory_gear(page: InventoryPage, id: String, selection: String, feedback: String) -> void:
+func _inventory_gear(page: InventoryPage, id: String, selection: String) -> void:
 	var filter := OptionButton.new()
 	for label in ["所有槽位", "武器", "护甲", "饰品"]:
 		filter.add_item(label)
@@ -746,7 +744,7 @@ func _inventory_gear(page: InventoryPage, id: String, selection: String, feedbac
 		if uid.is_empty():
 			_text(page.details, "暂无符合条件的装备。" if entries.is_empty() else "选择一件装备查看详情。", 16, muted)
 			return
-		_gear_detail(page.details, id, uid, feedback if uid == selection else ""))
+		_gear_detail(page.details, id, uid))
 	var refresh_grid := func(selected: String):
 		entries.clear()
 		for uid in instances:
@@ -757,42 +755,28 @@ func _inventory_gear(page: InventoryPage, id: String, selection: String, feedbac
 			if set_filter.selected > 0 and definition.set_id != Gear.SETS.keys()[set_filter.selected - 1]:
 				continue
 			var in_deck: bool = "gear:" + str(uid) in run.card_deck()
-			entries.append({"id": uid, "title": Gear.label(item), "icon": item.definition_id, "level": int(item.enhance_level),
+			entries.append({"id": uid, "title": Gear.label(item), "icon": item.definition_id,
 				"caption": definition.name, "badge": "已编入卡组" if in_deck else ""})
 		page.set_items(entries, selected)
 	filter.item_selected.connect(func(_index: int): refresh_grid.call(page.selected_id))
 	set_filter.item_selected.connect(func(_index: int): refresh_grid.call(page.selected_id))
 	refresh_grid.call(selection)
 
-func _gear_detail(content: VBoxContainer, id: String, uid: String, feedback: String) -> void:
+func _gear_detail(content: VBoxContainer, id: String, uid: String) -> void:
 	var item = run.data.gear_instances[uid]
 	var definition = Gear.DATA[item.definition_id]
 	var a = run.actor(id)
-	_inventory_heading(content, Gear.label(item), item.definition_id, int(item.enhance_level))
-	if not feedback.is_empty():
-		_text(content, feedback, 16, gold)
+	_inventory_heading(content, Gear.label(item), item.definition_id)
 	_text(content, Gear.card(item).trait, 17, gold)
 	_text(content, "在卡组编辑中编入，战斗时打出。每枚棋子每个装备槽只能装备一件。", 15, muted)
 	_button(content, "阅读装备故事", func():
 		_show_story(definition.name, "器物故事", definition.story, _story_scene_at(a.position),
 			[], [], func(_option: String): _inventory_dialog(id, 1, uid), {}))
-	_text(content, "持有 %d 灯铢" % run.data.lamp_coins, 16, gold)
-	var quote: Dictionary = run.enhancement_quote(id, uid)
-	if not quote.ok:
-		_text(content, quote.message, 15, muted)
-		return
-	var preview: Dictionary = item.duplicate()
-	preview.enhance_level += 1
-	_text(content, "强化后：" + Gear.card(preview).trait, 15, muted)
-	_button(content, "强化至 +%d · %d 灯铢" % [int(preview.enhance_level), quote.price], func():
-		var result: Dictionary = run.enhance_card(id, uid)
-		_run_action(result)
-		_inventory_dialog(id, 1, uid, result.get("message", "")), run.data.lamp_coins < quote.price)
 
 
-func _inventory_relics(page: InventoryPage, id: String, selection: String, feedback: String) -> void:
+func _inventory_relics(page: InventoryPage, id: String, selection: String) -> void:
 	var entries: Array[Dictionary] = []
-	for type in ["P", "C", "L"]:
+	for type in ["P", "C"]:
 		for relic in Relics.DATA:
 			var entry = Relics.DATA[relic]
 			if entry.type != type or not run.data.relic_seen.has(relic):
@@ -805,31 +789,21 @@ func _inventory_relics(page: InventoryPage, id: String, selection: String, feedb
 		if relic.is_empty():
 			_text(page.details, "本次远征尚未获得遗器。" if entries.is_empty() else "选择一件遗器查看详情。", 16, muted)
 			return
-		_relic_detail(page.details, id, relic, feedback if relic == selection else ""))
+		_relic_detail(page.details, id, relic))
 	page.set_items(entries, selection)
 
-func _relic_detail(content: VBoxContainer, id: String, relic: String, feedback: String) -> void:
+func _relic_detail(content: VBoxContainer, id: String, relic: String) -> void:
 	var entry = Relics.DATA[relic]
 	var a = run.actor(id)
 	_inventory_heading(content, entry.name, relic)
-	if not feedback.is_empty():
-		_text(content, feedback, 16, gold)
-	var kind: String = {"P": "持续", "C": "消耗", "L": "永久"}[entry.type]
+	var kind := "持续" if entry.type == "P" else "消耗"
 	_text(content, kind + (" · 持有即生效" if run.has_relic(relic) else ""), 15, muted)
 	_text(content, Relics.current_effect(relic), 17)
 	_button(content, "阅读遗器故事", func():
 		_show_story(entry.name, "器物故事", entry.story, _story_scene_at(a.position),
 			[], [], func(_option: String): _inventory_dialog(id, 2, relic), {}))
-	var count: int = int(run.data.relic_inventory.get(relic, 0))
-	if count > 0 and Relics.is_active(relic):
-		if entry.type == "C":
-			_text(content, "在开战前的卡组页面携带；每场最多携带一件。", 16, muted)
-		elif entry.type == "L":
-			var execute = _item_command(run.use_relic.bind(id, relic))
-			_button(content, "启用生命之种", func():
-				var result = execute.call()
-				_run_action(result)
-				_inventory_dialog(id, 2, relic, result.get("message", "")))
+	if entry.type == "C" and Relics.is_active(relic) and int(run.data.relic_inventory.get(relic, 0)) > 0:
+		_text(content, "在开战前的卡组页面携带。每场最多携带一件。", 16, muted)
 
 func _transfer_dialog(owner: String, item: String) -> void:
 	var box = _modal("同地交接 · " + Catalog.item_name(item), 650, 540)

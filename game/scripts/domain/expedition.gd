@@ -9,7 +9,7 @@ const Gear = preload("res://scripts/domain/gear_catalog.gd")
 const Items = preload("res://scripts/domain/expedition_items.gd")
 const Cards = preload("res://scripts/domain/card_catalog.gd")
 const Journey = preload("res://scripts/domain/journey.gd")
-const SAVE_VERSION = 15
+const SAVE_VERSION = 16
 const LEGACY_MAP_RADIUS = 8
 const REMOVED_WEATHER_CARDS = ["rain", "sun", "fog_spell"]
 const REMOVED_SUPPLIES = ["salve", "ether"]
@@ -173,45 +173,6 @@ func gear_transfer(id: String, target: String, uid: String) -> Dictionary:
 		return fail("只能交接自己持有且已卸下的装备。")
 	instance.owner.id = target
 	return _item_result("已交接「%s」。" % Gear.label(instance))
-
-func enhance_card(id: String, uid: String) -> Dictionary:
-	var previous := data.duplicate(true)
-	var result := enhance(id, uid)
-	if not result.ok:
-		return result
-	var saved := save_game()
-	if not saved.ok:
-		data = previous
-		changed.emit()
-		return saved
-	return result
-
-func enhancement_quote(id: String, uid: String, voucher: String = "") -> Dictionary:
-	var check = _node_access(id)
-	if not check.ok:
-		return check
-	var instance = data.gear_instances.get(uid, {})
-	if instance.get("owner") != {"kind": "actor", "id": id}:
-		return fail("该角色已不持有此装备。")
-	if instance.enhance_level >= Gear.MAX_LEVEL:
-		return fail("已经强化至 +5。")
-	var quote = item_quote(Gear.upgrade_price(instance), "enhancement_fee", uid, voucher)
-	if quote.ok and data.lamp_coins < quote.price:
-		quote["message"] = "灯铢不足。"
-	return quote
-
-func enhance(id: String, uid: String, voucher: String = "") -> Dictionary:
-	var quote = enhancement_quote(id, uid, voucher)
-	if not quote.ok:
-		return quote
-	if data.lamp_coins < quote.price:
-		return fail("灯铢不足。")
-	var instance = data.gear_instances[uid]
-	data.lamp_coins -= quote.price
-	instance.enhance_level += 1
-	instance.upgrade_paid += quote.price
-	_commit_price(quote)
-	return _item_result("已强化「%s」，花费 %d 灯铢。" % [Gear.label(instance), quote.price])
 
 func item_quote(base: int, channel: String, _uid: String = "", voucher: String = "", _used_claims: Array = []) -> Dictionary:
 	if not voucher.is_empty():
@@ -475,20 +436,6 @@ func _remove_relic(id: String, amount: int = 1) -> void:
 				if str(key).begins_with("uphill_ready:"):
 					data.item_effect_counts.erase(key)
 
-func use_relic(user: String, id: String, _target: String = "") -> Dictionary:
-	var check := _node_access(user)
-	if not check.ok:
-		return check
-	if not Relics.is_active(id) or int(data.relic_inventory.get(id, 0)) <= 0 or Relics.DATA[id].type == "P":
-		return fail("没有可使用的遗器。")
-	if id != "life_seed":
-		return fail("请在开战前的卡组界面携带消耗遗器。")
-	if data.relic_effect_flags.has("life_seed_applied"):
-		return fail("生命之种在本局已使用。")
-	data.relic_effect_flags.life_seed_applied = true
-	_remove_relic(id)
-	return _item_result("生命之种已启用：己方棋子的生命上限 +1。")
-
 func join_companion(id: String, recruiter_id: String = "") -> Dictionary:
 	if not data.actors.has(id) or id == "hero":
 		return fail("没有这位伙伴。")
@@ -585,34 +532,6 @@ func add_companion_card(id: String) -> bool:
 		deck.append(id)
 	data.card_deck = deck
 	return added
-
-func breakthrough_quote(id: String) -> Dictionary:
-	var check := _node_access("hero")
-	if not check.ok:
-		return check
-	var person := actor(id)
-	if id == "hero" or person.is_empty() or not person.joined:
-		return fail("招募伙伴后可以突破。")
-	var rank := int(person.get("breakthrough", 0))
-	if rank >= Cards.BREAKTHROUGH_PRICES.size():
-		return fail("已完成三次突破。")
-	var price: int = Cards.BREAKTHROUGH_PRICES[rank] - (2 if data.relic_effect_flags.has("chess_workshop_credit") else 0)
-	if data.lamp_coins < price:
-		return fail("还差 %d 灯铢。" % (price - int(data.lamp_coins)))
-	return {"ok": true, "price": price, "rank": rank}
-
-func breakthrough_companion(id: String, expected_rank: int) -> Dictionary:
-	var quote := breakthrough_quote(id)
-	if not quote.ok:
-		return quote
-	if quote.rank != expected_rank:
-		return fail("突破等级已变化。")
-	var previous := data.duplicate(true)
-	data.lamp_coins -= quote.price
-	data.relic_effect_flags.erase("chess_workshop_credit")
-	actor(id).breakthrough = quote.rank + 1
-	note("%s 完成第 %d 次突破。" % [actor(id).name, quote.rank + 1])
-	return _save_companion_purchase(previous)
 
 func _save_companion_purchase(previous: Dictionary) -> Dictionary:
 	data.item_revision += 1
@@ -855,7 +774,7 @@ func load_game(path: String = "") -> Dictionary:
 	if json.parse(FileAccess.get_file_as_string(path)) != OK or not json.data is Dictionary:
 		return fail("存档损坏了，原来的文件还在。")
 	var loaded: Dictionary = json.data
-	if not _whole_number(loaded.get("version", -1)) or int(loaded.version) not in [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, SAVE_VERSION] or not loaded.has_all(["actors", "tiles", "rng_state", "day", "explored", "status"]):
+	if not _whole_number(loaded.get("version", -1)) or int(loaded.version) not in [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, SAVE_VERSION] or not loaded.has_all(["actors", "tiles", "rng_state", "day", "explored", "status"]):
 		return fail("存档版本不兼容，或者进度记录不完整。")
 	if int(loaded.version) >= 4 and (not loaded.get("relic_seen") is Dictionary or not loaded.get("nodes") is Dictionary):
 		return fail("遗器发现记录无效。")
@@ -863,6 +782,8 @@ func load_game(path: String = "") -> Dictionary:
 		loaded.card_deck = Cards.migrate_deck(loaded.card_deck, loaded.actors)
 	if int(loaded.version) < 11:
 		_remove_battle_weather(loaded)
+	if int(loaded.version) < 16:
+		_migrate_enhancements(loaded)
 	var invalid = _validate_save(loaded)
 	if invalid != "":
 		return fail("存档内容无效：" + invalid + "。旧文件没有被覆盖。")
@@ -961,7 +882,27 @@ func _remove_battle_weather(loaded: Dictionary) -> void:
 		loaded.card_deck = loaded.card_deck.filter(func(id): return id not in REMOVED_WEATHER_CARDS)
 	if loaded.get("spell_collection") is Array:
 		loaded.spell_collection.erase("fog_spell")
-	var removed := Relics.REMOVED_WEATHER_RELICS
+	_remove_relic_records(loaded, Relics.REMOVED_WEATHER_RELICS)
+
+func _migrate_enhancements(loaded: Dictionary) -> void:
+	if loaded.actors is Dictionary:
+		for person in loaded.actors.values():
+			if person is Dictionary:
+				person.erase("breakthrough")
+	if loaded.get("gear_instances") is Dictionary:
+		for instance in loaded.gear_instances.values():
+			if instance is Dictionary:
+				instance.erase("enhance_level")
+				instance.erase("upgrade_paid")
+	if loaded.get("relic_effect_flags") is Dictionary:
+		loaded.relic_effect_flags.erase("chess_workshop_credit")
+		if loaded.relic_effect_flags.get("life_seed_applied") == true and loaded.get("relic_inventory") is Dictionary \
+				and not loaded.relic_inventory.has("life_seed"):
+			loaded.relic_inventory.life_seed = 1
+		loaded.relic_effect_flags.erase("life_seed_applied")
+	_remove_relic_records(loaded, ["workshop_gauge"])
+
+func _remove_relic_records(loaded: Dictionary, removed: Array) -> void:
 	for field in ["relics", "relic_seen", "relic_inventory"]:
 		if loaded.get(field) is Dictionary:
 			for id in removed:
@@ -1216,9 +1157,6 @@ func _validate_save(loaded: Dictionary) -> String:
 			return "角色位置或背包无效"
 		if int(loaded.version) >= 5 and a.joined and a.position != loaded.actors.hero.position:
 			return "队员与旅人不在同一地块"
-		var rank: Variant = a.get("breakthrough", 0)
-		if not _whole_number(rank) or rank < 0 or rank > Cards.BREAKTHROUGH_PRICES.size() or (rank > 0 and (id == "hero" or not a.joined)):
-			return "伙伴突破记录无效"
 		if not Catalog.SAVE_SKILL_IDS.has(a.skill) or not Catalog.SAVE_SKILL_IDS.has(a.ultimate):
 			return "角色技能无效"
 		for resource in ["hp", "mp"]:

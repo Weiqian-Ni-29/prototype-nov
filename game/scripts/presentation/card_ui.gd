@@ -103,7 +103,7 @@ static func art(parent: Node, entry: Dictionary, minimum: Vector2, full_portrait
 			texture = load(path) as Texture2D
 	if texture == null:
 		texture = SHIELD if icon == "shield" else BOW if icon == "chess_bow" else InventoryPage.icon(icon)
-	var image := InventoryPage.item_image(texture, int(entry.get("level", 0)))
+	var image := InventoryPage.item_image(texture)
 	image.custom_minimum_size = minimum
 	parent.add_child(image)
 	return image

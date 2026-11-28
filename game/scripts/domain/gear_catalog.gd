@@ -62,11 +62,9 @@ const QUALITIES = ["common", "fine", "rare", "epic", "legendary"]
 const QUALITY_NAMES = ["普通", "精良", "稀有", "史诗", "传说"]
 const QUALITY_MULTIPLIERS = [1.0, 1.15, 1.35, 1.60, 2.0]
 const QUALITY_WEIGHTS = [45, 30, 15, 8, 2]
-const COST_MULTIPLIERS = [1.0, 1.25, 1.50, 1.75, 2.0]
 const PRICE_MULTIPLIERS = [1, 2, 3, 5, 8]
 const SLOT_PRICES = {"weapon": 18, "armor": 21, "accessory": 24}
 const LEGACY_PRICES = {"trail_blade": 12, "padded_coat": 15, "lamp_charm": 18}
-const MAX_LEVEL = 5
 const ARMOR_CARDS = {
 	"stone_vow_armor": {"name": "磐纹重铠", "cost": 5, "damage_reduction": 2,
 		"trait": "装备期间，敌方攻击和伤害法术的伤害减少 2 点。"},
@@ -105,26 +103,22 @@ static func roll_definition(terrain: String, roller: RandomNumberGenerator, allo
 			pool.append(id)
 	return pool[roller.randi_range(0, pool.size() - 1)]
 
-static func bonus(instance: Dictionary, stat: String, level: int = -1) -> int:
+static func bonus(instance: Dictionary, stat: String) -> int:
 	var definition = DATA[instance.definition_id]
 	var base: int = definition.stats.get(stat, 0)
 	var multiplier: float = QUALITY_MULTIPLIERS[QUALITIES.find(instance.quality)]
-	if level < 0:
-		level = int(instance.enhance_level)
-	return roundi(base * multiplier * (1.0 + 0.20 * level))
-
-static func upgrade_price(instance: Dictionary) -> int:
-	var level = int(instance.enhance_level) + 1
-	return ceili(4.0 * COST_MULTIPLIERS[QUALITIES.find(instance.quality)] * level * level)
+	return roundi(base * multiplier)
 
 static func price(instance: Dictionary) -> int:
 	var id: String = instance.definition_id
 	var quality: int = QUALITIES.find(instance.quality)
 	var base: int = LEGACY_PRICES.get(id, SLOT_PRICES[DATA[id].slot])
-	return base * PRICE_MULTIPLIERS[quality] + floori(float(instance.upgrade_paid) * 0.25)
+	return base * PRICE_MULTIPLIERS[quality]
 
 static func label(instance: Dictionary) -> String:
-	return "%s · %s +%d" % [display_name(instance.definition_id), QUALITY_NAMES[QUALITIES.find(instance.quality)], instance.enhance_level]
+	var title := display_name(instance.definition_id)
+	var quality := QUALITIES.find(instance.quality)
+	return "%s · %s" % [title, QUALITY_NAMES[quality]] if quality > 0 else title
 
 static func display_name(id: String) -> String:
 	return ARMOR_CARDS.get(ARMOR_ALIASES.get(id, id), DATA[id]).name
@@ -133,46 +127,40 @@ static func display_name(id: String) -> String:
 static func card(instance: Dictionary) -> Dictionary:
 	var id: String = instance.definition_id
 	var item: Dictionary = DATA[id]
-	var level := int(instance.enhance_level)
 	var slot: String = item.slot
 	if slot == "armor":
 		var armor_id: String = ARMOR_ALIASES.get(id, id)
 		return ARMOR_CARDS[armor_id].merged({
-			"kind": slot, "slot": slot, "icon": armor_id, "level": level, "story": item.story
+			"kind": slot, "slot": slot, "icon": armor_id, "story": item.story
 		})
 	var theme: String = item.set_id
-	var card_data := {"kind": slot, "name": label(instance), "icon": id, "level": level,
+	var card_data := {"kind": slot, "name": label(instance), "icon": id,
 		"slot": slot, "story": item.story}
 	var text: Array[String] = []
-	var tiers := floori(level / 2.0)
 	var extends_reach := theme in ["frontier_guard", "gale_runner", "storm_conductor"]
 	if slot == "weapon":
 		card_data.attack_delivery = item.attack_delivery
-		card_data.attack = (1 if extends_reach else 2) + tiers
+		card_data.attack = 1 if extends_reach else 2
 		card_data.range = 2 if extends_reach else 0
 		text.append("普通攻击 +%d" % card_data.attack)
 		if extends_reach:
 			text.append("横竖攻击射程至少 2，路径须畅通")
 	else:
-		card_data.hp_bonus = 1 + tiers
+		card_data.hp_bonus = 1
 		text.append("本场生命上限和当前生命各 +%d" % card_data.hp_bonus)
 	var quality := QUALITIES.find(instance.quality)
-	var guard := int(level >= 1) + int(level >= 5) + int(quality >= 2)
+	var guard := int(quality >= 2)
 	if guard > 0:
 		card_data.equip_guard = guard
 		text.append("本场首次装备时额外获得 %d 点护甲" % guard)
-	var heal := int(level >= 3) + int(quality >= 4)
+	var heal := int(quality >= 4)
 	if heal > 0:
 		card_data.heal = heal
 		text.append("本场首次装备时回复 %d 点生命" % heal)
-	# The final reinforcement point adds armor without delaying play by another turn.
-	var priced_bonus := guard + heal - int(level >= MAX_LEVEL)
 	if slot == "weapon":
-		var base_cost := 3 if item.attack_delivery == "ranged" and not extends_reach else 2
-		card_data.cost = base_cost + tiers + int(priced_bonus >= 3)
+		card_data.cost = 3 if item.attack_delivery == "ranged" and not extends_reach else 2
 	else:
-		var effective := int(card_data.hp_bonus) + priced_bonus
-		card_data.cost = 1 + int(effective >= 3) + int(effective >= 6) + int(effective >= 8)
+		card_data.cost = 1 + int(guard + heal >= 2)
 	var target := "友方棋子"
 	if slot == "weapon":
 		target = "友方远程棋子" if item.attack_delivery == "ranged" else "友方近战棋子"

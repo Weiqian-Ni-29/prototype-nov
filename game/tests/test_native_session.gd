@@ -574,10 +574,19 @@ func execute() -> void:
 	codex._set_tab(2)
 	await process_frame
 	await RenderingServer.frame_post_draw
-	root.get_texture().get_image().save_png("user://companion-breakthrough.png")
-	for index in [1, 2, 3]:
-		codex.find_child("ConfirmCompanionBreakthrough", true, false).pressed.emit()
-	expect(r.actor("ember").breakthrough == 3 and r.data.lamp_coins == 0, "All three breakthroughs can be purchased in the native UI")
+	root.get_texture().get_image().save_png("user://companion-piece.png")
+	expect(codex.find_child("ConfirmCompanionBreakthrough", true, false) == null and r.data.lamp_coins == 44,
+		"The native piece tab offers no post-recruitment advancement action")
+	game._inventory_dialog("hero", 1, r.actor("hero").equipment.weapon)
+	await process_frame
+	await RenderingServer.frame_post_draw
+	var inventory := game.modal_layer.find_child("InventoryTabs", true, false) as TabContainer
+	var gear_details: VBoxContainer = inventory.get_child(1).details
+	var gear_buttons := gear_details.find_children("*", "Button", true, false)
+	expect(gear_buttons.any(func(button): return button.text == "阅读装备故事")
+		and not gear_buttons.any(func(button): return "强化" in button.text),
+		"Native equipment detail has no enhancement action")
+	root.get_texture().get_image().save_png("user://equipment-detail.png")
 	await capture_healing()
 	await capture_equipping()
 	print("NATIVE SESSION: %d checks, %d failures" % [checks,failures])

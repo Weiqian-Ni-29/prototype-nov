@@ -8,7 +8,7 @@ const RULES = {
 	"ranged_sight": ["equip", "weapon,partner", "sight", 1, 1, "首次给伙伴装备武器后，它下一次横竖普通攻击射程 +1，最高 3 格。"],
 	"lamp_badge": ["entry", "", "entry", "", 0, "己方棋子首次登场时，获得其生命上限 12% 的护甲，四舍五入。"],
 	"herbal_case": ["heal", "spell_heal", "amount", 1, 1, "每场首次用治疗法术实际回血时，治疗量 +1。"],
-	"life_seed": ["growth", "", "entry", "", 0, "启用后，本次远征所有己方棋子的战棋生命上限 +1。重复启用不叠加。"],
+	"life_seed": ["", "", "", "", 0, "持有时，所有己方棋子的战棋生命上限 +1。同种遗器的效果只算一次。"],
 	"opening_flint": ["attack", "own_front_from", "bonus", 1, 1, "第一次从己方前排发起的普通攻击伤害 +1。"],
 	"patient_knot": ["action_end", "patient", "leader_armor", 2, 1, "前两次行动均未普攻或施放伤害法术，第二次行动后主战者获得 2 甲。"],
 	"dry_ink_seal": ["spell", "", "bonus", 1, 2, "本场前两张伤害法术各 +1 伤害。"],
@@ -47,7 +47,6 @@ const RULES = {
 	"uphill_kneepad": ["move", "from_back,own_front", "armor", 1, 1, "第一枚由己方后排走到己方前排的棋子获得 1 甲。"],
 	"milestone_waterbag": ["opening", "wounded_victory", "generate", "mend_spell", 1, "若上场战斗主战者带伤获胜，这场开局生成一张「回春」。"],
 	"bargaining_counter": ["shop", "", "entry", "", 0, "商店法术牌谱减价 2 灯铢。"],
-	"workshop_gauge": ["loot", "elite", "workshop", "", 1, "带着未满阶伙伴赢得精英战后，下次伙伴突破抵 2 灯铢，不累积。"],
 	"fair_weight_seal": ["victory", "guarded_victory", "amount", 1, 1, "用过提供护甲的法术且主战者带甲获胜，多得 1 灯铢。"],
 	"commission_carbon": ["victory", "two_kills", "amount", 2, 1, "击倒至少两枚敌方伙伴后获胜，多得 2 灯铢。"],
 	"farewell_receipt": ["victory", "ally_lost", "amount", 2, 1, "有伙伴倒下后仍获胜，多得 2 灯铢。"],
@@ -290,12 +289,6 @@ static func _private_effect(b, op: String, value: Variant, c: Dictionary, id: St
 			flags[flag] = true
 			if flags.has("chess_survey_elite") and flags.has("chess_survey_ordinary"):
 				b.run.unlock_spell("ice_spell")
-		"workshop":
-			for partner in b.participants:
-				if partner != "hero" and int(b.run.actor(partner).get("breakthrough", 0)) < 3:
-					b.run.data.relic_effect_flags["chess_workshop_credit"] = true
-					return true
-			return false
 		"unlock_next":
 			var flags: Dictionary = b.run.data.relic_effect_flags
 			if flags.has("chess_survey_bonus"):

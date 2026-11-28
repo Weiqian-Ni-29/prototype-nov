@@ -7,8 +7,6 @@ const MIN_DECK_SIZE = OPENING_HAND
 const VICTORY_OFFER_SIZE = 3
 const STARTING_PARTNER_HP_BONUS = 2
 const RECRUIT_PRICE = 8
-const BREAKTHROUGH_PRICES = [8, 14, 22]
-const BREAKTHROUGH_BENEFITS = ["生命上限 +2", "生命上限 +1 · 初始护甲 +1", "攻击 +1 · 解锁天赋"]
 const LEGACY_DECK = ["blade", "pike", "coat", "coat", "brace", "brace", "ward", "ward",
 	"ember_spell", "ember_spell", "mend_spell"]
 const LEGACY_STARTER_SPELLS = ["ember_spell", "mend_spell"]
@@ -139,17 +137,10 @@ const COLLECTION_CARDS = {
 const PREP_CARDS = ["bandage_card", "broth_card", "cup_card", "loaf_card"]
 const BASIC_SPELLS = ["brace", "ward"]
 const KINDS = {"all": "全部", "partner": "伙伴", "weapon": "武器", "armor": "防具", "accessory": "饰品", "spell": "法术"}
-const TALENTS = {
-	"diagonal": {"name": "斜行", "text": "可以斜向移动或攻击一格。", "changes": {"diagonal": true}},
-	"march": {"name": "疾行", "text": "可以横竖移动两格，路径须畅通。", "changes": {"move": 2}},
-	"range": {"name": "远射", "text": "可沿无阻挡的直线攻击三格。", "changes": {"range": 3}},
-	"heal": {"name": "援护", "text": "落位时治疗相邻、缺血最多的一名友方 4 点生命。", "changes": {"heal": 4}},
-	"guard": {"name": "坚守", "text": "入场额外获得 2 点护甲。", "changes": {}},
-}
 
-static func definition(id: String, rank: int = 0) -> Dictionary:
+static func definition(id: String) -> Dictionary:
 	if id == "coat":
-		return Gear.card({"definition_id": "padded_coat", "quality": "common", "enhance_level": 0})
+		return Gear.card({"definition_id": "padded_coat", "quality": "common"})
 	if ACTIONS.has(id):
 		return ACTIONS[id]
 	if COLLECTION_CARDS.has(id):
@@ -179,17 +170,6 @@ static func definition(id: String, rank: int = 0) -> Dictionary:
 	entry.merge(PARTNER_CARDS.get(id, {}), true)
 	if entry.move > 1:
 		entry.range = maxi(entry.range, entry.move)
-	if rank >= 1:
-		entry.hp += 2
-	if rank >= 2:
-		entry.hp += 1
-		entry.armor += 1
-	if rank >= 3:
-		var talent := breakthrough_talent(id)
-		entry.attack += 1
-		entry.armor += int(talent.get("armor_bonus", 0))
-		entry.merge(talent.changes, true)
-		entry.trait += "\n天赋 · %s。%s" % [talent.name, talent.text]
 	return entry
 
 static func is_ranged(piece: Dictionary) -> bool:
@@ -228,20 +208,11 @@ static func equipment_slot(card: Dictionary) -> String:
 static func is_archer(actor: Dictionary) -> bool:
 	return actor.get("skill") in ["frost_arrow", "trail_shot"] or actor.get("ultimate") == "arrow_rain"
 
-static func breakthrough_talent(id: String) -> Dictionary:
-	if id in ["eve", "fieldmedic", "mistleaf"]:
-		return TALENTS.heal
-	if id in ["grit", "oathguard", "granite", "stone_guard", "snowforge", "siltguard", "sky_god"]:
-		return {"name": TALENTS.guard.name, "text": TALENTS.guard.text, "changes": {}, "armor_bonus": 2}
-	if id in ["highdrake", "ember", "cloudscale", "wind_runner"]:
-		return TALENTS.diagonal
-	return TALENTS.range if Catalog.COMPANIONS[id].attack_delivery == "ranged" else TALENTS.march
-
-static func owned_definition(id: String, actors: Dictionary, state: Dictionary = {}) -> Dictionary:
+static func owned_definition(id: String, state: Dictionary) -> Dictionary:
 	if id.begins_with("gear:"):
 		var instance: Dictionary = state.get("gear_instances", {}).get(id.trim_prefix("gear:"), {})
 		return {} if instance.is_empty() else Gear.card(instance)
-	return definition(id, int(actors.get(id, {}).get("breakthrough", 0)))
+	return definition(id)
 
 static func collection(actors: Dictionary, state: Dictionary = {}, legacy_support: bool = false) -> Array[String]:
 	var result: Array[String] = []
