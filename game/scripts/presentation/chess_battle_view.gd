@@ -98,6 +98,7 @@ var aim_keyboard := false
 var card_history: CardHistory
 var reveal_card: Panel
 var pending_reveal := false
+var revealed_card_count := 0
 
 func setup(model: RefCounted, scene: Texture2D, reduced_motion: bool = false) -> void:
 	name = "ChessBattle"
@@ -129,6 +130,8 @@ func setup(model: RefCounted, scene: Texture2D, reduced_motion: bool = false) ->
 	battlefield.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	battlefield.add_theme_constant_override("separation", 10)
 	layout.add_child(battlefield)
+	card_history = CardHistory.new()
+	battlefield.add_child(card_history)
 	var board_panel := UI.panel(battlefield, Color("203b32"))
 	var board_frame := board_panel.get_parent() as Control
 	board_frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -153,6 +156,7 @@ func setup(model: RefCounted, scene: Texture2D, reduced_motion: bool = false) ->
 	grid.resized.connect(_refresh_aim_after_layout)
 	hint = UI.label(board_panel, "", 15, UI.GOLD, true)
 	_build_battle_controls(battlefield)
+	card_history.setup(self, cells)
 
 	var footer := UI.panel(layout)
 	var hand_header := HBoxContainer.new()
@@ -163,9 +167,6 @@ func setup(model: RefCounted, scene: Texture2D, reduced_motion: bool = false) ->
 	UI.label(hand_header, "点牌抬起 · 选择高亮目标", 14, UI.MUTED)
 	var hand_table := HBoxContainer.new()
 	footer.add_child(hand_table)
-	card_history = CardHistory.new()
-	hand_table.add_child(card_history)
-	card_history.setup(self, _build_readonly_card)
 	hand = Control.new()
 	hand.name = "ChessHand"
 	hand.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -201,7 +202,7 @@ func setup(model: RefCounted, scene: Texture2D, reduced_motion: bool = false) ->
 	add_child(aim_arrow)
 	aim_pointer = get_viewport().get_mouse_position()
 	get_window().mouse_exited.connect(_clear_aim_pointer)
-	card_history.popover.visibility_changed.connect(_update_aim)
+	card_history.popover.visibility_changed.connect(_history_visibility_changed)
 	render()
 
 func _show_turn_banner() -> void:
@@ -280,8 +281,9 @@ func render(hold_square: int = -1, hold_board: bool = false) -> void:
 			_hide_detail()
 		else:
 			_show_unit_detail(detail_index, detail_slot)
-	var history_count: int = battle.played_cards.size() - int(pending_reveal)
-	card_history.show_through(battle.played_cards, history_count)
+	if not pending_reveal:
+		revealed_card_count = battle.played_cards.size()
+		card_history.show_through(battle.battle_history)
 	_show_turn_banner()
 	aim_hint = hint.text
 	_update_aim()
@@ -301,7 +303,7 @@ func present_action() -> void:
 	if event.is_empty():
 		event = battle.take_healing()
 	var count: int = battle.played_cards.size()
-	if count > card_history.shown_count and battle.played_cards[-1].side == Battle.ENEMY:
+	if count > revealed_card_count and battle.played_cards[-1].side == Battle.ENEMY:
 		_present_enemy_card(battle.played_cards[-1], event)
 	else:
 		_present_board_event(event)
@@ -321,8 +323,6 @@ func _lock_board_action() -> void:
 	aim_arrow.clear_preview()
 	_hide_detail()
 	_hide_turn_banner()
-	card_history.close_history()
-	card_history.toggle.disabled = true
 	menu.disabled = true
 	retreat.disabled = true
 	end_turn_button.disabled = true
@@ -372,8 +372,8 @@ func _present_movement(event: Dictionary) -> void:
 
 func _present_healing(event: Dictionary, origin: Vector2) -> void:
 	if origin == Vector2.INF:
-		var card: Control = hand_buttons[event.card_index] if event.card_index < hand_buttons.size() else card_history.home
-		origin = _card_aim_point(card)
+		origin = _card_aim_point(hand_buttons[event.card_index]) if event.card_index < hand_buttons.size() \
+			else get_global_transform().affine_inverse() * card_history.landing_rect().get_center()
 	_lock_board_action()
 	hint.text = "施放「%s」" % event.card
 	for square in cells.size():
@@ -403,7 +403,6 @@ func _show_healing_result(event: Dictionary) -> void:
 
 func _finish_healing() -> void:
 	healing_effect = null
-	card_history.toggle.disabled = card_history.shown_count == 0
 	render()
 
 func _hide_turn_banner() -> void:
@@ -413,12 +412,10 @@ func _hide_turn_banner() -> void:
 
 func _present_enemy_card(play: Dictionary, event: Dictionary) -> void:
 	pending_reveal = true
-	card_history.close_history()
 	_hide_detail()
 	render(event.get("target", -1), event.has("mover") or event.has("restored"))
 	_hide_turn_banner()
 	menu.disabled = true
-	card_history.toggle.disabled = true
 	hint.text = "敌方打出「%s」" % play.card.name
 	if event.is_empty():
 		hint.text += " · " + CardHistory.summary(play, 1).replace("\n", " · ")
@@ -437,8 +434,9 @@ func _present_enemy_card(play: Dictionary, event: Dictionary) -> void:
 func _position_reveal(progress: float) -> void:
 	var large_scale := clampf(size.y / 435.0, 1.3, 2.0)
 	var start := (size - reveal_card.size * large_scale) * 0.5
-	var landing := get_global_transform().affine_inverse() * card_history.home.global_position
-	var small_scale := card_history.home.size.x / reveal_card.size.x
+	var slot := card_history.landing_rect()
+	var small_scale := minf(slot.size.x / reveal_card.size.x, slot.size.y / reveal_card.size.y)
+	var landing := get_global_transform().affine_inverse() * slot.get_center() - reveal_card.size * small_scale * 0.5
 	reveal_card.position = start.lerp(landing, progress)
 	reveal_card.scale = Vector2.ONE * lerpf(large_scale, small_scale, progress)
 
@@ -454,14 +452,12 @@ func _finish_attack() -> void:
 	attack_effect.hide()
 	attack_effect.queue_free()
 	attack_effect = null
-	card_history.toggle.disabled = card_history.shown_count == 0
 	render()
 
 func _finish_movement() -> void:
 	movement_effect.hide()
 	movement_effect.queue_free()
 	movement_effect = null
-	card_history.toggle.disabled = card_history.shown_count == 0
 	render()
 
 func _legal() -> Dictionary:
@@ -571,6 +567,10 @@ func _cancel_aim() -> void:
 
 func _input(event: InputEvent) -> void:
 	if aim_arrow == null:
+		return
+	if card_history.popover.visible and not event.is_echo() and event.is_action_pressed("ui_cancel"):
+		card_history.close_history()
+		get_viewport().set_input_as_handled()
 		return
 	var has_aim := not aim_kind.is_empty() or selected_square >= 0
 	if has_aim and not is_action_playing() and not event.is_echo() and event.is_action_pressed("ui_cancel"):
@@ -1217,7 +1217,7 @@ func _fan_curve(index: int, count: float) -> float:
 	return (index - center) / maxf(1.0, center)
 
 func _hover_card(index: int) -> void:
-	if is_action_playing() or _card_is_drawing(index):
+	if is_action_playing() or card_history.popover.visible or _card_is_drawing(index):
 		return
 	if battle.can_act():
 		hovered = index
@@ -1239,7 +1239,7 @@ func _tile_mouse_input(event: InputEvent, square: int) -> void:
 		_inspect_tile_at(square, cells[square].get_global_transform() * event.position)
 
 func _inspect_tile_at(square: int, point: Vector2) -> void:
-	if is_action_playing() or aim_arrow.visible or battle.board[square].is_empty():
+	if is_action_playing() or card_history.popover.visible or aim_arrow.visible or battle.board[square].is_empty():
 		return
 	var slot := ""
 	var rack := cells[square].get_node_or_null("PieceFace/EquipmentSlots")
@@ -1280,6 +1280,11 @@ func _hide_detail() -> void:
 	detail_index = -1
 	detail_slot = ""
 	hover_detail.hide()
+
+func _history_visibility_changed() -> void:
+	if card_history.popover.visible:
+		_hide_detail()
+	_update_aim()
 
 func _show_detail(source: Control, filler: Callable) -> void:
 	detail_serial += 1
