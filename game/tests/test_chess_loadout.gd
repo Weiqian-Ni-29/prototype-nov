@@ -77,7 +77,7 @@ func execute() -> void:
 	expect(run.buy_pack("hero", "card").ok and run.data.lamp_coins == balance - 8
 		and run.card_deck() == deck and not run.shop_at(store).card_pack,
 		"Buying the first pack does not alter the equipped deck.")
-	expect(not run.buy_pack("hero", "card").ok and run.shop_refresh_cost(store) == 1
+	expect(not run.buy_pack("hero", "card").ok and run.shop_refresh_cost(store) == 2
 		and run.card_deck() == deck, "An unhandled pack cannot be purchased twice.")
 	run.retreat_party(start)
 	run.data.tiles[start].enemies = ["boar"]

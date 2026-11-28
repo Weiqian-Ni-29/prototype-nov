@@ -7,6 +7,8 @@ const Cards = preload("res://scripts/domain/card_catalog.gd")
 const Items = preload("res://scripts/domain/expedition_items.gd")
 const Journey = preload("res://scripts/domain/journey.gd")
 const Effect = preload("res://scripts/presentation/shop_pack_effect.gd")
+const Relics = preload("res://scripts/domain/relic_catalog.gd")
+const Gear = preload("res://scripts/domain/gear_catalog.gd")
 
 var checks := 0
 var failures := 0
@@ -91,12 +93,13 @@ func check_relic_and_migration() -> void:
 	shop(run)
 	run.data.battle_shop.relic_pack = true
 	run.grant_relic("lamp_badge", "hero", run.actor("hero").position)
-	expect(run.buy_pack("hero", "relic").ok and run.data.lamp_coins == 24, "The relic pack costs 18.")
+	expect(run.buy_pack("hero", "relic").ok and run.data.lamp_coins == 26, "The relic pack costs 16.")
 	var receipt: Dictionary = run.data.pending_pack
 	var pick: String = receipt.entries[1]
 	expect(receipt.entries.size() == 3 and not receipt.entries.has("lamp_badge")
-		and receipt.entries.all(func(id): return receipt.entries.count(id) == 1),
-		"The pack presents three distinct candidates and excludes a held passive relic.")
+		and receipt.entries.all(func(id): return receipt.entries.count(id) == 1)
+		and receipt.entries.filter(func(id): return Relics.DATA[id].type == "P").size() == 2,
+		"The pack presents two passive relics, a preparation and no held passive.")
 	expect(run.open_pack(int(receipt.id)).ok and not run.finish_pack(int(receipt.id)).ok
 		and run.select_pack_relic(int(receipt.id), pick).ok and run.load_game().ok
 		and run.data.pending_pack.selected == pick, "Relic selection remains pending across a reload.")
@@ -115,8 +118,47 @@ func check_relic_and_migration() -> void:
 	expect(run.save_game().ok and run.load_game().ok and run.card_deck() == deck
 		and run.data.card_copies.mend_spell == 2 and run.data.card_copies.ward == 1
 		and run.data.gear_instances.has(spare) and not run.data.gear_instances.has(legacy_stock)
-		and run.data.relic_effect_flags.get("chess_pack_discount") and run.shop_refresh_cost(cell) == 4,
+		and run.data.relic_effect_flags.get("chess_pack_discount") and run.shop_refresh_cost(cell) == 5,
 		"Version 16 preserves the equipped deck, owned instance IDs, discount, and refresh counter.")
+
+func check_price_ladder() -> void:
+	var run := Run.new()
+	shop(run, true)
+	var cell: String = run.actor("hero").position
+	expect(Journey.current(run.data).coins_before == 10, "A new single-route expedition starts with ten coins.")
+	var prep_prices := {}
+	var passive_prices := {}
+	for id in Packs.relic_pool(run.data):
+		var price := Packs.relic_price(id)
+		if Relics.DATA[id].type == "C":
+			prep_prices[price] = true
+		else:
+			passive_prices[price] = true
+	expect(prep_prices == {5: true, 6: true, 7: true} and passive_prices == {8: true, 11: true, 14: true}
+		and Packs.RELIC_PRICE == 16, "Known single relic prices are below the price of a choice pack.")
+	run.grant_relic("bargaining_counter", "hero", cell)
+	run.data.relic_effect_flags.chess_pack_discount = true
+	expect(Packs.card_price(run.data) == 5, "Stacked discounts still cost more than the maximum four-spell refund.")
+	var uid := Items.add_gear(run.data, "frontier_guard_accessory", "legendary", "actor", "hero")
+	var quoted: Dictionary = run.shop_quote(Gear.price(run.data.gear_instances[uid]), false, 1, uid)
+	var before: int = run.data.lamp_coins
+	expect(quoted.price == 7 and run.gear_trade("hero", uid, false).ok and run.data.lamp_coins == before + 7,
+		"The legendary gear resale cap is the amount shown and the amount paid.")
+	expect(run.shop_quote(Packs.relic_price("trail_boots"), false).price == 4
+		and run.shop_quote(Packs.relic_price("lamp_badge"), false).price == 5,
+		"Legacy relic resale is capped and active relic resale is below its purchase price.")
+	expect("caution_compass" not in Packs.relic_pool(run.data)
+		and run.relic_offer("price-fixture", ["caution_compass"], 1.0) == "",
+		"Shops and fresh rewards cannot roll the ambush-only relic during a single-route expedition.")
+	# A saved purchase from the previous economy keeps its candidates and paid amount.
+	run.data.lamp_coins = 24
+	run.data.battle_shop.relic_pack = false
+	run.data.pack_serial = 1
+	run.data.pending_pack = {"id": 1, "type": "relic", "entries": ["caution_compass", "lamp_badge", "mint_distillate"],
+		"opened": true, "selected": "caution_compass", "revealed": []}
+	expect(run.save_game().ok and run.load_game().ok and run.finish_pack(1).ok
+		and run.has_relic("caution_compass") and run.data.lamp_coins == 24,
+		"An already purchased relic pack survives repricing and pool updates without another charge.")
 
 func _press(game: Node, name: String) -> bool:
 	var button := (game.ui if name == "JourneyEnter" else game.modal_layer).find_child(name, true, false) as Button
@@ -209,6 +251,7 @@ func check_visual() -> void:
 func execute() -> void:
 	check_transactions()
 	check_relic_and_migration()
+	check_price_ladder()
 	if DisplayServer.get_name() != "headless":
 		await check_visual()
 	print("SHOP PACKS: %d checks, %d failures" % [checks, failures])

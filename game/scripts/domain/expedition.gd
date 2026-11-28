@@ -10,6 +10,7 @@ const Items = preload("res://scripts/domain/expedition_items.gd")
 const Cards = preload("res://scripts/domain/card_catalog.gd")
 const Journey = preload("res://scripts/domain/journey.gd")
 const Packs = preload("res://scripts/domain/shop_packs.gd")
+const Economy = preload("res://scripts/domain/journey_economy.gd")
 const SAVE_VERSION = 17
 const LEGACY_MAP_RADIUS = 8
 const REMOVED_WEATHER_CARDS = ["rain", "sun", "fog_spell"]
@@ -59,6 +60,7 @@ func new_run(seed_value: int, profession: String, use_journey: bool = false) -> 
 	Items.stock(data, false)
 	reveal(generated.start)
 	if use_journey:
+		data.lamp_coins = Economy.STARTING_COINS
 		Journey.begin(self)
 	note("酒馆被鲸吞了。你拿上牌去找出口。")
 
@@ -172,10 +174,13 @@ func gear_transfer(id: String, target: String, uid: String) -> Dictionary:
 	instance.owner.id = target
 	return _item_result("已交接「%s」。" % Gear.label(instance))
 
-func item_quote(base: int, channel: String, _uid: String = "", voucher: String = "", _used_claims: Array = []) -> Dictionary:
+func item_quote(base: int, channel: String, uid: String = "", voucher: String = "", _used_claims: Array = []) -> Dictionary:
 	if not voucher.is_empty():
 		return fail("这件遗器可在开战前携带。")
-	var price := floori(base * 0.4) if channel == "shop_sell" else base
+	var price := Economy.resale_value(base) if channel == "shop_sell" else base
+	if channel == "shop_sell" and not uid.is_empty() and data.gear_instances.has(uid):
+		var quality: int = Gear.QUALITIES.find(data.gear_instances[uid].quality)
+		price = Economy.gear_resale(quality)
 	return {"ok": true, "price": price, "claims": [], "voucher": ""}
 
 func _commit_price(quote: Dictionary) -> void:
@@ -262,7 +267,7 @@ func _node_access(id: String) -> Dictionary:
 	return success()
 
 func shop_refresh_cost(cell: String) -> int:
-	return int(shop_at(cell).get("refresh_count", 0)) + 1
+	return Economy.refresh_cost(int(shop_at(cell).get("refresh_count", 0)))
 
 func shop_at(cell: String) -> Dictionary:
 	var shop: Dictionary = data.get("battle_shop", {})
@@ -300,7 +305,7 @@ func refresh_shop(id: String) -> Dictionary:
 	if int(data.lamp_coins) < cost:
 		return fail("灯铢不足，刷新需要 %d 灯铢。" % cost)
 	data.lamp_coins -= cost
-	Items.refresh_shop(data, cell, gear_owned("shop", cell), cost)
+	Items.refresh_shop(data, cell, gear_owned("shop", cell), int(shop_at(cell).refresh_count) + 1)
 	return _item_result("货物已刷新，花费 %d 灯铢。" % cost)
 
 func shop_quote(base: int, buying: bool, amount: int = 1, uid: String = "", voucher: String = "") -> Dictionary:
@@ -327,7 +332,8 @@ func trade(id: String, item: String, buying: bool, voucher: String = "", amount:
 	if Gear.DATA.has(item):
 		return fail("请选择具体装备。")
 	var is_relic = Relics.DATA.has(item)
-	if (is_relic and buying and not Relics.is_active(item)) or (not is_relic and not Nodes.PRICES.has(item)):
+	if (is_relic and buying and not Relics.available_in_route(item, data.has("journey"))) \
+			or (not is_relic and not Nodes.PRICES.has(item)):
 		return fail("商摊无法交易这种物品。")
 	if buying and not is_relic:
 		return fail("商店当前出售卡包和遗器。")
@@ -383,7 +389,7 @@ func relic_intro() -> Dictionary:
 	return data.relic_intros[0] if not data.relic_intros.is_empty() else {}
 
 func relic_offer(source: String, candidates: Array, chance: float) -> String:
-	var active = candidates.filter(Relics.is_active)
+	var active = candidates.filter(func(id): return Relics.available_in_route(id, data.has("journey")))
 	var pool = active.filter(func(id): return not data.relic_seen.has(id))
 	if pool.is_empty():
 		pool = active
@@ -662,6 +668,12 @@ func unlock_spell(id: String) -> bool:
 	note("牌库解锁「%s」。" % Cards.ACTIONS[id].name)
 	return true
 
+func unlock_collectible_spell(id: String) -> bool:
+	if int(data.card_copies.get(id, 0)) > 0 or not Packs.grant_spell(data, id):
+		return false
+	note("牌库解锁「%s」。" % Cards.definition(id).name)
+	return true
+
 func pack_preview(cell: String) -> String:
 	var shop := shop_at(cell)
 	if not has_relic("market_window") or not shop.get("card_pack", false):
@@ -780,7 +792,7 @@ func finish_pack(number: int) -> Dictionary:
 			return fail("请先翻开五张卡。")
 	else:
 		var id: String = receipt.selected
-		if not receipt.opened or id.is_empty() or id not in Packs.relic_pool(data):
+		if not receipt.opened or id.is_empty() or not Packs.relic_can_be_claimed(data, id):
 			return fail("请选择可获得的遗器。")
 		grant_relic(id, "hero", actor("hero").position)
 		if Relics.DATA[id].type == "P":

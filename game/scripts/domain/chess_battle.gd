@@ -1260,10 +1260,8 @@ func _grant_victory(npc: String) -> void:
 	var first_reward: bool = not run.data.rewards.has(key)
 	if first_reward:
 		run.data.rewards[key] = true
-		var base_coins := Nodes.battle_coins(int(run.data.seed), key if on_journey else position,
-			Nodes.is_elite(enemy_types), final_battle)
-		if on_journey and not final_battle:
-			base_coins = Journey.scale(run.data, base_coins)
+		var base_coins := Journey.victory_coins(run.data, key, pending.reward_tier == "elite", final_battle) \
+			if on_journey else Nodes.battle_coins(int(run.data.seed), position, Nodes.is_elite(enemy_types), final_battle)
 		coins = run.reward_coins("battle", base_coins)
 		var bonus := {"amount": 0, "elite": pending.reward_tier == "elite"}
 		_relic("victory", bonus)

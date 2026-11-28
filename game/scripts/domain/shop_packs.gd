@@ -4,9 +4,10 @@ const Cards = preload("res://scripts/domain/card_catalog.gd")
 const Gear = preload("res://scripts/domain/gear_catalog.gd")
 const Relics = preload("res://scripts/domain/relic_catalog.gd")
 const Journey = preload("res://scripts/domain/journey.gd")
+const Economy = preload("res://scripts/domain/journey_economy.gd")
 const CARD_COUNT = 5
 const RELIC_COUNT = 3
-const RELIC_PRICE = 18
+const RELIC_PRICE = Economy.RELIC_PACK
 const RELIC_CHANCE = 0.25
 const TITLES = {"card": "行旅卡包", "relic": "遗器包"}
 
@@ -38,21 +39,24 @@ static func _roller(data: Dictionary, cell: String, round_number: int, purpose: 
 
 static func relic_pool(data: Dictionary) -> Array:
 	return Relics.DATA.keys().filter(func(id):
-		return Relics.is_active(id) and (Relics.DATA[id].type == "C" or int(data.relic_inventory.get(id, 0)) == 0))
+		return Relics.available_in_route(id, data.has("journey")) and relic_can_be_claimed(data, id))
+
+static func relic_can_be_claimed(data: Dictionary, id: String) -> bool:
+	return Relics.is_active(id) and (Relics.DATA[id].type == "C" or int(data.relic_inventory.get(id, 0)) == 0)
 
 static func relic_price(id: String) -> int:
 	var relic: Dictionary = Relics.DATA[id]
+	var consumable: bool = relic.type == "C"
 	if not Relics.is_active(id):
-		return int(relic.price)
-	var tier := clampf((float(relic.price) - 40.0) / 110.0, 0.0, 1.0)
-	return 8 + roundi(tier * 4.0) if relic.type == "C" else 18 + roundi(tier * 6.0)
+		return 5 if consumable else 10 # Retired relics can only sell for 2 or 4.
+	return Economy.relic_price(id, consumable)
 
 static func card_price(data: Dictionary) -> int:
-	var price := 8 if int(data.packs_bought) == 0 else 12
+	var price := Economy.FIRST_CARD_PACK if int(data.packs_bought) == 0 else Economy.CARD_PACK
 	if int(data.relic_inventory.get("bargaining_counter", 0)) > 0:
 		price -= 2
 	if data.relic_effect_flags.has("chess_pack_discount"):
-		price = maxi(5, floori(price / 2.0))
+		price = maxi(Economy.PACK_DISCOUNT_FLOOR, floori(price / 2.0))
 	return price
 
 static func stock(data: Dictionary, cell: String, round_number: int) -> Dictionary:
@@ -74,6 +78,16 @@ static func relic_entries(data: Dictionary, shop: Dictionary) -> Array:
 	var pool := relic_pool(data)
 	var roller := _roller(data, shop.cell, int(shop.refresh_count), "relic-pack")
 	var result := []
+	var passives := pool.filter(func(id): return Relics.DATA[id].type == "P")
+	for index in mini(2, passives.size()):
+		var id: String = passives.pop_at(roller.randi_range(0, passives.size() - 1))
+		result.append(id)
+		pool.erase(id)
+	var consumables := pool.filter(func(id): return Relics.DATA[id].type == "C")
+	if not consumables.is_empty():
+		var id: String = consumables[roller.randi_range(0, consumables.size() - 1)]
+		result.append(id)
+		pool.erase(id)
 	while result.size() < RELIC_COUNT and not pool.is_empty():
 		result.append(pool.pop_at(roller.randi_range(0, pool.size() - 1)))
 	return result
