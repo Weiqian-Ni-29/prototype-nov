@@ -21,6 +21,8 @@ const ARMOR_ICON = preload("res://assets/ui/chess-armor.png")
 const RETREAT_ICON = preload("res://assets/ui/chess-retreat.svg")
 const MENU_ICON = preload("res://assets/ui/story-main-menu.svg")
 const CARD_BACK = preload("res://assets/ui/lantern-card-back.webp")
+const BOARD_SURFACE = preload("res://assets/ui/battle-board-slate.webp")
+const HAND_SURFACE = preload("res://assets/ui/battle-hand-cloth.webp")
 const MANA_CRYSTAL = preload("res://assets/ui/mana-crystal.png")
 const MANA_LIT = Color("8deaff")
 const MANA_SPENT = Color("63798d")
@@ -132,13 +134,19 @@ func setup(model: RefCounted, scene: Texture2D, reduced_motion: bool = false) ->
 	var board_panel := UI.panel(battlefield, Color("203b32"))
 	var board_frame := board_panel.get_parent() as Control
 	board_frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var grid_frame := PanelContainer.new()
+	grid_frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	grid_frame.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
+	grid_frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	board_panel.add_child(grid_frame)
+	_add_surface(grid_frame, BOARD_SURFACE)
 	var grid := GridContainer.new()
 	grid.name = "ChessGrid"
 	grid.columns = Battle.COLS
 	grid.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	grid.add_theme_constant_override("h_separation", 0)
 	grid.add_theme_constant_override("v_separation", 0)
-	board_panel.add_child(grid)
+	grid_frame.add_child(grid)
 	for square in Battle.ROWS * Battle.COLS:
 		var tile := UI.button(grid, "", _select_tile.bind(square))
 		tile.name = "ChessSquare%d" % square
@@ -154,7 +162,8 @@ func setup(model: RefCounted, scene: Texture2D, reduced_motion: bool = false) ->
 	hint = UI.label(board_panel, "", 15, UI.GOLD, true)
 	_build_battle_controls(battlefield)
 
-	var footer := UI.panel(layout)
+	var footer := UI.panel(layout, Color("20372f"), Color("796d50"))
+	_add_surface(footer.get_parent() as PanelContainer, HAND_SURFACE)
 	var hand_header := HBoxContainer.new()
 	footer.add_child(hand_header)
 	hand_label = UI.label(hand_header, "", 18, UI.GOLD)
@@ -203,6 +212,14 @@ func setup(model: RefCounted, scene: Texture2D, reduced_motion: bool = false) ->
 	get_window().mouse_exited.connect(_clear_aim_pointer)
 	card_history.popover.visibility_changed.connect(_update_aim)
 	render()
+
+func _add_surface(frame: PanelContainer, texture: Texture2D) -> void:
+	var image := TextureRect.new()
+	image.texture = texture
+	image.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	image.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	frame.add_child(image)
+	frame.move_child(image, 0)
 
 func _show_turn_banner() -> void:
 	if not battle.outcome.is_empty():
@@ -669,6 +686,7 @@ func _render_tile(tile: Button, square: int, action: String, hide_face: bool = f
 	var border := Color("a48a69") if row < 2 else Color("7f9b86")
 	var enemy_action: Dictionary = battle.last_enemy_action
 	var showcased: bool = pending_reveal and battle.played_cards[-1].effects.any(func(result): return result.square == square)
+	var enemy_target: bool = showcased or not hide_face and square == enemy_action.get("target", -1)
 	if not empty and not hide_face:
 		tint = tint.lightened(0.05)
 		border = UI.GOLD
@@ -680,12 +698,14 @@ func _render_tile(tile: Button, square: int, action: String, hide_face: bool = f
 	elif not action.is_empty():
 		tint = Color("426e56")
 		border = UI.GREEN
-	elif showcased or not hide_face and square == enemy_action.get("target", -1):
+	elif enemy_target:
 		tint = tint.lightened(0.14)
 		border = UI.ORANGE
 	elif not hide_face and square == enemy_action.get("from", -1):
 		border = Color("c99264")
-	var style := UI.box(tint, border, 0, 0)
+	var highlighted := square == selected_square or not action.is_empty() or enemy_target
+	var opacity := 0.88 if highlighted else 0.64 if empty else 0.76
+	var style := UI.box(Color(tint, opacity), border, 0, 0)
 	# An occupied square owns its edge against an empty one. For matching neighbors,
 	# only the square on the left or above draws the shared edge.
 	var left_edge: bool = col == 0 or (not empty and battle.board[square - 1].is_empty())
@@ -701,7 +721,7 @@ func _render_tile(tile: Button, square: int, action: String, hide_face: bool = f
 	for state in ["normal", "pressed", "disabled"]:
 		tile.add_theme_stylebox_override(state, style)
 	var hover_style := style.duplicate() as StyleBoxFlat
-	hover_style.bg_color = tint.lightened(0.09)
+	hover_style.bg_color = Color(tint.lightened(0.09), opacity)
 	tile.add_theme_stylebox_override("hover", hover_style)
 	tile.disabled = not battle.can_act() or empty and action.is_empty() and aim_kind.is_empty()
 	if hold_face and not empty and not hide_face:
@@ -786,10 +806,16 @@ func _build_piece_face(tile: Control, unit: Dictionary, action: String) -> void:
 	_stat_badge(tile, "Armor", ARMOR_ICON, unit.armor, Control.PRESET_TOP_RIGHT)
 	var tag := UI.attack_tag(tile, unit)
 	tag.set_anchors_and_offsets_preset(Control.PRESET_CENTER_RIGHT, Control.PRESET_MODE_MINSIZE, STAT_INSET + 2)
-	# At the minimum tile height the two stat shields nearly meet.
-	var fit_tag := func(): tag.visible = tile.size.y >= 2 * (STAT_SIZE + STAT_INSET) + tag.get_combined_minimum_size().y + 4
-	tile.resized.connect(fit_tag)
+	var fit_tag := _fit_attack_tag.bind(tile)
+	if not tile.resized.is_connected(fit_tag):
+		tile.resized.connect(fit_tag)
 	fit_tag.call()
+
+func _fit_attack_tag(tile: Control) -> void:
+	var tag := tile.get_node_or_null("AttackType") as Control
+	if tag != null:
+		# At the minimum tile height the two stat shields nearly meet.
+		tag.visible = tile.size.y >= 2 * (STAT_SIZE + STAT_INSET) + tag.get_combined_minimum_size().y + 4
 
 func _slot_icon(unit: Dictionary, slot: String) -> String:
 	return "chess_bow" if slot == "weapon" and Cards.is_ranged(unit) else SLOT_ICONS[slot]
