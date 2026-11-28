@@ -539,7 +539,7 @@ func _update_aim() -> void:
 			if aim_arrow.rect_in_layer(cells[index]).has_point(point):
 				square = index
 				break
-	if square < 0 or square == selected_square or aim_targets.get(square) == "attack":
+	if square < 0 or square == selected_square:
 		aim_arrow.clear_preview()
 		hint.text = aim_hint
 		return
@@ -550,8 +550,14 @@ func _update_aim() -> void:
 	if turn_banner.visible:
 		_hide_turn_banner()
 	aim_arrow.aim(_aim_origin(), destination, destination.get_center() if aim_keyboard else point,
-		AIM_TINTS[aim_kind], valid, reduce_movement or aim_keyboard)
-	hint.text = "可确认 · %s" % Battle.square_name(square) if valid else _aim_problem(square)
+		_aim_tint(aim_targets.get(square, "")), valid, reduce_movement or aim_keyboard)
+	if aim_targets.get(square) == "attack":
+		hint.text = "普通攻击 · %s" % battle.board[square].name
+	else:
+		hint.text = "可确认 · %s" % Battle.square_name(square) if valid else _aim_problem(square)
+
+func _aim_tint(action: String) -> Color:
+	return UI.ORANGE if action == "attack" else AIM_TINTS[aim_kind]
 
 func _aim_problem(square: int) -> String:
 	var reason: String = battle.targeting_problem(selected_square, square, _selected_card_definition())
@@ -602,8 +608,8 @@ func _select_tile(square: int) -> void:
 		var accepted: bool = battle.play(selected_card, square, Battle.PLAYER, source) \
 			if selected_card >= 0 else battle.move(selected_square, square)
 		if accepted:
-			if not aim_kind.is_empty() and legal.get(square) != "attack":
-				aim_arrow.confirm(_aim_origin(), aim_arrow.rect_in_layer(cells[square]), AIM_TINTS[aim_kind], reduce_movement)
+			if not aim_kind.is_empty():
+				aim_arrow.confirm(_aim_origin(), aim_arrow.rect_in_layer(cells[square]), _aim_tint(legal[square]), reduce_movement)
 			_notify_action()
 		return
 	if square == selected_square:

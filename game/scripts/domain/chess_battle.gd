@@ -416,6 +416,9 @@ func targeting_problem(from: int, target: int, card: Dictionary) -> String:
 		if card.get("cup", false):
 			return "请选择友方伙伴"
 		return "生命已满"
+	if unit.get("side", -1) == ENEMY:
+		var reason := _line_problem(from, target, _attack_range(board[from]))
+		return reason if reason == "路径被棋子挡住" else "超出攻击范围"
 	if not unit.is_empty():
 		return "格子已占用"
 	var reason := _line_problem(from, target, _walking_range(board[from]))

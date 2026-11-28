@@ -1412,6 +1412,8 @@ func check_target_arrow() -> void:
 	var battle = fixture()
 	battle.board[3] = battle.board[10]
 	battle.board[10] = {}
+	battle.board[3].attack_delivery = "ranged"
+	battle.board[3].range = 2
 	battle.board[4] = battle._piece(battle.definition("foe:boar"), Chess.ENEMY)
 	battle.board[5] = battle._piece(battle.definition("foe:archer"), Chess.ENEMY)
 	battle.hands[Chess.PLAYER] = ["ember_spell", "tailwind_spell"]
@@ -1449,10 +1451,14 @@ func check_target_arrow() -> void:
 	expect(view.selected_square == -1 and not arrow.visible and battle.can_move_piece(), "Escape cancels without moving")
 
 	view.cells[3].pressed.emit()
-	view.hand_buttons[0].pressed.emit()
 	var enemy := view.cells[5]
 	var blocked_point := enemy.get_global_transform_with_canvas() * (enemy.size * Vector2(0.62, 0.43))
 	await move_mouse(blocked_point)
+	expect(arrow.visible and not arrow.valid and view.hint.text == "路径被棋子挡住",
+		"A blocked ranged attack explains the obstruction")
+	enemy.pressed.emit()
+	expect(battle.can_move_piece() and view.attack_effect == null, "A blocked attack spends no board action")
+	view.hand_buttons[0].pressed.emit()
 	expect(arrow.visible and not arrow.valid and view.hint.text == "路径被棋子挡住",
 		"An obstructed spell route shows the invalid arrow and explains the blocker")
 	enemy.pressed.emit()
@@ -1473,6 +1479,20 @@ func check_target_arrow() -> void:
 	if view.movement_effect != null:
 		await view.movement_effect.finished
 	expect(not arrow.visible and not view.is_action_playing(), "The confirmation arrow does not remain after settlement")
+	view.cells[6].pressed.emit()
+	var target := view.cells[4]
+	await move_mouse(target.get_global_transform_with_canvas() * (target.size * Vector2(0.60, 0.43)))
+	await create_timer(0.09).timeout
+	expect(arrow.visible and arrow.valid and arrow.tip.is_equal_approx(arrow.rect_in_layer(target).get_center())
+		and view.hint.text.begins_with("普通攻击"),
+		"The normal ranged attack arrow snaps to a legal enemy target")
+	target.pressed.emit()
+	var attack := view.attack_effect
+	expect(arrow.confirming and attack != null and attack.ranged and not battle.can_move_piece() and battle.mana[Chess.PLAYER] == 1,
+		"The attack arrow hands off to the ranged animation and spends only the board action")
+	if attack != null:
+		await attack.finished
+	expect(not arrow.visible and not view.is_action_playing(), "The normal attack arrow clears after settlement")
 	view.queue_free()
 	await process_frame
 

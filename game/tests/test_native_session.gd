@@ -361,10 +361,15 @@ func execute() -> void:
 	b.commanders[Chess.ENEMY].armor = 0
 	chess.render()
 	chess.cells[4].pressed.emit()
+	await point_at(chess.cells[1])
+	expect(chess.aim_arrow.visible and chess.aim_arrow.valid and chess.hint.text.begins_with("普通攻击"),
+		"The player can aim at the enemy before committing a melee attack")
+	await RenderingServer.frame_post_draw
+	root.get_texture().get_image().save_png("user://chess-attack-targeting.png")
 	chess.cells[1].pressed.emit()
 	var strike = chess.attack_effect
-	expect(strike != null and not strike.ranged and b.outcome == "victory",
-		"The lethal player move starts a melee attack as the combat resolves")
+	expect(strike != null and not strike.ranged and chess.aim_arrow.confirming and b.outcome == "victory",
+		"Confirmation hands the arrow off to the lethal melee attack")
 	if strike != null:
 		await strike.impact
 		await RenderingServer.frame_post_draw
