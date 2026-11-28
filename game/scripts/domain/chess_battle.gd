@@ -42,6 +42,8 @@ var board_action_used: Array[bool] = [false, false]
 var enemy_turn_started := false
 var last_enemy_action := {}
 var played_cards: Array[Dictionary] = []
+var battle_history: Array[Dictionary] = []
+var history_action := {}
 var last_attack := {}
 var last_movement := {}
 var last_healing := {}
@@ -75,6 +77,25 @@ func relic_name(id: String) -> String:
 
 func _relic(event: String, context: Dictionary = {}) -> void:
 	RelicRules.fire(self, event, context)
+
+func _begin_history(kind: String, side: int) -> void:
+	if not public_preview:
+		history_action = {"kind": kind, "side": side, "relics": []}
+
+func _finish_history(details: Dictionary) -> void:
+	if public_preview:
+		return
+	history_action.merge(details)
+	battle_history.append(history_action)
+	history_action = {}
+
+func record_relic(id: String, before: Array[Dictionary]) -> void:
+	var trigger := {"title": relic_name(id), "text": RelicRules.effect(id)}
+	if history_action.is_empty():
+		battle_history.append({"kind": "effect", "side": PLAYER, "title": trigger.title, "text": trigger.text,
+			"effects": _card_effects(-1, before, _card_board_snapshot(), "", "", -1)})
+	else:
+		history_action.relics.append(trigger)
 
 func begin(expedition: RefCounted, encounter: Dictionary, deck: Array) -> Dictionary:
 	if expedition.data.status != "exploring" or not Cards.valid_deck(deck, expedition.data.actors, true, expedition.data):
@@ -466,10 +487,18 @@ func move(from: int, target: int, side: int = PLAYER) -> bool:
 	last_attack = {}
 	last_healing = {}
 	var kind := "move" if board[target].is_empty() else "attack"
+	_begin_history(kind, side)
+	var before: Array[Dictionary] = [] if public_preview else _card_board_snapshot()
 	last_movement = _movement_event(from, target) if kind == "move" else {}
 	_move_piece(from, target)
 	board_action_used[side] = true
 	_complete_action(side, kind)
+	if not public_preview:
+		var hit := last_attack.duplicate(true)
+		if not hit.is_empty():
+			hit.occupied = board[target].get("uid", -1) == hit.attacker.uid
+		_finish_history({"target": target, "attack": hit, "movement": last_movement.duplicate(true),
+			"effects": _secondary_effects(before, _card_board_snapshot(), hit, last_movement)})
 	return true
 
 func play(index: int, target: int, side: int = PLAYER, from: int = -1) -> bool:
@@ -482,6 +511,7 @@ func play(index: int, target: int, side: int = PLAYER, from: int = -1) -> bool:
 		return false
 	if from != -1 and not source_required:
 		return false
+	_begin_history("card", side)
 	last_attack = {}
 	last_movement = _movement_event(from, target, card) if relocating else {}
 	var before := _card_board_snapshot()
@@ -491,9 +521,41 @@ func play(index: int, target: int, side: int = PLAYER, from: int = -1) -> bool:
 	_complete_action(side, "damage_spell" if card.has("damage") else card.kind)
 	var after := _card_board_snapshot()
 	last_healing = _healing_event(card, index, target, before, after)
-	played_cards.append({"side": side, "round": round_number, "card": card.duplicate(true),
-		"target": target, "slot": slot, "effects": _card_effects(target, before, after, slot, replaced, from if relocating else -1)})
+	var effects := _card_effects(target, before, after, slot, replaced, from if relocating else -1)
+	var play := {"side": side, "round": round_number, "card": card.duplicate(true),
+		"target": target, "slot": slot, "effects": effects}
+	played_cards.append(play)
+	if not public_preview:
+		var hit := last_attack.duplicate(true)
+		var movement := last_movement.duplicate(true)
+		if not hit.is_empty() or not movement.is_empty():
+			effects = _secondary_effects(before, after, hit, movement)
+		_finish_history({"card": play.card, "target": target, "attack": hit, "movement": movement, "effects": effects})
 	return true
+
+func _secondary_effects(before: Array[Dictionary], after: Array[Dictionary], hit: Dictionary,
+		movement: Dictionary) -> Array[Dictionary]:
+	# Take the direct hit or move out of the comparison. The remaining changes are its follow-on effects.
+	if not hit.is_empty():
+		_apply_hit_snapshot(before, hit.target, hit)
+		if not hit.retaliation.is_empty():
+			_apply_hit_snapshot(before, hit.from, hit.retaliation)
+		if hit.get("slowed", false):
+			before[hit.target].slow = after[hit.target].slow
+		if hit.get("occupied", false):
+			before[hit.target] = before[hit.from]
+			before[hit.from] = {}
+	if not movement.is_empty():
+		before[movement.target] = before[movement.from]
+		before[movement.from] = {}
+	return _card_effects(-1, before, after, "", "", -1)
+
+func _apply_hit_snapshot(board_before: Array[Dictionary], square: int, hit: Dictionary) -> void:
+	if hit.lethal:
+		board_before[square] = {}
+	else:
+		board_before[square].hp = hit.hp
+		board_before[square].armor = hit.armor
 
 func _healing_event(card: Dictionary, index: int, target: int, before: Array[Dictionary], after: Array[Dictionary]) -> Dictionary:
 	if not Cards.is_healing_card(card):
@@ -775,6 +837,8 @@ func _draw(side: int, count: int = 1) -> void:
 			_log("开局抽 %d 张牌。" % drawn if count > 1 else "抽到「%s」。" % definition(hands[side][-1]).name)
 
 func _fatigue(side: int) -> void:
+	_begin_history("effect", side)
+	var before: Array[Dictionary] = [] if public_preview else _card_board_snapshot()
 	fatigue[side] += 1
 	var ctx := {"amount": fatigue[side]}
 	if side == PLAYER:
@@ -790,6 +854,9 @@ func _fatigue(side: int) -> void:
 
 	if side == PLAYER and commanders[PLAYER].hp > 0:
 		_relic("after_fatigue")
+	if not public_preview:
+		_finish_history({"title": "疲劳", "text": "%s牌库已空，每枚在场棋子承受 %d 点疲劳伤害。" % [
+			"我方" if side == PLAYER else "敌方", damage], "effects": _card_effects(-1, before, _card_board_snapshot(), "", "", -1)})
 
 func _remove_piece(square: int, context: Dictionary) -> void:
 	var piece: Dictionary = board[square]
@@ -887,6 +954,7 @@ func _apply_hit(damage: int, context: Dictionary) -> void:
 	var victim: Dictionary = context.victim
 	var old_hp: int = victim.hp
 	var absorbed := _damage(victim, damage, int(context.pierce))
+	context.damage = damage
 	context.hp_loss = old_hp - int(victim.hp)
 	context.armor_loss = absorbed
 	context.hp_after = victim.hp
@@ -904,7 +972,7 @@ func _finish_hit(context: Dictionary) -> void:
 		_remove_piece(context.square, context)
 
 func _hit_result(context: Dictionary) -> Dictionary:
-	return {"hp_loss": context.hp_loss, "armor_loss": context.armor_loss,
+	return {"damage": context.damage, "hp_loss": context.hp_loss, "armor_loss": context.armor_loss,
 		"hp": context.hp_after, "armor": context.armor_after, "lethal": context.hp_after <= 0}
 
 func _deal_hit(base: int, context: Dictionary) -> void:

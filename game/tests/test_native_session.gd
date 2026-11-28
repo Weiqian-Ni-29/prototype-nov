@@ -87,6 +87,69 @@ func check_deck_layout(editor: Control) -> void:
 	root.content_scale_aspect = original_aspect
 	await process_frame
 
+func click_deck_point(point: Vector2) -> void:
+	for pressed in [true, false]:
+		var event := InputEventMouseButton.new()
+		event.button_index = MOUSE_BUTTON_LEFT
+		event.button_mask = MOUSE_BUTTON_MASK_LEFT if pressed else 0
+		event.position = point
+		event.pressed = pressed
+		root.push_input(event, true)
+
+func check_deck_motion(editor: Control) -> void:
+	editor.search.text = "砾牙"
+	editor.search.text_changed.emit(editor.search.text)
+	await process_frame
+	var tile := editor.find_child("Collection_grit", true, false) as Button
+	expect(tile != null, "The encounter collection includes the recruited partner")
+	if tile == null:
+		return
+	var start := tile.get_global_rect().get_center()
+	var deck: Array = editor.deck.duplicate()
+	click_deck_point(start)
+	expect(editor.detail == null and not editor.click_timer.is_stopped(),
+		"A click waits for a possible second click before opening the detail")
+	if editor.click_timer.is_stopped():
+		return
+	await editor.click_timer.timeout
+	var detail = editor.detail
+	expect(detail != null and detail.frame.scale.x < 1 and detail.heading.text == "砾牙",
+		"Detail begins at the card at a reduced scale")
+	if detail == null:
+		return
+	await detail.motion.finished
+	await RenderingServer.frame_post_draw
+	expect(detail.frame.scale.is_equal_approx(Vector2.ONE)
+		and root.get_visible_rect().encloses(detail.frame.get_global_rect()) and editor.deck == deck,
+		"The zoom reveals an on-screen card and leaves the draft unchanged")
+	root.get_texture().get_image().save_png("user://chess-deck-card-detail.png")
+	click_deck_point(Vector2(14, 14))
+	expect(detail.closing and detail.motion.is_running(), "Clicking the backdrop starts the return zoom")
+	if detail.closing:
+		await detail.dismissed
+	expect(editor.detail == null and tile.has_focus(), "The return zoom dismisses detail and restores the source focus")
+	click_deck_point(start)
+	click_deck_point(start)
+	await process_frame
+	await process_frame
+	var flight := editor.find_child("DeckCardTransfer", true, false)
+	expect(flight != null and flight.joining and not flight.from_drag and editor.deck.count("grit") == 1,
+		"Double-click updates the count while an illustrated card flies into the list")
+	if flight != null:
+		await create_timer(0.13).timeout
+		await RenderingServer.frame_post_draw
+		root.get_texture().get_image().save_png("user://chess-deck-card-flight.png")
+	var deck_row := editor._deck_card("grit") as Button
+	if deck_row != null:
+		editor.deck_scroll.ensure_control_visible(deck_row)
+		await process_frame
+		var row_point := deck_row.get_global_rect().get_center()
+		click_deck_point(row_point)
+		click_deck_point(row_point)
+		expect(editor.deck == deck, "Double-clicking the deck row restores the original draft")
+	editor.search.clear()
+	editor.search.text_changed.emit("")
+
 func execute() -> void:
 	game = Main.instantiate()
 	root.add_child(game)
@@ -108,6 +171,7 @@ func execute() -> void:
 	await RenderingServer.frame_post_draw
 	root.get_texture().get_image().save_png("user://chess-deck-editor.png")
 	await check_deck_layout(editor)
+	await check_deck_motion(editor)
 	editor.cost_buttons.back().pressed.emit()
 	await process_frame
 	await RenderingServer.frame_post_draw
@@ -153,6 +217,13 @@ func execute() -> void:
 			await step.finished
 	expect(chess.cells[7].has_node("PieceFace") and not chess.end_turn_button.disabled,
 		"The destination paints the final piece and restores player input after landing")
+	var history = chess.card_history
+	var move_entry := history.rows.get_child(0) as Button
+	await point_at(move_entry)
+	expect(history.popover.visible and history._title.text == "普通移动", "The newest move opens from the left rail")
+	await RenderingServer.frame_post_draw
+	root.get_texture().get_image().save_png("user://chess-history-movement.png")
+	move_entry.pressed.emit()
 	b.hands[Chess.ENEMY] = ["brace", "brace"]
 	b.mana[Chess.ENEMY] = 2
 	b.mana_capacity[Chess.ENEMY] = 2
@@ -167,8 +238,10 @@ func execute() -> void:
 		await process_frame
 	var first_reveal = chess.reveal_card
 	expect(first_reveal != null and b.turn == Chess.ENEMY and chess.cells[7].disabled
-		and b.played_cards.size() == 1 and chess.card_history.shown_count == 0,
-		"The enemy reveals its first card before landing it, with player input locked")
+		and b.played_cards.size() == 1 and history.shown_count == 1 and history.popover.visible,
+		"The enemy can reveal a card while the previous move remains fixed in the history")
+	history.close_history()
+	expect(history.shown_count == 1, "Closing history mid-reveal does not expose the pending card entry")
 	if first_reveal != null:
 		var center: Vector2 = first_reveal.position
 		await RenderingServer.frame_post_draw
@@ -179,15 +252,15 @@ func execute() -> void:
 		expect(chess.reveal_card == first_reveal and first_reveal.position.is_equal_approx(center)
 			and b.played_cards.size() == 1, "The next enemy play waits while the first card holds in the center")
 		reveal_deadline = Time.get_ticks_msec() + 950
-		while chess.card_history.shown_count < 1 and Time.get_ticks_msec() < reveal_deadline:
+		while history.shown_count < 2 and Time.get_ticks_msec() < reveal_deadline:
 			await process_frame
-		expect(chess.card_history.shown_count == 1 and chess.card_history.home.has_node("CardFace")
-			and chess.card_history.recent.text.contains("护甲 +3"), "The first card flies to its recorded result")
+		expect(history.shown_count == 2 and history.rows.get_child(0).accessibility_name == "护身"
+			and b.battle_history.back().effects[0].summary == "护甲 +3", "The first card flies to its recorded result")
 	reveal_deadline = Time.get_ticks_msec() + 4000
 	while b.turn != Chess.PLAYER and Time.get_ticks_msec() < reveal_deadline:
 		await process_frame
 	expect(b.round_number == 2 and b.turn == Chess.PLAYER and b.hands[Chess.PLAYER].size() == 4
-		and chess.card_history.shown_count == 2 and chess.reveal_card == null,
+		and history.shown_count == 3 and chess.reveal_card == null,
 		"Both identical enemy plays make it into the record before the next turn")
 	await RenderingServer.frame_post_draw
 	root.get_texture().get_image().save_png("user://chess-enemy-turn.png")
@@ -269,6 +342,14 @@ func execute() -> void:
 		await process_frame
 	expect(b.turn == Chess.PLAYER and b.round_number == 4 and chess.reveal_card == null,
 		"The next player turn follows the enemy spell and its card history update")
+	await point_at(history.rows.get_child(0))
+	expect(history.popover.visible and history._title.text == "冰针" and history._shade.visible,
+		"The enemy spell opens as a battle history entry with a grayscale overlay")
+	await RenderingServer.frame_post_draw
+	root.get_texture().get_image().save_png("user://chess-history-spell.png")
+	await point_at(chess.cells[8])
+	await create_timer(0.20).timeout
+	expect(not history.popover.visible and not history._shade.visible, "Leaving the history restores the board")
 
 	# Stage the last attack after exercising the normal opening and turn loop.
 	enemy_square = b.board.find(b.commanders[Chess.ENEMY])
