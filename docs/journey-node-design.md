@@ -1,6 +1,6 @@
 # 单线旅途 · 途中抉择 探索机制设计（PRD）
 
-- 状态：草案（待评审）
+- 状态：历史机制草案。当前《明日欠收》实装为十四段、四场 Boss 与三段可选支线，详见 [故事提纲](story-outline.md)。下文七段演示与旧终点描述保留为设计历史。
 - 范围：替换现有六边形世界地图探索，改为「单线前进 + 短剧情 + 赌注可见 / 类型隐藏」的途中抉择循环
 - 关联演示：`velodan-encounter-demo.html`（自包含可交互演示）、`velodan-encounter-prd.canvas.tsx`（Canvas 交互稿）
 - 基线：`origin/main @ e1318c1`（PR #97 合入后）

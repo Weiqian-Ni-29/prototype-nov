@@ -52,8 +52,8 @@ var story_history: Array[Dictionary] = []
 var sound: Node
 var reduce_chess_movement := false
 var gold = Color("dec38e")
-var ink = Color("e8e4d1")
-var muted = Color("a2b3a7")
+var ink = Color("e9e5dc")
+var muted = Color("abb4c3")
 
 func _ready() -> void:
 	DisplayServer.window_set_title(OpeningStory.TITLE)
@@ -77,16 +77,16 @@ func _ready() -> void:
 	theme.default_font_size = 19
 	theme.set_color("font_color", "Label", ink)
 	theme.set_color("font_color", "Button", ink)
-	theme.set_stylebox("normal", "Button", _style(Color("29413c"), Color("536456"), 6))
-	theme.set_stylebox("hover", "Button", _style(Color("3a5146"), gold, 6))
-	theme.set_stylebox("pressed", "Button", _style(Color("53604a"), gold, 6))
-	theme.set_stylebox("disabled", "Button", _style(Color("22332f"), Color("34463d"), 6))
-	theme.set_color("font_disabled_color", "Button", Color("718077"))
+	theme.set_stylebox("normal", "Button", _style(Color("2b3547"), Color("596577"), 6))
+	theme.set_stylebox("hover", "Button", _style(Color("3a4961"), gold, 6))
+	theme.set_stylebox("pressed", "Button", _style(Color("48576c"), gold, 6))
+	theme.set_stylebox("disabled", "Button", _style(Color("202735"), Color("3c4658"), 6))
+	theme.set_color("font_disabled_color", "Button", Color("8992a2"))
 	theme.set_color("font_color", "TooltipLabel", ink)
-	theme.set_stylebox("panel", "TooltipPanel", _style(Color("19332f"), gold.darkened(0.25), 8))
-	theme.set_stylebox("panel", "PopupMenu", _style(Color("233c36"), gold, 6))
-	theme.set_stylebox("normal", "LineEdit", _style(Color("213831"), Color("647460"), 5))
-	theme.set_stylebox("background", "ProgressBar", _bar_style(Color("152d2b")))
+	theme.set_stylebox("panel", "TooltipPanel", _style(Color("1b2433"), gold.darkened(0.25), 8))
+	theme.set_stylebox("panel", "PopupMenu", _style(Color("262d39"), gold, 6))
+	theme.set_stylebox("normal", "LineEdit", _style(Color("242a35"), Color("5c6678"), 5))
+	theme.set_stylebox("background", "ProgressBar", _bar_style(Color("181f2a")))
 	theme.set_stylebox("fill", "ProgressBar", _bar_style(Color("92aa7a")))
 	ui.theme = theme
 	canvas.add_child(ui)
@@ -118,7 +118,7 @@ func _style(bg: Color, border: Color, radius: int) -> StyleBoxFlat:
 	style.content_margin_bottom = 9
 	return style
 
-func _text(parent: Node, text: String, size: int = 17, color: Color = Color("e8e4d1")) -> Label:
+func _text(parent: Node, text: String, size: int = 17, color: Color = Color("e9e5dc")) -> Label:
 	var label = Label.new()
 	label.text = text
 	label.add_theme_font_size_override("font_size", size + 2 if size < 25 else size)
@@ -171,11 +171,11 @@ func _bar_style(color: Color) -> StyleBoxFlat:
 	style.set_corner_radius_all(3)
 	return style
 
-func _panel(parent: Node, rectangle: Rect2, background: Color = Color("19332ff2")) -> VBoxContainer:
+func _panel(parent: Node, rectangle: Rect2, background: Color = Color("1b2433f2")) -> VBoxContainer:
 	var panel = PanelContainer.new()
 	panel.position = rectangle.position
 	panel.size = rectangle.size
-	panel.add_theme_stylebox_override("panel", _style(background, Color("5a6855"), 10))
+	panel.add_theme_stylebox_override("panel", _style(background, Color("525b6b"), 10))
 	parent.add_child(panel)
 	var box = VBoxContainer.new()
 	box.add_theme_constant_override("separation", 8)
@@ -230,7 +230,7 @@ func _menu(screen: Vector2) -> void:
 	_text(box, OpeningStory.TITLE, 54, ink)
 	var new_run = _button(box, "开始新远征  →", _begin_opening_story)
 	new_run.custom_minimum_size.y = 52
-	new_run.add_theme_stylebox_override("normal", _style(Color("486054"), gold.darkened(0.2), 6))
+	new_run.add_theme_stylebox_override("normal", _style(Color("49515f"), gold.darkened(0.2), 6))
 	if FileAccess.file_exists(run.save_path):
 		_button(box, "继续上次远征", _continue_run)
 	_button(box, "旅途种子", _seed_dialog)
@@ -263,7 +263,7 @@ func _begin_opening_story() -> void:
 	story_history.clear()
 	_show_opening(Screen.OPENING_STORY)
 	opening_seed = randi() if chosen_seed.is_empty() else _seed_value()
-	_show_story(OpeningStory.TITLE, "老板", OpeningStory.DEPARTURE, "tavern", [],
+	_show_story(OpeningStory.TITLE, "阿墨", OpeningStory.DEPARTURE, "harvest_night", [_story_portrait("amo")],
 		[_node_option("depart", "出发")], func(_option: String): _start_new(), {"返回主菜单": _cancel_opening})
 
 func _cancel_opening() -> void:
@@ -288,7 +288,7 @@ func _start_new(use_journey: bool = true) -> void:
 	screen_state = Screen.EXPEDITION
 	toast_text = ""
 	if from_story:
-		run.data.pending_story_rewards = {"source": "酒馆老板", "kind": "starter_deck", "items": []}
+		run.data.pending_story_rewards = {"source": "阿墨", "kind": "starter_deck", "items": []}
 	run.save_game()
 	_refresh()
 	if from_story:
@@ -342,6 +342,9 @@ func _journey_history() -> void:
 	var box := _modal("旅途记录", 740, 610)
 	var list := _scroll_content(box)
 	var journey: Dictionary = run.data.journey
+	for clue in Journey.evidence(run.data):
+		_text(list, clue[0], 20, gold)
+		_text(list, clue[1], 17)
 	if journey.history.is_empty():
 		_text(list, "旅途刚刚开始。", 18, muted)
 	for index in journey.history.size():
@@ -436,9 +439,9 @@ func _show_pending_story_rewards() -> void:
 	confirm.custom_minimum_size = Vector2(144, 44)
 	confirm.add_theme_stylebox_override("normal", _style(Color("dbc18a"), gold, 6))
 	confirm.add_theme_stylebox_override("hover", _style(Color("f0d69d"), gold, 6))
-	confirm.add_theme_color_override("font_color", Color("1a302a"))
-	confirm.add_theme_color_override("font_hover_color", Color("1a302a"))
-	confirm.add_theme_color_override("font_focus_color", Color("1a302a"))
+	confirm.add_theme_color_override("font_color", Color("1d232d"))
+	confirm.add_theme_color_override("font_hover_color", Color("1d232d"))
+	confirm.add_theme_color_override("font_focus_color", Color("1d232d"))
 	confirm.grab_focus()
 
 func _starter_deck_entries() -> Array[Dictionary]:
@@ -628,12 +631,12 @@ func _modal(title: String, width: float = 650, height: float = 520) -> VBoxConta
 	_clear(modal_layer)
 	ui.show()
 	var backdrop = ColorRect.new()
-	backdrop.color = Color(0.025, 0.07, 0.065, 0.82)
+	backdrop.color = Color(0.035, 0.045, 0.07, 0.82)
 	backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	modal_layer.add_child(backdrop)
 	var screen = get_viewport().get_visible_rect().size
 	var size = Vector2(minf(width, screen.x - 70), minf(height, screen.y - 70))
-	var box = _panel(modal_layer, Rect2((screen - size) * 0.5, size), Color("243b34"))
+	var box = _panel(modal_layer, Rect2((screen - size) * 0.5, size), Color("1f2937"))
 	if not title.is_empty():
 		_text(box, title, 27, gold)
 	return box
@@ -659,7 +662,7 @@ func _show_character_codex() -> void:
 	_clear(modal_layer)
 	ui.show()
 	var shade = ColorRect.new()
-	shade.color = Color(0.025, 0.07, 0.065, 0.18)
+	shade.color = Color(0.035, 0.045, 0.07, 0.18)
 	modal_layer.add_child(shade)
 	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var codex = CharacterCodex.new()
@@ -681,7 +684,7 @@ func _close_character_codex() -> void:
 func _inventory_dialog(id: String, current_tab: int = 0, selected_item: String = "") -> void:
 	var box = _modal("", 900, 550)
 	var panel: PanelContainer = box.get_parent()
-	var frame := _style(Color("20352e"), Color("5a6855"), 10)
+	var frame := _style(Color("232832"), Color("525b6b"), 10)
 	frame.set_content_margin_all(22)
 	panel.add_theme_stylebox_override("panel", frame)
 	var header := HBoxContainer.new()
@@ -1039,7 +1042,7 @@ func _victory_dialog() -> void:
 		_button(box, "返回商店", _shop_dialog).grab_focus()
 
 func _victory_loot_summary(parent: Container, items: Array[Dictionary]) -> void:
-	var panel := CardUI.panel(parent, Color("182f27"))
+	var panel := CardUI.panel(parent, Color("1b212c"))
 	var row := HFlowContainer.new()
 	row.name = "VictoryLoot"
 	row.add_theme_constant_override("h_separation", 16)
@@ -1163,7 +1166,7 @@ func _show_story(title: String, speaker: String, body: String, scene: String,
 	ui.hide()
 	var overlay = ColorRect.new()
 	overlay.name = "StoryScreen"
-	overlay.color = Color("10191b")
+	overlay.color = Color("11141a")
 	modal_layer.add_child(overlay)
 	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
@@ -1193,6 +1196,8 @@ func _show_story(title: String, speaker: String, body: String, scene: String,
 		var actor_image = TextureRect.new()
 		actor_image.name = "StoryActor%d" % i
 		actor_image.texture = portraits[i]
+		if "harvest/" in portraits[i].resource_path:
+			actor_image.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 		actor_image.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		actor_image.stretch_mode = TextureRect.STRETCH_SCALE
 		actor_image.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1357,7 +1362,7 @@ func _style_story_reply(button: Button) -> void:
 	button.custom_minimum_size.y = 60
 	button.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	button.add_theme_stylebox_override("normal", _story_reply_box(Color("171a18dc"), Color("8c7e669e")))
+	button.add_theme_stylebox_override("normal", _story_reply_box(Color("15181cdc"), Color("8c7e669e")))
 	button.add_theme_stylebox_override("hover", _story_reply_box(Color("38342bdf"), Color("b7a584")))
 	button.add_theme_stylebox_override("pressed", _story_reply_box(Color("4d4232ef"), Color("dec38e")))
 	button.add_theme_stylebox_override("focus", _story_reply_box(Color("74644d7c"), Color("c6b391")))
@@ -1448,6 +1453,9 @@ func _story_scene_at(position: String) -> String:
 	return STORY_TERRAIN.get(run.data.tiles[position].terrain, "road")
 
 func _story_portrait(id: String, pose: String = "") -> Texture2D:
+	var pixel_path := "res://assets/portraits/harvest/%s.png" % id
+	if ResourceLoader.exists(pixel_path, "Texture2D"):
+		return load(pixel_path) as Texture2D
 	var directory = "res://assets/portraits/"
 	var atlas_path = directory + id + "_poses.png"
 	if not pose.is_empty() and ResourceLoader.exists(atlas_path):
@@ -1491,7 +1499,7 @@ func _show_relic_intro(after: Callable = Callable()) -> bool:
 
 func _summary(screen: Vector2) -> void:
 	var box = _panel(ui, Rect2(300, 135, screen.x - 600, screen.y - 300))
-	_text(box, "回到海面" if run.data.status == "won" else "逃生失败", 36, gold)
+	_text(box, narrative.main_ending().title, 36, gold)
 	_text(box, "战斗 %d 场" % int(run.data.battles), 18)
 	if run.data.status == "failed":
 		_text(box, run.data.flags.get("failure_reason", "远征失败。"), 20, muted)
@@ -1503,9 +1511,9 @@ func _summary(screen: Vector2) -> void:
 
 func _ending_story() -> void:
 	var ending: Dictionary = narrative.main_ending()
-	var scene := "surface" if run.data.status == "won" else "belly"
-	_show_story(ending.title, "老板" if run.data.status == "won" else "旁白", ending.text, scene,
-		[], [], func(_option: String): _close_modal(), {"返回远征记录": _close_modal})
+	var portraits: Array = [] if ending.portrait.is_empty() else [_story_portrait(ending.portrait)]
+	_show_story(ending.title, ending.speaker, ending.text, ending.scene,
+		portraits, [], func(_option: String): _close_modal(), {"返回远征记录": _close_modal})
 
 func _to_menu() -> void:
 	if combat != null:
@@ -1565,7 +1573,7 @@ func _abandon_run() -> void:
 func _credits_dialog() -> void:
 	var box = _modal("制作与许可", 800, 650)
 	var content = _scroll_content(box)
-	_text(content, "鲸肚里的酒馆 · 试玩\n原创角色、怪物、场景适配与合成音效。场景与肖像使用图像生成工具制作。\n\n人形模型、动作与自然地景：Kay Lousberg，CC0。\n狼基础模型：crownjoshua，CC0；本项目修复绑定并制作动作。\n字体：Noto Sans SC，SIL Open Font License。\n引擎：Godot " + Engine.get_version_info().string + "\n完整来源、许可与适配说明随试玩包附带。", 18)
+	_text(content, "明日欠收 · 试玩\n原创角色、怪物、场景适配与合成音效。场景与肖像使用图像生成工具制作。\n\n人形模型、动作与自然地景：Kay Lousberg，CC0。\n狼基础模型：crownjoshua，CC0；本项目修复绑定并制作动作。\n字体：Noto Sans SC，SIL Open Font License。\n引擎：Godot " + Engine.get_version_info().string + "\n完整来源、许可与适配说明随试玩包附带。", 18)
 	_text(content, Engine.get_license_text(), 14, muted)
 	_button(box, "返回设置", _settings_dialog)
 

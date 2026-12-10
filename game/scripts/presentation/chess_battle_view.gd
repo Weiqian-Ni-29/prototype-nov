@@ -22,9 +22,9 @@ const HEALTH_ICON = preload("res://assets/ui/chess-health.png")
 const ARMOR_ICON = preload("res://assets/ui/chess-armor.png")
 const RETREAT_ICON = preload("res://assets/ui/chess-retreat.svg")
 const MENU_ICON = preload("res://assets/ui/story-main-menu.svg")
-const CARD_BACK = preload("res://assets/ui/lantern-card-back.webp")
+const CARD_BACK = preload("res://assets/ui/lantern-card-back-slate.png")
 const BOARD_SURFACE = preload("res://assets/ui/battle-board-slate.webp")
-const HAND_SURFACE = preload("res://assets/ui/battle-hand-cloth.webp")
+const HAND_SURFACE = preload("res://assets/ui/battle-hand-cloth-slate.png")
 const MANA_CRYSTAL = preload("res://assets/ui/mana-crystal.png")
 const MANA_LIT = Color("8deaff")
 const MANA_SPENT = Color("63798d")
@@ -46,7 +46,7 @@ const DRAW_DURATION = 0.45
 const DRAW_STAGGER = 0.08
 const ENEMY_CARD_HOLD = 1.25
 const ENEMY_CARD_FLIGHT = 0.32
-const CARD_TINTS = {"partner": Color("294639"), "weapon": Color("494033"),
+const CARD_TINTS = {"partner": Color("2d3542"), "weapon": Color("494033"),
 	"armor": Color("494033"), "accessory": Color("494033"), "spell": Color("3a4659")}
 const AIM_TINTS = {"move": Color("ffd690"), "attack": Color("ff806b"), "damage": Color("ffad93"), "relocate": Color("d9bcff"),
 	"heal": Color("a9e9bf")}
@@ -112,7 +112,7 @@ func setup(model: RefCounted, scene: Texture2D, reduced_motion: bool = false) ->
 	reduce_movement = reduced_motion
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var backdrop := ColorRect.new()
-	backdrop.color = Color("132923")
+	backdrop.color = Color("161c26")
 	add_child(backdrop)
 	backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	if scene != null:
@@ -138,7 +138,7 @@ func setup(model: RefCounted, scene: Texture2D, reduced_motion: bool = false) ->
 	layout.add_child(battlefield)
 	card_history = CardHistory.new()
 	battlefield.add_child(card_history)
-	var board_panel := UI.panel(battlefield, Color("203b32"))
+	var board_panel := UI.panel(battlefield, Color("232b38"))
 	var board_frame := board_panel.get_parent() as Control
 	board_frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var grid_frame := PanelContainer.new()
@@ -169,7 +169,7 @@ func setup(model: RefCounted, scene: Texture2D, reduced_motion: bool = false) ->
 	_build_battle_controls(battlefield)
 	card_history.setup(self, cells)
 
-	var footer := UI.panel(layout, Color("20372f"), Color("796d50"))
+	var footer := UI.panel(layout, Color("232934"), Color("796d50"))
 	_add_surface(footer.get_parent() as PanelContainer, HAND_SURFACE)
 	var hand_header := HBoxContainer.new()
 	footer.add_child(hand_header)
@@ -205,7 +205,7 @@ func setup(model: RefCounted, scene: Texture2D, reduced_motion: bool = false) ->
 	hover_detail.custom_minimum_size = Vector2(300, 0)
 	hover_detail.z_index = 60
 	hover_detail.hide()
-	hover_detail.add_theme_stylebox_override("panel", UI.box(Color("1d3329"), UI.GOLD, 8, 5))
+	hover_detail.add_theme_stylebox_override("panel", UI.box(Color("202630"), UI.GOLD, 8, 5))
 	add_child(hover_detail)
 	hover_detail_body = VBoxContainer.new()
 	hover_detail_body.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -240,7 +240,7 @@ func _show_turn_banner() -> void:
 		turn_banner_tween.kill()
 	var player_turn := displayed_turn == Battle.PLAYER
 	var accent := UI.GREEN if player_turn else UI.ORANGE
-	turn_banner.add_theme_stylebox_override("panel", UI.box(Color("213b33") if player_turn else Color("49352c"), accent, 18, 9))
+	turn_banner.add_theme_stylebox_override("panel", UI.box(Color("202b3b") if player_turn else Color("49352c"), accent, 18, 9))
 	turn_banner_text.add_theme_color_override("font_color", accent)
 	turn_banner_text.text = "我方回合" if player_turn else "敌方回合"
 	turn_banner.modulate.a = 0.0
@@ -734,8 +734,8 @@ func _render_tile(tile: Button, square: int, action: String, hide_face: bool = f
 	var col := square % Battle.COLS
 	var square_label := ("敌方" if row < 2 else "己方") + Battle.square_name(square)
 	var light := (row + col) % 2 == 0
-	var tint := (Color("5b493b") if light else Color("483a31")) if row < 2 else (Color("375648") if light else Color("29453b"))
-	var border := Color("a48a69") if row < 2 else Color("7f9b86")
+	var tint := (Color("5b493b") if light else Color("483a31")) if row < 2 else (Color("3b4352") if light else Color("2c3442"))
+	var border := Color("a48a69") if row < 2 else Color("7e899c")
 	var enemy_action: Dictionary = battle.last_enemy_action
 	var showcased: bool = pending_reveal and battle.played_cards[-1].effects.any(func(result): return result.square == square)
 	var enemy_target: bool = showcased or not hide_face and square == enemy_action.get("target", -1)
@@ -743,12 +743,12 @@ func _render_tile(tile: Button, square: int, action: String, hide_face: bool = f
 		tint = tint.lightened(0.05)
 		border = UI.GOLD
 	if square == selected_square:
-		tint = Color("4a6656")
+		tint = Color("4d5563")
 	elif action in ["attack", "spell_hit"]:
 		tint = Color("76513c")
 		border = UI.ORANGE
 	elif not action.is_empty():
-		tint = Color("426e56")
+		tint = Color("485468")
 		border = UI.GREEN
 	elif enemy_target:
 		tint = tint.lightened(0.14)
@@ -928,7 +928,7 @@ func _stat_badge(tile: Control, badge_name: String, icon: Texture2D, value: int,
 
 func _mark_commander(tile: Control) -> void:
 	var plate := PanelContainer.new()
-	plate.add_theme_stylebox_override("panel", UI.box(UI.GOLD, Color("1d3329"), 1, 5))
+	plate.add_theme_stylebox_override("panel", UI.box(UI.GOLD, Color("202630"), 1, 5))
 	plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	tile.add_child(plate)
 	var crown := TextureRect.new()
@@ -992,7 +992,7 @@ func _build_battle_controls(parent: HBoxContainer) -> void:
 	mana_row.add_theme_constant_override("separation", 2)
 	rail.add_child(mana_row)
 	var ratio_plate := PanelContainer.new()
-	ratio_plate.add_theme_stylebox_override("panel", UI.box(Color("233c35"), Color("83856b"), 3, 5))
+	ratio_plate.add_theme_stylebox_override("panel", UI.box(Color("262d39"), Color("83856b"), 3, 5))
 	rail.add_child(ratio_plate)
 	mana_ratio = UI.label(ratio_plate, "", 21, UI.INK)
 	mana_ratio.name = "ManaRatio"
@@ -1052,7 +1052,7 @@ func _build_deck(parent: HBoxContainer) -> void:
 	empty_deck.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	empty_deck.position = Vector2(7, 0)
 	empty_deck.size = DECK_CARD_SIZE
-	empty_deck.add_theme_stylebox_override("panel", UI.box(Color("192f28"), Color("567465"), 0, 7))
+	empty_deck.add_theme_stylebox_override("panel", UI.box(Color("1c222c"), Color("586172"), 0, 7))
 	stack.add_child(empty_deck)
 	for depth in range(2, -1, -1):
 		var layer := _card_back()
@@ -1062,7 +1062,7 @@ func _build_deck(parent: HBoxContainer) -> void:
 		deck_layers.push_front(layer)
 	pile = UI.label(column, "", 14, UI.INK)
 	pile.name = "ChessPile"
-	pile.add_theme_color_override("font_outline_color", Color("132923"))
+	pile.add_theme_color_override("font_outline_color", Color("161c26"))
 	pile.add_theme_constant_override("outline_size", 3)
 	pile.custom_minimum_size.y = 40
 	pile.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER

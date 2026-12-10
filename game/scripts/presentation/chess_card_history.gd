@@ -40,7 +40,7 @@ func setup(view: Control, cells: Array[Button]) -> void:
 	accessibility_name = "战斗记录"
 	custom_minimum_size.x = WIDTH
 	z_index = 67
-	add_theme_stylebox_override("panel", UI.box(Color("19251f"), Color("625743"), 4, 6))
+	add_theme_stylebox_override("panel", UI.box(Color("1a1e24"), Color("625743"), 4, 6))
 	scroll = UI.scroll(self)
 	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
 	rows = VBoxContainer.new()
@@ -96,7 +96,7 @@ func _build_popover() -> void:
 	popover.name = "ChessHistoryDetail"
 	popover.mouse_filter = Control.MOUSE_FILTER_STOP
 	popover.z_index = 68
-	var style := UI.box(Color("202e27"), UI.GOLD, 10, 6)
+	var style := UI.box(Color("22262c"), UI.GOLD, 10, 6)
 	style.shadow_size = 6
 	style.shadow_color = Color(0.0, 0.0, 0.0, 0.42)
 	popover.add_theme_stylebox_override("panel", style)
@@ -148,7 +148,7 @@ func _add_record(record: Dictionary) -> void:
 	button.custom_minimum_size.y = ENTRY_SIZE
 	button.accessibility_name = _record_title(record)
 	var accent := UI.GREEN if record.side == Battle.PLAYER else UI.ORANGE
-	var normal := UI.box(Color("2a382e"), accent, 2, 4)
+	var normal := UI.box(Color("2b2f37"), accent, 2, 4)
 	var selected := UI.box(Color("65502f"), accent, 2, 4)
 	normal.border_width_left = 3
 	selected.border_width_left = 3

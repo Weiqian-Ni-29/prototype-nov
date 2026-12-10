@@ -16,7 +16,7 @@ func setup(game: Node) -> void:
 	var archived: bool = finished and journey.history.is_empty()
 
 	var illustration := TextureRect.new()
-	var scene: String = "surface" if run.data.status == "won" else "belly" if archived else passage.scene
+	var scene: String = game.narrative.main_ending().scene if finished else passage.scene
 	illustration.texture = game._story_texture(scene)
 	illustration.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	illustration.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
@@ -27,7 +27,7 @@ func setup(game: Node) -> void:
 	var shade := TextureRect.new()
 	var gradient := Gradient.new()
 	gradient.offsets = PackedFloat32Array([0.0, 0.28, 0.54, 1.0])
-	gradient.colors = PackedColorArray([Color("101c19b0"), Color("101c1912"), Color("101c1933"), Color("101c19ed")])
+	gradient.colors = PackedColorArray([Color("0e1420b0"), Color("0e142012"), Color("0e142033"), Color("0e1420ed")])
 	var texture := GradientTexture2D.new()
 	texture.gradient = gradient
 	texture.fill_to = Vector2(0, 1)
@@ -36,6 +36,17 @@ func setup(game: Node) -> void:
 	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(shade)
 	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
+	if not passage.portrait.is_empty() and not finished:
+		var avatar := TextureRect.new()
+		avatar.name = "JourneyPortrait"
+		avatar.texture = game._story_portrait(passage.portrait)
+		avatar.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		avatar.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		avatar.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		avatar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(avatar)
+		game._story_region(avatar, 0.06, 0.17, 0.36, 0.64)
 
 	var layout := VBoxContainer.new()
 	layout.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -46,7 +57,7 @@ func setup(game: Node) -> void:
 	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	top.add_theme_constant_override("separation", 16)
 	layout.add_child(top)
-	var status := _panel(game, top, Color("142820ed"))
+	var status := _panel(game, top, Color("171e2bed"))
 	var progress_text := "远征记录" if archived else "第 %d / %d 段" % [step + 1, Journey.STOPS]
 	var progress: Label = _line(game, status, progress_text, 21, game.gold)
 	progress.name = "JourneyProgress"
@@ -78,30 +89,36 @@ func setup(game: Node) -> void:
 	if archived:
 		bottom.add_spacer(false).mouse_filter = Control.MOUSE_FILTER_IGNORE
 	else:
-		var story := _panel(game, bottom, Color("162922ed"))
+		var story := _panel(game, bottom, Color("1b2433ed"))
 		story.get_parent().size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		story.get_parent().size_flags_stretch_ratio = 1.3
-		_line(game, story, passage.title, 40, game.gold)
+		if not passage.speaker.is_empty():
+			_line(game, story, passage.speaker, 18, game.muted)
+		_line(game, story, passage.title, 32, game.gold)
 		_line(game, story, passage.text, 20, game.ink)
 
-	var actions := _panel(game, bottom, Color("172b24f5"))
+	var actions := _panel(game, bottom, Color("1b2433f5"))
 	actions.name = "JourneyActions"
 	actions.get_parent().size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	if finished:
-		_line(game, actions, "回到海面" if run.data.status == "won" else "逃生失败", 28, game.gold)
+		_line(game, actions, game.narrative.main_ending().title, 28, game.gold)
 		if run.data.status == "failed":
 			_line(game, actions, game.narrative.main_ending().text, 18, game.ink)
 		if entry.get("settled", false):
 			_line(game, actions, settlement(entry), 16, game.gold)
 		game._button(actions, "查看结局", game._ending_story)
 	elif entry.is_empty():
-		_line(game, actions, "选一条路", 24, game.gold)
+		_line(game, actions, "作出选择", 24, game.gold)
 		for index in passage.choices.size():
 			var choice: Dictionary = passage.choices[index]
 			var stake: int = choice.stakes
-			var button: Button = game._button(actions, "%s    ·    %s" % [choice.label, Journey.STAKES[stake]],
+			var button: Button = game._button(actions, choice.label if choice.scripted else "%s    ·    %s" % [choice.label, Journey.STAKES[stake]],
 				game._choose_journey.bind(step, index))
 			button.name = "JourneyChoice%d" % index
+			button.disabled = choice.disabled
+			button.tooltip_text = choice.reason
+			if choice.disabled:
+				_line(game, actions, choice.reason, 14, game.muted)
 			button.alignment = HORIZONTAL_ALIGNMENT_LEFT
 			button.custom_minimum_size.y = 46
 			button.add_theme_color_override("font_color", STAKE_COLORS[stake])
@@ -117,7 +134,7 @@ func setup(game: Node) -> void:
 			_line(game, actions, "商贩打开货箱。", 19, game.ink)
 			game._button(actions, "进入商店", game._shop_dialog).name = "JourneyEnter"
 		else:
-			_line(game, actions, "绞盘卷起了铁链。" if entry.kind == "boss" else "前路被拦住了。", 19, game.ink)
+			_line(game, actions, "关口仍被守着。" if entry.kind == "boss" else "前路被拦住了。", 19, game.ink)
 			game._button(actions, "准备战斗", game._show_encounter_intro).name = "JourneyEnter"
 
 static func settlement(entry: Dictionary) -> String:

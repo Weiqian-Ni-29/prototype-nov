@@ -1,0 +1,61 @@
+{
+  "generator": "Built-in image_gen",
+  "portraits": [
+    {
+      "id": "laoguan",
+      "prompt": "Use case: illustration-story. Asset type: single transparent pixel-art dialogue avatar for an original Chinese dark-fantasy harbor game, 明日欠收. One character only, centered waist-up, entire head and both shoulders inside the image with generous transparent padding. Authentic crisp chunky pixel art, limited 24-color palette, visible square pixel clusters, no antialiasing, no smooth painterly shading. Muted blue-gray and warm ochre, dim amber rim light, quietly mysterious and humane, expressive readable silhouette at 128 pixels. Front three-quarter view, eye-level. Background genuinely transparent. No text, letters, border, logo, watermark, scenery, extra people or UI. 老关, first chapter boss: elderly Chinese male floodgate keeper, weathered face, gray beard stubble, heavy indigo raincoat, worn ear protector on one ear, holding a small faded yellow child's glove against his chest and a gate key in the other hand. Protective stubborn sadness, not monstrous."
+    },
+    {
+      "id": "doctor_su",
+      "prompt": "Use case: illustration-story. Asset type: single transparent pixel-art dialogue avatar for an original Chinese dark-fantasy harbor game, 明日欠收. One character only, centered waist-up, entire head and both shoulders inside the image with generous transparent padding. Authentic crisp chunky pixel art, limited 24-color palette, visible square pixel clusters, no antialiasing, no smooth painterly shading. Muted blue-gray and warm ochre, dim amber rim light, quietly mysterious and humane, expressive readable silhouette at 128 pixels. Front three-quarter view, eye-level. Background genuinely transparent. No text, letters, border, logo, watermark, scenery, extra people or UI. 苏医生, second chapter boss: middle-aged Chinese female doctor, short dark hair with gray streak, tired attentive eyes, patched ivory medical coat over dark teal clothes, old brass stethoscope and a small rolled bandage in hand. Resolute protective expression, no gore."
+    },
+    {
+      "id": "councillor_wen",
+      "prompt": "Use case: illustration-story. Asset type: single transparent pixel-art dialogue avatar for an original Chinese dark-fantasy harbor game, 明日欠收. One character only, centered waist-up, entire head and both shoulders inside the image with generous transparent padding. Authentic crisp chunky pixel art, limited 24-color palette, visible square pixel clusters, no antialiasing, no smooth painterly shading. Muted blue-gray and warm ochre, dim amber rim light, quietly mysterious and humane, expressive readable silhouette at 128 pixels. Front three-quarter view, eye-level. Background genuinely transparent. No text, letters, border, logo, watermark, scenery, extra people or UI. 闻议员, third chapter boss: older Chinese female civic councillor, swept-back silver-streaked hair, dark wine-red formal coat with narrow brass trim, holding a folded blank petition tied with red thread. Upright severe expression hiding uncertainty. No crown."
+    },
+    {
+      "id": "stamper",
+      "prompt": "Use case: illustration-story. Asset type: single transparent pixel-art dialogue avatar for an original Chinese dark-fantasy harbor game, 明日欠收. One character only, centered waist-up, entire head and both shoulders inside the image with generous transparent padding. Authentic crisp chunky pixel art, limited 24-color palette, visible square pixel clusters, no antialiasing, no smooth painterly shading. Muted blue-gray and warm ochre, dim amber rim light, quietly mysterious and humane, expressive readable silhouette at 128 pixels. Front three-quarter view, eye-level. Background genuinely transparent. No text, letters, border, logo, watermark, scenery, extra people or UI. 盖章人, final boss: uncanny androgynous faceless municipal clerk in charcoal layered uniform, face obscured entirely by dark hat shadow, pale hands gripping an oversized worn brass rubber stamp, loose blank paper slips at belt. Restrained bureaucratic dread, human silhouette, no weapon, no text."
+    },
+    {
+      "id": "amo",
+      "prompt": "Use case: illustration-story. Asset type: single transparent pixel-art dialogue avatar for an original Chinese dark-fantasy harbor game, 明日欠收. One character only, centered waist-up, entire head and both shoulders inside the image with generous transparent padding. Authentic crisp chunky pixel art, limited 24-color palette, visible square pixel clusters, no antialiasing, no smooth painterly shading. Muted blue-gray and warm ochre, dim amber rim light, quietly mysterious and humane, expressive readable silhouette at 128 pixels. Front three-quarter view, eye-level. Background genuinely transparent. No text, letters, border, logo, watermark, scenery, extra people or UI. 阿墨, NPC: young adult Chinese male ledger scribe, messy black hair, ink-stained fingers, faded slate-blue waistcoat, clasping a closed worn ledger with one small blank scrap tucked out. Alert guarded expression, thin spectacles."
+    },
+    {
+      "id": "yan",
+      "prompt": "Use case: illustration-story. Asset type: single transparent pixel-art dialogue avatar for an original Chinese dark-fantasy harbor game, 明日欠收. One character only, centered waist-up, entire head and both shoulders inside the image with generous transparent padding. Authentic crisp chunky pixel art, limited 24-color palette, visible square pixel clusters, no antialiasing, no smooth painterly shading. Muted blue-gray and warm ochre, dim amber rim light, quietly mysterious and humane, expressive readable silhouette at 128 pixels. Front three-quarter view, eye-level. Background genuinely transparent. No text, letters, border, logo, watermark, scenery, extra people or UI. 燕姐, NPC: strong middle-aged Chinese female boat captain, dark hair tied in a rough low knot, weathered olive coat, red scarf, wooden boat-hook handle resting over shoulder, salt-worn skin and steady skeptical eyes."
+    },
+    {
+      "id": "laoshi",
+      "prompt": "Use case: illustration-story. Asset type: single transparent pixel-art dialogue avatar for an original Chinese dark-fantasy harbor game, 明日欠收. One character only, centered waist-up, entire head and both shoulders inside the image with generous transparent padding. Authentic crisp chunky pixel art, limited 24-color palette, visible square pixel clusters, no antialiasing, no smooth painterly shading. Muted blue-gray and warm ochre, dim amber rim light, quietly mysterious and humane, expressive readable silhouette at 128 pixels. Front three-quarter view, eye-level. Background genuinely transparent. No text, letters, border, logo, watermark, scenery, extra people or UI. 老石, NPC: elderly Chinese male clock mechanic, bald crown with white hair at sides, soot-smudged face, round work goggles pushed onto forehead, ochre work apron, cradling a broken brass clock escapement and a small repair wrench. Guilty gentle expression."
+    },
+    {
+      "id": "xiaoman",
+      "prompt": "Use case: illustration-story. Asset type: single transparent pixel-art dialogue avatar for an original Chinese dark-fantasy harbor game, 明日欠收. One character only, centered waist-up, entire head and both shoulders inside the image with generous transparent padding. Authentic crisp chunky pixel art, limited 24-color palette, visible square pixel clusters, no antialiasing, no smooth painterly shading. Muted blue-gray and warm ochre, dim amber rim light, quietly mysterious and humane, expressive readable silhouette at 128 pixels. Front three-quarter view, eye-level. Background genuinely transparent. No text, letters, border, logo, watermark, scenery, extra people or UI. 小满, NPC: Chinese girl about twelve, short uneven dark hair, oversized navy lighthouse keeper coat with sleeves rolled, simple practical clothes, holding a repaired small amber signal lantern in both hands. Determined curious face, quiet hope. Child-appropriate fully clothed depiction, not glamorized."
+    }
+  ],
+  "backgrounds": [
+    {
+      "id": "harvest_night",
+      "prompt": "Use case: illustration-story. Create a wide 16:9 game dialogue background for original Chinese dark-fantasy harbor story 明日欠收. Hand-painted fantasy environment, simplified broad brushwork, atmospheric depth, muted indigo teal and charcoal, restrained amber lantern accents. An old Chinese coastal city has had no dawn for 27 days. View from a quiet wet stone quay toward a closed floodgate and dense weathered civic buildings; distant municipal clock tower overlooking the harbor; an infirmary window lit dimly on the left; little wooden rescue boats moored on the right; a small lighthouse signal platform near the sea. Deep starless NIGHT sky, absolutely no sun, no sunset or sunrise glow, no daylight. Foreground left kept uncluttered for an overlaid character portrait, bottom third low contrast and dark for dialogue, important skyline in upper middle. Calm eerie bureaucratic abandonment, humane, no horror gore. No foreground characters, no legible text, no UI, no border, no logos. Landscape wide image, opaque background."
+    },
+    {
+      "id": "harvest_dawn",
+      "prompt": "Use case: illustration-story. Create a wide 16:9 hand-painted fantasy game ending background for original Chinese coastal story 明日欠收. Simplified broad visible brushwork, atmospheric depth, muted indigo teal opening into gentle pale gold natural dawn. View from an old Chinese harbor's wet stone quay toward an open sea horizon; weathered civic buildings and an unlit municipal clock tower in distant left background; small wooden rescue boats approaching from the eastern horizon, one quietly moored on right; an ordinary repaired signal lantern on a wooden post. First natural sunrise after 27 nights, understated hope with weathered empty places, no magical beam or explosion, no triumphant crowds. Keep foreground left uncluttered for an overlaid child portrait; bottom third dark low contrast for dialogue; horizon upper-middle. No foreground characters, no text, no UI, no border, no logos. Landscape wide image, opaque background."
+    }
+  ],
+  "ui_edits": [
+    {
+      "id": "battle-hand-cloth-slate",
+      "source": "game/assets/ui/battle-hand-cloth.webp",
+      "output": "game/assets/ui/battle-hand-cloth-slate.png",
+      "prompt": "Use case: precise-object-edit. Edit target: the supplied wide game UI cloth texture. Recolor only its green fabric and green painted areas to dark desaturated slate-blue, based on #1B2433 with subtle #2B3547 highlights and charcoal navy shadows. Keep the exact 3:1 wide layout, hand-painted fabric brushwork, large quiet center, gold braided cord and all gold leaves along the bottom unchanged. Preserve low contrast so overlaid cards remain readable. No new objects, no text, no border changes, no green or teal fabric. Opaque texture, fill the complete rectangular image."
+    },
+    {
+      "id": "lantern-card-back-slate",
+      "source": "game/assets/ui/lantern-card-back.webp",
+      "output": "game/assets/ui/lantern-card-back-slate.png",
+      "prompt": "Use case: precise-object-edit. Edit target: the supplied vertical fantasy game card back. Change only the green painted background inside the card to dark desaturated slate-blue, base #1B2433 with #2B3547 brushstroke highlights and charcoal navy shadows. Keep the centered glowing amber lantern, its exact silhouette and details, every gold border line, gold leaves, stars, road and mountains unchanged. Keep the same portrait aspect ratio and complete card boundary. Preserve the rough hand-painted style and original transparency outside the rounded card silhouette. No added text or objects. No green or teal background."
+    }
+  ]
+}

@@ -181,9 +181,9 @@ func _back(index: int) -> Button:
 	button.size_flags_horizontal = SIZE_EXPAND_FILL
 	button.size_flags_vertical = SIZE_EXPAND_FILL
 	button.accessibility_name = "翻开压轴牌" if index == 4 else "翻开第 %d 张牌" % (index + 1)
-	var regular := UI.box(Color("1e362b"), UI.GOLD if index == 4 else Color("769180"), 6)
+	var regular := UI.box(Color("212833"), UI.GOLD if index == 4 else Color("737f94"), 6)
 	button.add_theme_stylebox_override("normal", regular)
-	button.add_theme_stylebox_override("hover", UI.box(Color("3a5545"), UI.GOLD, 6))
+	button.add_theme_stylebox_override("hover", UI.box(Color("3d4552"), UI.GOLD, 6))
 	var body := VBoxContainer.new()
 	UI.button_body(button, body, 6)
 	var image := TextureRect.new()
@@ -198,7 +198,7 @@ func _back(index: int) -> Button:
 
 func _face(entry: Dictionary, index: int, all: bool) -> Control:
 	var def := Cards.owned_definition(entry.id, run.data)
-	var body := UI.panel(row, Color("152f27"), UI.GOLD if index == 4 else Color("657e6c"))
+	var body := UI.panel(row, Color("181f2c"), UI.GOLD if index == 4 else Color("596a80"))
 	var frame := body.get_parent() as Control
 	frame.name = "RevealedPackCard%d" % index
 	frame.size_flags_horizontal = SIZE_EXPAND_FILL
@@ -241,7 +241,7 @@ func _relics(pack: Dictionary) -> void:
 		button.set_pressed_no_signal(pack.selected == id)
 		button.accessibility_name = Relics.DATA[id].name
 		button.accessibility_description = Relics.current_effect(id)
-		button.add_theme_stylebox_override("pressed", UI.box(Color("3b4e3b"), UI.GOLD))
+		button.add_theme_stylebox_override("pressed", UI.box(Color("3c424d"), UI.GOLD))
 		var body := VBoxContainer.new()
 		body.alignment = BoxContainer.ALIGNMENT_CENTER
 		body.add_theme_constant_override("separation", 8)

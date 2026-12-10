@@ -307,7 +307,7 @@ func check_recruitment_story() -> void:
 	await click("角色")
 	await click("洛恩")
 	await click("故事")
-	expect(contains_text(game.modal_layer, "洛恩替人送酒")
+	expect(contains_text(game.modal_layer, "洛恩背过退件袋")
 		and find_button(game.modal_layer, "交谈") == null, "The profile tells the companion story in one line")
 	await click("×")
 
@@ -343,7 +343,7 @@ func check_character_codex() -> void:
 		"An unknown entry never exposes an identity or opens a real portrait")
 	expect(list_view.button_pressed and not grid_view.button_pressed and background.texture == null,
 		"Opening an anonymous grid card returns to list details without revealing a backdrop")
-	await click("旅人")
+	await click("无名客")
 	var traveler_background = background.texture
 	expect(traveler_background != null and background.get_global_rect().is_equal_approx(background.get_parent().get_global_rect()),
 		"The known character backdrop covers the portrait frame")
@@ -581,7 +581,7 @@ func check_story_history() -> void:
 	for index in range(12):
 		game._show_story("旧对话 %d" % index, "老板", "这是先前读到的内容。".repeat(3), "road", [], [], completed, {})
 	var body = "这一句话只有第一页能看到。\n\n" + "这是一段需要分多页阅读的正文。".repeat(50) + "\n\n尚未阅读的最后一句。"
-	game._show_story("当前对话", "旅人", body, "road", [], [], completed, {})
+	game._show_story("当前对话", "无名客", body, "road", [], [], completed, {})
 	await process_frame
 	var first_page = story_text().text
 	var page = story_page()
@@ -593,7 +593,7 @@ func check_story_history() -> void:
 		game._close_modal()
 		return
 	var history_labels = history.find_children("*", "Label", true, false).map(func(label): return label.text)
-	expect("老板" in history_labels and "旅人" in history_labels
+	expect("老板" in history_labels and "无名客" in history_labels
 		and not contains_text(history, "旧对话 0") and not contains_text(history, "当前对话"),
 		"History headings show just the speaker's name")
 	expect(contains_text(history, first_page) and not contains_text(history, "尚未阅读的最后一句"),
@@ -746,7 +746,7 @@ func check_story_skip() -> void:
 	expect(game.screen_state == game.Screen.MENU and not game.modal_layer.has_node("StoryScreen")
 		and find_button(game.ui, "开始新远征") != null, "The house returns from the prologue to the main menu")
 	await click("开始新远征")
-	expect(story_page() == Vector2i(1, 1) and dialogue_contains("酒馆被鲸吞了") and story_speaker() == "老板",
+	expect(story_page() == Vector2i(1, 1) and dialogue_contains("砂港二十七天") and story_speaker() == "阿墨",
 		"New runs show only one illustrated opening page")
 	await click("出发")
 	expect(game.modal_layer.has_node("StoryRewards") and game.run.data.seed == int(game.chosen_seed)
@@ -766,13 +766,13 @@ func execute() -> void:
 	game._refresh()
 	expect(find_button(game.ui, "继续上次远征") == null, "A main menu with no save does not show a resume button")
 	await press("开始新远征")
-	expect(story_page() == Vector2i(1, 1) and story_speaker() == "老板" and dialogue_contains("找出口"),
+	expect(story_page() == Vector2i(1, 1) and story_speaker() == "阿墨" and dialogue_contains("钟心"),
 		"The opening gives the goal on one page")
 	expect(story_owns_focus(), "Opening retains the story interface and focus")
 	await story_key(KEY_ESCAPE)
 	expect(find_button(game.modal_layer, "出发") != null, "Escape keeps the opening on screen")
 	await click_story_icon("StoryHistoryButton", "历史对话")
-	expect(contains_text(game.modal_layer.get_node("StoryHistory"), "账可以出去再结"),
+	expect(contains_text(game.modal_layer.get_node("StoryHistory"), "那里还欠你一个回答"),
 		"The optional history shows the opening dialogue")
 	await click("关闭")
 	await click("出发")
@@ -834,7 +834,7 @@ func execute() -> void:
 	expect(game.modal_layer.has_node("StoryRewards") and find_button(game.modal_layer, "查看卡组") != null
 		and game.run.card_deck() == edited, "Reloading restores the pending reward and the edited deck")
 	await click("踏上旅途")
-	expect(game.modal_layer.get_child_count() == 0 and game.run.actor("hero").name == "旅人", "Departure begins the journey as the fixed traveler")
+	expect(game.modal_layer.get_child_count() == 0 and game.run.actor("hero").name == "无名客", "Departure begins the journey as the fixed traveler")
 	expect(not saved_run().has("pending_story_rewards"), "Starting the journey acknowledges the deck reward in the save")
 	check_reward_art()
 	await check_story_history()
@@ -869,7 +869,7 @@ func execute() -> void:
 	await click("角色")
 	await click("洛恩")
 	await click("故事")
-	expect(contains_text(game.modal_layer, "洛恩替人送酒"), "The short companion profile stays available after victory")
+	expect(contains_text(game.modal_layer, "洛恩背过退件袋"), "The short companion profile stays available after victory")
 	await story_key(KEY_ESCAPE)
 	await click("查看结局剧情")
 	expect(story_page().x == 1, "Reopening the ending starts on its first page")

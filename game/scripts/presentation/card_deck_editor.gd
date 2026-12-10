@@ -168,7 +168,7 @@ func _build_deck_panel(right: VBoxContainer, opponent: String, back_label: Strin
 	deck_title.focus_mode = Control.FOCUS_CLICK
 	total = UI.label(heading, "", 17, UI.GOLD)
 	total.name = "DeckCount"
-	_loadout(right, {"portrait": "hero"}, "旅人", "主战者 · 开局站场")
+	_loadout(right, {"portrait": "hero"}, "无名客", "主战者 · 开局站场")
 	if run_model != null and run_model.has_relic("life_seed"):
 		_loadout(right, {"icon": "life_seed"}, "生命之种", "己方战棋生命上限 +1")
 	if run_model != null and in_encounter:
@@ -221,8 +221,8 @@ func _build_cost_distribution(parent: VBoxContainer) -> void:
 		bar.fill_mode = ProgressBar.FILL_BOTTOM_TO_TOP
 		bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		bar.custom_minimum_size = Vector2(14, 34)
-		bar.add_theme_stylebox_override("background", UI.box(Color("162c27"), Color("4d6a5f"), 0, 3))
-		bar.add_theme_stylebox_override("fill", UI.box(Color("5f9b8e"), Color("88bdb0"), 0, 3))
+		bar.add_theme_stylebox_override("background", UI.box(Color("191f29"), Color("505867"), 0, 3))
+		bar.add_theme_stylebox_override("fill", UI.box(Color("667793"), Color("88bdb0"), 0, 3))
 		column.add_child(bar)
 		cost_bars.append(bar)
 		UI.label(column, COST_LABELS[index], 13, UI.MUTED).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -336,9 +336,9 @@ func _add_tile(id: String) -> void:
 	button.custom_minimum_size = Vector2(card_width, CARD_SIZE.y)
 	button.toggle_mode = true
 	button.set_pressed_no_signal(id == selected)
-	var tint: Color = {"partner": Color("294639"), "weapon": Color("494033"), "armor": Color("494033"),
+	var tint: Color = {"partner": Color("2d3542"), "weapon": Color("494033"), "armor": Color("494033"),
 		"accessory": Color("494033"), "spell": Color("3a4659")}[card.kind]
-	button.add_theme_stylebox_override("normal", UI.box(tint, Color("687f70")))
+	button.add_theme_stylebox_override("normal", UI.box(tint, Color("646f83")))
 	button.add_theme_stylebox_override("hover", UI.box(tint.lightened(0.09), UI.GOLD))
 	var active := UI.box(tint.lightened(0.06), UI.GOLD)
 	active.set_border_width_all(2)

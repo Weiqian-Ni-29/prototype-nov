@@ -8,8 +8,8 @@ signal loot_requested
 const InventoryPage = preload("res://scripts/presentation/inventory_page.gd")
 const Relics = preload("res://scripts/domain/relic_catalog.gd")
 const GOLD = Color("dec38e")
-const INK = Color("e8e4d1")
-const MUTED = Color("a2b3a7")
+const INK = Color("e9e5dc")
+const MUTED = Color("abb4c3")
 const CardUI = preload("res://scripts/presentation/card_ui.gd")
 const FILTERS = {"all": "全部", "item": "补给", "gear": "装备牌", "relic": "遗器"}
 
@@ -60,7 +60,7 @@ func setup(expedition: RefCounted, actor_id: String, stock: Dictionary, width: f
 	_label(heading, "招募伙伴" if buying else "卖出物品", 29, GOLD)
 	_label(heading, "交易者 · " + actor.name, 15, MUTED)
 	var wallet := PanelContainer.new()
-	wallet.add_theme_stylebox_override("panel", _style(Color("1d322d"), Color("887b58"), 8))
+	wallet.add_theme_stylebox_override("panel", _style(Color("20252f"), Color("887b58"), 8))
 	header.add_child(wallet)
 	var balance := HBoxContainer.new()
 	balance.add_theme_constant_override("separation", 8)
@@ -123,7 +123,7 @@ func _build_details(parent: HBoxContainer) -> void:
 	detail_panel = PanelContainer.new()
 	detail_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	detail_panel.custom_minimum_size.x = 272
-	detail_panel.add_theme_stylebox_override("panel", _style(Color("1b322c"), Color("637768"), 13))
+	detail_panel.add_theme_stylebox_override("panel", _style(Color("1e242f"), Color("5f697b"), 13))
 	parent.add_child(detail_panel)
 	var right := VBoxContainer.new()
 	right.add_theme_constant_override("separation", 7)
@@ -167,7 +167,7 @@ func _build_details(parent: HBoxContainer) -> void:
 	confirm.add_theme_stylebox_override("hover", _style(Color("eed6a1"), GOLD, 8))
 	confirm.add_theme_stylebox_override("pressed", _style(Color("c6aa72"), GOLD, 8))
 	for role in ["font_color", "font_hover_color", "font_focus_color", "font_pressed_color"]:
-		confirm.add_theme_color_override(role, Color("1b3029"))
+		confirm.add_theme_color_override(role, Color("1e232d"))
 
 func _change_category(key: String) -> void:
 	category = key
@@ -317,10 +317,10 @@ func _scroll(parent: Container) -> ScrollContainer:
 func _toggle(button: Button, group: ButtonGroup) -> void:
 	button.toggle_mode = true
 	button.button_group = group
-	button.add_theme_stylebox_override("normal", _style(Color("203830"), Color("526c5f"), 7))
-	button.add_theme_stylebox_override("hover", _style(Color("2c463b"), MUTED, 7))
-	button.add_theme_stylebox_override("pressed", _style(Color("384c3e"), GOLD, 7))
-	button.add_theme_stylebox_override("hover_pressed", _style(Color("384c3e"), GOLD, 7))
+	button.add_theme_stylebox_override("normal", _style(Color("232a35"), Color("535c6b"), 7))
+	button.add_theme_stylebox_override("hover", _style(Color("2f3643"), MUTED, 7))
+	button.add_theme_stylebox_override("pressed", _style(Color("39404b"), GOLD, 7))
+	button.add_theme_stylebox_override("hover_pressed", _style(Color("39404b"), GOLD, 7))
 
 func _button(parent: Node, text: String, action: Callable) -> Button:
 	var button := Button.new()
