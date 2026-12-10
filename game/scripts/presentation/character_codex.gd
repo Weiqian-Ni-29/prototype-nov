@@ -34,7 +34,7 @@ var zoom: ColorRect
 func setup(host: Node, navigation: Dictionary) -> void:
 	game = host
 	state = navigation
-	add_theme_stylebox_override("panel", game._style(Color("1a322e"), Color("5a6855"), 10))
+	add_theme_stylebox_override("panel", game._style(Color("1d242f"), Color("525b6b"), 10))
 	var box = VBoxContainer.new()
 	box.add_theme_constant_override("separation", 10)
 	add_child(box)
@@ -57,7 +57,7 @@ func _build_view_switch(bar: HBoxContainer) -> void:
 	var shell = PanelContainer.new()
 	shell.name = "CodexViewSwitch"
 	shell.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	var outline: StyleBoxFlat = game._style(Color("1a322e"), game.gold, 12)
+	var outline: StyleBoxFlat = game._style(Color("1d242f"), game.gold, 12)
 	for side in [SIDE_LEFT, SIDE_TOP, SIDE_RIGHT, SIDE_BOTTOM]:
 		outline.set_content_margin(side, 1)
 	shell.add_theme_stylebox_override("panel", outline)
@@ -78,7 +78,7 @@ func _build_view_switch(bar: HBoxContainer) -> void:
 		button.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		button.expand_icon = true
 		button.add_theme_constant_override("icon_max_width", 28)
-		var colors = {"normal": Color("1a322e"), "hover": Color("30483c"), "pressed": game.gold}
+		var colors = {"normal": Color("1d242f"), "hover": Color("333a45"), "pressed": game.gold}
 		for variant in colors:
 			var style: StyleBoxFlat = game._style(colors[variant], Color.TRANSPARENT, 0)
 			for side in [SIDE_LEFT, SIDE_TOP, SIDE_RIGHT, SIDE_BOTTOM]:
@@ -88,8 +88,8 @@ func _build_view_switch(bar: HBoxContainer) -> void:
 			button.add_theme_stylebox_override(variant, style)
 		button.add_theme_color_override("icon_normal_color", game.gold)
 		button.add_theme_color_override("icon_hover_color", game.gold)
-		button.add_theme_color_override("icon_pressed_color", Color("18332e"))
-		button.add_theme_color_override("icon_hover_pressed_color", Color("18332e"))
+		button.add_theme_color_override("icon_pressed_color", Color("1b2330"))
+		button.add_theme_color_override("icon_hover_pressed_color", Color("1b2330"))
 		view_buttons.append(button)
 
 func _set_view(grid: bool) -> void:
@@ -175,7 +175,7 @@ func _build_portrait(columns: HBoxContainer) -> void:
 	columns.add_child(center)
 	portrait_frame = ColorRect.new()
 	portrait_frame.name = "CodexPortraitFrame"
-	portrait_frame.color = Color("263a30")
+	portrait_frame.color = Color("282e38")
 	portrait_frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	portrait_frame.clip_contents = true
 	portrait_frame.resized.connect(_fit_portrait)
@@ -288,12 +288,12 @@ func _build_card(id: String, known: bool) -> Button:
 	button.accessibility_name = title + " · " + _status(id)
 	button.custom_minimum_size = Vector2(88, 224)
 	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var border: Color = game.gold if selected else Color("536456")
-	var normal: StyleBoxFlat = game._style(Color("203a34"), border, 8)
+	var border: Color = game.gold if selected else Color("596577")
+	var normal: StyleBoxFlat = game._style(Color("232a37"), border, 8)
 	normal.set_border_width_all(2)
 	button.add_theme_stylebox_override("normal", normal)
-	button.add_theme_stylebox_override("hover", game._style(Color("30483c"), game.gold, 8))
-	button.add_theme_stylebox_override("pressed", game._style(Color("3b4f40"), game.gold, 8))
+	button.add_theme_stylebox_override("hover", game._style(Color("333a45"), game.gold, 8))
+	button.add_theme_stylebox_override("pressed", game._style(Color("3c434e"), game.gold, 8))
 	var body = VBoxContainer.new()
 	body.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	body.add_theme_constant_override("separation", 3)
@@ -304,7 +304,7 @@ func _build_card(id: String, known: bool) -> Button:
 	body.offset_right = -4
 	body.offset_bottom = -6
 	var art = ColorRect.new()
-	art.color = Color("32483c")
+	art.color = Color("353b45")
 	art.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	art.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	art.clip_contents = true
@@ -313,7 +313,7 @@ func _build_card(id: String, known: bool) -> Button:
 		_fill_card_art(art, _character_backdrop(id), Color(0.6, 0.65, 0.61))
 	_fill_card_art(art, _portrait_thumb(id, 1.3) if known else _symbol(3),
 		Color.WHITE if known else Color(0.31, 0.41, 0.35))
-	var name_label: Label = game._text(body, title, 18, game.gold if selected else Color("e8e4d1"))
+	var name_label: Label = game._text(body, title, 18, game.gold if selected else Color("e9e5dc"))
 	name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	if known:
@@ -370,7 +370,7 @@ func _render_character() -> void:
 	game._text(heading, _name_for(id), 27, game.gold)
 	var badge = PanelContainer.new()
 	badge.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	var badge_style: StyleBoxFlat = game._style(Color("30443a"), Color("5a6855"), 6)
+	var badge_style: StyleBoxFlat = game._style(Color("323842"), Color("525b6b"), 6)
 	badge_style.content_margin_top = 4
 	badge_style.content_margin_bottom = 4
 	badge.add_theme_stylebox_override("panel", badge_style)
@@ -392,7 +392,7 @@ func _render_poses(id: String, joined: bool) -> void:
 	var expressions = MenuButton.new()
 	expressions.text = "表情" if state.pose in ["", "battle"] else POSES[state.pose]
 	expressions.custom_minimum_size = Vector2(76, 38)
-	expressions.add_theme_stylebox_override("normal", game._style(Color("29413c"), Color("536456"), 6))
+	expressions.add_theme_stylebox_override("normal", game._style(Color("2b3547"), Color("596577"), 6))
 	poses.add_child(expressions)
 	var keys = POSES.keys().slice(1, -1)
 	for key in keys:
@@ -485,7 +485,7 @@ func _stories(id: String) -> void:
 
 func _select_style(button: Button, selected: bool) -> void:
 	button.set_pressed_no_signal(selected)
-	button.add_theme_stylebox_override("pressed", game._style(Color("34483a"), game.gold, 6))
+	button.add_theme_stylebox_override("pressed", game._style(Color("363c46"), game.gold, 6))
 	button.add_theme_color_override("font_pressed_color", game.gold)
 
 func _symbol(index: int) -> Texture2D:

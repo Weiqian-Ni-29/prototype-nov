@@ -2,8 +2,8 @@ extends HBoxContainer
 
 const CardUI = preload("res://scripts/presentation/card_ui.gd")
 const GOLD = Color("dec38e")
-const INK = Color("e8e4d1")
-const MUTED = Color("a2b3a7")
+const INK = Color("e9e5dc")
+const MUTED = Color("abb4c3")
 
 var details: VBoxContainer
 var detail_scroll: ScrollContainer
@@ -26,7 +26,7 @@ func setup(items: Array[Dictionary], detail_title: String = "物品详情") -> v
 	add_child(right)
 	_label(right, detail_title, 16, MUTED)
 	var frame := PanelContainer.new()
-	frame.add_theme_stylebox_override("panel", _style(Color("1b322d"), Color("536c60"), 12))
+	frame.add_theme_stylebox_override("panel", _style(Color("1e242f"), Color("535c6c"), 12))
 	frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	right.add_child(frame)
 	details = _scroll_column(frame)
@@ -51,10 +51,10 @@ func _row(item: Dictionary, group: ButtonGroup) -> Button:
 	button.toggle_mode = true
 	button.button_group = group
 	button.accessibility_name = "%s ×%d" % [item.title, item.count]
-	button.add_theme_stylebox_override("normal", _style(Color("2b463e"), Color("587367")))
-	button.add_theme_stylebox_override("hover", _style(Color("36544a"), Color("a2b3a7")))
-	button.add_theme_stylebox_override("pressed", _style(Color("3c5144"), GOLD))
-	button.add_theme_stylebox_override("hover_pressed", _style(Color("3c5144"), GOLD))
+	button.add_theme_stylebox_override("normal", _style(Color("2e3643"), Color("586273")))
+	button.add_theme_stylebox_override("hover", _style(Color("3a4250"), Color("abb4c3")))
+	button.add_theme_stylebox_override("pressed", _style(Color("3d4450"), GOLD))
+	button.add_theme_stylebox_override("hover_pressed", _style(Color("3d4450"), GOLD))
 	var row := HBoxContainer.new()
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_theme_constant_override("separation", 10)

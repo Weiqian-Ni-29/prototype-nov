@@ -44,7 +44,7 @@ func setup(offers: Array) -> void:
 	confirm.disabled = true
 	UI.accent(confirm)
 	confirm.add_theme_color_override("font_disabled_color", UI.MUTED)
-	confirm.add_theme_stylebox_override("disabled", UI.box(Color("34483e"), Color("647669")))
+	confirm.add_theme_stylebox_override("disabled", UI.box(Color("363c46"), Color("5f697b")))
 	error_text = UI.label(self, "", 15, UI.ORANGE, true)
 	error_text.name = "VictoryCardError"
 	error_text.hide()
@@ -63,8 +63,8 @@ func _candidate(row: HBoxContainer, id: String) -> Button:
 	button.toggle_mode = true
 	button.accessibility_name = "%s，%d 费%s" % [card.name, card.cost, Cards.KINDS[card.kind]]
 	button.accessibility_description = card.trait
-	button.add_theme_stylebox_override("normal", UI.box(Color("29443a"), Color("637d6e")))
-	button.add_theme_stylebox_override("hover", UI.box(Color("345348"), Color("8ea394")))
+	button.add_theme_stylebox_override("normal", UI.box(Color("2c3441"), Color("616c7f")))
+	button.add_theme_stylebox_override("hover", UI.box(Color("38404f"), Color("8b95a6")))
 	var picked := UI.box(Color("454f3c"), UI.GOLD)
 	picked.set_border_width_all(2)
 	button.add_theme_stylebox_override("pressed", picked)

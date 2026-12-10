@@ -3,9 +3,9 @@ extends Control
 const Battle = preload("res://scripts/domain/chess_battle.gd")
 const UI = preload("res://scripts/presentation/card_ui.gd")
 const BOARD_SIZE := 126.0
-const TILE := Color("243a31")
+const TILE := Color("272d37")
 const GRID := Color("5f624d")
-const MOVE_TILE := Color("2d5443")
+const MOVE_TILE := Color("323d4f")
 const ATTACK_TILE := Color("553930")
 const MOVE_INK := Color("a0e4b9")
 const ATTACK_INK := Color("ffa38d")

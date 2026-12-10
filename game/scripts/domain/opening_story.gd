@@ -1,4 +1,4 @@
 extends RefCounted
 
-const TITLE = "鲸肚里的酒馆"
-const DEPARTURE = "酒馆被鲸吞了。带上牌去找出口，账可以出去再结。"
+const TITLE = "明日欠收"
+const DEPARTURE = "砂港二十七天没有天亮。你没有名字，只有一袋拒收回执。沿旧灯路去钟心，那里还欠你一个回答。"

@@ -271,14 +271,15 @@ static func enemy_definition(expedition: RefCounted, id: String, leader: bool = 
 	else:
 		hp = clampi(hp, 3, 6) + floori(tier / 2.0)
 		attack = clampi(attack, 2, 4)
-	var healer := id == "apothecary"
+	var healer := id in ["apothecary", "doctor_su"]
 	var movement := "横竖斜走一格。" if leader else "横竖走一格。"
 	if reach == 2:
 		movement += "可沿无阻挡的直线攻击两格。"
 	if healer:
 		movement += "落位时治疗相邻友方。"
 	var piece := {"name": source.name, "kind": "partner", "cost": 2, "portrait": actor_id if npc else "",
-		"enemy_art": "" if npc else "winch" if id == "war_god" else id,
+		"enemy_art": "" if npc else id,
+		"story_portrait": {"war_god": "stamper", "laoguan": "laoguan", "doctor_su": "doctor_su", "councillor_wen": "councillor_wen"}.get(id, ""),
 		"attack_delivery": source.get("attack_delivery", "melee"),
 		"attack_projectile": "arrow" if id == "archer" or Cards.is_archer(source) else "energy",
 		"attack": attack, "hp": hp, "armor": armor, "move": 1, "range": reach, "heal": 2 if healer else 0,
@@ -1188,7 +1189,7 @@ func _check_outcome() -> bool:
 
 func can_retreat() -> bool:
 	return outcome.is_empty() and turn == PLAYER \
-		and (not pending.has("journey_step") or not final_battle)
+		and (not pending.has("journey_step") or Journey.current(run.data).get("kind") != "boss")
 
 func retreat() -> bool:
 	if not can_retreat():
@@ -1228,7 +1229,7 @@ func _finish(result: String) -> void:
 	run.data.pending_battle = {}
 	if result != "victory" or final_battle:
 		run.data.erase("pending_arrival")
-	run.data.status = "failed" if result == "defeat" else "won" if result == "victory" and final_battle else "exploring"
+	run.data.status = "failed" if result == "defeat" else "won" if result == "victory" and final_battle and not on_journey else "exploring"
 	if result == "victory" and not on_journey:
 		run.open_battle_shop()
 	if result == "defeat":
@@ -1238,12 +1239,9 @@ func _finish(result: String) -> void:
 			run.data.item_effect_counts.erase(key)
 	run.note("击倒敌方主战者。" if result == "victory" else "己方主战者倒下。" if result == "defeat" else "远征队撤退。")
 	if on_journey:
-		var message := "绞盘停了。鲸张开了嘴。" if final_battle else "打倒了%s，前面能过去了。" % commanders[ENEMY].name
-		if result == "retreat":
-			message = "你负伤脱身。队伍绕过交战的地方，继续向前。"
-		elif result == "defeat":
-			message = run.data.flags.failure_reason
-		elif not str(run.data.pending_victory.relic).is_empty():
+		Journey.current(run.data).battle_result = result
+		var message := Journey.battle_resolution(run, result, commanders[ENEMY].name)
+		if result == "victory" and not str(run.data.pending_victory.relic).is_empty():
 			message += " 你获得了遗器「%s」。" % Relics.DATA[run.data.pending_victory.relic].name
 		Journey.settle(run, message)
 	var saved: Dictionary = run.save_game()
