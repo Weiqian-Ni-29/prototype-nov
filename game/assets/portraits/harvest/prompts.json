@@ -57,5 +57,34 @@
       "output": "game/assets/ui/lantern-card-back-slate.png",
       "prompt": "Use case: precise-object-edit. Edit target: the supplied vertical fantasy game card back. Change only the green painted background inside the card to dark desaturated slate-blue, base #1B2433 with #2B3547 brushstroke highlights and charcoal navy shadows. Keep the centered glowing amber lantern, its exact silhouette and details, every gold border line, gold leaves, stars, road and mountains unchanged. Keep the same portrait aspect ratio and complete card boundary. Preserve the rough hand-painted style and original transparency outside the rounded card silhouette. No added text or objects. No green or teal background."
     }
+  ],
+  "ending_backgrounds": [
+    {
+      "id": "harvest_renew",
+      "output": "game/assets/story/harvest_renew.png",
+      "references": [
+        "game/assets/story/harvest_night.png",
+        "game/assets/ui/item-icons/spell_mend.png"
+      ],
+      "prompt": "Use case: illustration-story. Create a new standalone wide 16:9 ending background for the Chinese fantasy card game 明日欠收. Input image 1 is a setting and architecture reference only; input image 2 is a painting-style reference only, do not depict its characters, healing action or green magic. Keep the same old Chinese coastal city, municipal clock tower, slate-blue and charcoal palette, brass details, painterly simplified forms, rough visible brushwork and dramatic restrained light. This is a new ending composition, not a UI mockup. Upper two-thirds contain the narrative focus; bottom third is dark, quiet, low-detail space for overlaid dialogue. No readable text, lettering, UI, watermark, borders, foreground characters or gore. Opaque full-bleed landscape. BAD ENDING, continuing the daylight debt: view from inside a dark municipal records office across a desk toward the harbor through a large high open window. Middle foreground to the right: a bulky brass stamp rests on a fresh open ledger beside blank renewal forms; faint red thumbprint marks on the otherwise blank paper, no writing. Beyond it, the clock face and rows of hospital and street windows blaze with uniform artificial amber borrowed light under a cold dark sky, the outer islands remain almost invisible. Comfort has returned at someone else's expense. The scene feels orderly, tempting and quietly oppressive. Keep the important stamp/ledger above the bottom dialogue-safe region. No natural sunrise, no sun disk, no floating magic symbols."
+    },
+    {
+      "id": "harvest_silence",
+      "output": "game/assets/story/harvest_silence.png",
+      "references": [
+        "game/assets/story/harvest_night.png",
+        "game/assets/ui/item-icons/spell_mend.png"
+      ],
+      "prompt": "Use case: illustration-story. Create a new standalone wide 16:9 ending background for the Chinese fantasy card game 明日欠收. Input image 1 is a setting and architecture reference only; input image 2 is a painting-style reference only, do not depict its characters, healing action or green magic. Keep the same old Chinese coastal city, municipal clock tower, slate-blue and charcoal palette, brass details, painterly simplified forms, rough visible brushwork and dramatic restrained light. This is a new ending composition, not a UI mockup. Upper two-thirds contain the narrative focus; bottom third is dark, quiet, low-detail space for overlaid dialogue. No readable text, lettering, UI, watermark, borders, foreground characters or gore. Opaque full-bleed landscape. NORMAL ENDING, the clock is stopped and the city must survive its remaining night: new view on the same harbor from a raised stone stairway, looking toward the distant dark clock tower whose face and civic windows are unlit. Mid-ground right, a makeshift communal stove with one small charcoal ember warms an old kettle, a coiled rescue rope and a simple wooden ladder lean nearby. A removed brass clock gear rests on a folded blank ledger sheet on a stone ledge. The waterfront remains flooded and damaged; the distant sea is dark, no arriving fleet, no sunlight. A few very small independently fueled oil lamps and faint cool starlight make the scene legible. Quiet, fragile self-reliance rather than total destruction or celebration. Keep the kettle and gear above the bottom dialogue-safe area."
+    },
+    {
+      "id": "harvest_undelivered",
+      "output": "game/assets/story/harvest_undelivered.png",
+      "references": [
+        "game/assets/story/harvest_night.png",
+        "game/assets/ui/item-icons/spell_mend.png"
+      ],
+      "prompt": "Use case: illustration-story. Create a new standalone wide 16:9 ending background for the Chinese fantasy card game 明日欠收. Input image 1 is a setting and architecture reference only; input image 2 is a painting-style reference only, do not depict its characters, healing action or green magic. Keep the same old Chinese coastal city, municipal clock tower, slate-blue and charcoal palette, brass details, painterly simplified forms, rough visible brushwork and dramatic restrained light. This is a new ending composition, not a UI mockup. Upper two-thirds contain the narrative focus; bottom third is dark, quiet, low-detail space for overlaid dialogue. No readable text, lettering, UI, watermark, borders, foreground characters or gore. Opaque full-bleed landscape. FAILED JOURNEY ENDING, an undelivered refusal: a close, still-life composition inside an abandoned harbor postal alcove. In the upper-middle right, a salt-stained dark leather courier bag lies on a wooden returns shelf, with an unopened blank folded receipt protruding under its intact red thread seal. Rain drops at the edge of the shelf; a small spent unlit oil lamp and one brass sorting clip nearby. In the far background left through a narrow archway, the original clock tower is tiny and still glows amber, so the debt machine visibly continues. The courier is absent, no body and no explicit death: this scene also supports a voluntarily abandoned journey. Deep charcoal and slate blue, faint warm reflection on the damp paper; unfinished delivery and unsettling persistence. No child, no ship, no sunrise. Clear focus on the unopened receipt, keep it above the lower dialogue-safe region."
+    }
   ]
 }

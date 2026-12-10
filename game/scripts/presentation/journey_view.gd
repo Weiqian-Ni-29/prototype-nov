@@ -9,14 +9,13 @@ func setup(game: Node) -> void:
 	var run: RefCounted = game.run
 	var journey: Dictionary = run.data.journey
 	var step := int(journey.step)
-	var passage := Journey.encounter(run.data)
+	var finished: bool = run.data.status != "exploring"
+	var passage: Dictionary = game.narrative.main_ending() if finished else Journey.encounter(run.data)
 	var entry := Journey.current(run.data)
 	var hero: Dictionary = run.actor("hero")
-	var finished: bool = run.data.status != "exploring"
-	var archived: bool = finished and journey.history.is_empty()
 
 	var illustration := TextureRect.new()
-	var scene: String = game.narrative.main_ending().scene if finished else passage.scene
+	var scene: String = passage.scene
 	illustration.texture = game._story_texture(scene)
 	illustration.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	illustration.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
@@ -37,7 +36,7 @@ func setup(game: Node) -> void:
 	add_child(shade)
 	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
-	if not passage.portrait.is_empty() and not finished:
+	if not passage.portrait.is_empty():
 		var avatar := TextureRect.new()
 		avatar.name = "JourneyPortrait"
 		avatar.texture = game._story_portrait(passage.portrait)
@@ -58,7 +57,7 @@ func setup(game: Node) -> void:
 	top.add_theme_constant_override("separation", 16)
 	layout.add_child(top)
 	var status := _panel(game, top, Color("171e2bed"))
-	var progress_text := "远征记录" if archived else "第 %d / %d 段" % [step + 1, Journey.STOPS]
+	var progress_text := "远征记录" if finished else "第 %d / %d 段" % [step + 1, Journey.STOPS]
 	var progress: Label = _line(game, status, progress_text, 21, game.gold)
 	progress.name = "JourneyProgress"
 	progress.autowrap_mode = TextServer.AUTOWRAP_OFF
@@ -86,24 +85,22 @@ func setup(game: Node) -> void:
 	bottom.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	bottom.add_theme_constant_override("separation", 22)
 	layout.add_child(bottom)
-	if archived:
-		bottom.add_spacer(false).mouse_filter = Control.MOUSE_FILTER_IGNORE
-	else:
-		var story := _panel(game, bottom, Color("1b2433ed"))
-		story.get_parent().size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		story.get_parent().size_flags_stretch_ratio = 1.3
-		if not passage.speaker.is_empty():
-			_line(game, story, passage.speaker, 18, game.muted)
-		_line(game, story, passage.title, 32, game.gold)
-		_line(game, story, passage.text, 20, game.ink)
+	var story := _panel(game, bottom, Color("1b2433ed"))
+	story.get_parent().size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	story.get_parent().size_flags_stretch_ratio = 1.3
+	if not passage.speaker.is_empty():
+		_line(game, story, passage.speaker, 18, game.muted)
+	_line(game, story, passage.title, 32, game.gold).name = "JourneyStoryTitle"
+	_line(game, story, passage.summary if finished else passage.text, 20, game.ink).name = "JourneyStoryBody"
 
 	var actions := _panel(game, bottom, Color("1b2433f5"))
 	actions.name = "JourneyActions"
 	actions.get_parent().size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	if finished:
-		_line(game, actions, game.narrative.main_ending().title, 28, game.gold)
+		_line(game, actions, "远征结束", 28, game.gold)
+		_line(game, actions, "经历了 %d 场战斗" % int(run.data.battles), 18, game.ink)
 		if run.data.status == "failed":
-			_line(game, actions, game.narrative.main_ending().text, 18, game.ink)
+			_line(game, actions, run.data.flags.get("failure_reason", "本次旅途在这里中断。"), 18, game.muted)
 		if entry.get("settled", false):
 			_line(game, actions, settlement(entry), 16, game.gold)
 		game._button(actions, "查看结局", game._ending_story)

@@ -315,7 +315,7 @@ func execute() -> void:
 		game.run.data.status = "won"
 		game._ending_story()
 		await capture("story-ending")
-		expect(story_page() == Vector2i(1, 1), "The main ending fits on one screen")
+		await capture_story_body("journey-ending", game.narrative.main_ending().text)
 		finish(test_save)
 		return
 	var menu_state = game.screen_state
@@ -483,11 +483,27 @@ func capture_harvest() -> void:
 		for control in view.find_children("*", "Control", true, false):
 			if control is Label or control is Button:
 				expect(root.get_visible_rect().encloses(control.get_global_rect()), "Harvest dialogue and choices fit: " + id + "/" + control.name)
-	for ending in ["renew", "silence", "dawn"]:
-		run.data.status = "won"
-		run.data.journey.ending = ending
+	for ending in ["renew", "silence", "dawn", "undelivered"]:
+		run.data.status = "failed" if ending == "undelivered" else "won"
+		run.actor("hero").hp = 0 if ending == "undelivered" else run.actor("hero").hp_max
+		run.data.battles = 1 if ending == "undelivered" else 4
+		run.data.journey.ending = "" if ending == "undelivered" else ending
+		run.data.flags.failure_reason = "己方主战者倒下，远征在这里中断了。"
+		game._refresh()
+		var epilogue: Dictionary = game.narrative.main_ending()
+		var view = game.ui.get_node("JourneyScreen")
+		expect(view.find_child("JourneyStoryTitle", true, false).text == epilogue.title
+			and view.find_child("JourneyStoryBody", true, false).text == epilogue.summary,
+			"The finished record shows the outcome instead of the last encounter: " + ending)
+		await capture("harvest-record-" + ending)
+		for control in view.find_children("*", "Control", true, false):
+			if control is Label or control is Button:
+				expect(root.get_visible_rect().encloses(control.get_global_rect()), "Ending record fits: " + ending + "/" + control.name)
 		game._ending_story()
-		await capture_story_body("harvest-ending-" + ending, game.narrative.main_ending().text)
+		var backdrop = game.modal_layer.get_node("StoryScreen").get_child(0) as TextureRect
+		expect(backdrop.texture.resource_path == "res://assets/story/%s.png" % epilogue.scene,
+			"The ending reader loads the chosen artwork: " + ending)
+		await capture_story_body("harvest-ending-" + ending, epilogue.text)
 		game._close_modal()
 	# A rendered contact sheet for reviewing the eight project assets together.
 	game._clear(game.ui)

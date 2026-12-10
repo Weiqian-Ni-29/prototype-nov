@@ -28,9 +28,38 @@ const COMPANION_LINES = {
 	"tide": "澄汐划过东岸。她说那里的清晨不用签字。",
 }
 const ENDINGS = {
-	"renew": {"title": "明天照常", "scene": "harvest_night", "speaker": "旁白", "portrait": "", "text": "钟又走了一格。街灯亮起，人们把碗伸向窗口。\n你收好了空白续借单。纸背上，有人替尚未出生的人按了手印。\n远处的海没有回答。"},
-	"silence": {"title": "余夜", "scene": "harvest_night", "speaker": "旁白", "portrait": "", "text": "拒收回执落进钟心，借来的灯一盏盏熄灭。已经失去的日子没有回来。\n人们摸索着走出屋门，第一次不知道下一声钟在什么时候。\n东边有一点微光。还很远，路要自己找。"},
-	"dawn": {"title": "天亮以后", "scene": "harvest_dawn", "speaker": "小满", "portrait": "xiaoman", "text": "钟停了，引航灯朝海面转过去。东岸的船烧着自己的油，靠上没有检票口的码头。\n有人没能等到这一刻。小满把多出的那张船票放在灯下。\n海平线慢慢亮了。不是钟借来的光。\n‘这次不用交钱。’\n你摸到邮袋最里层。还有一张回执，没有寄件人。"},
+	"renew": {
+		"title": "明天照常",
+		"scene": "harvest_renew",
+		"speaker": "旁白",
+		"portrait": "",
+		"summary": "城灯重新亮起，账单翻到了尚未出生的人名下。",
+		"text": "你在续借单上按下手印。医院的窗先亮了，粥锅重新冒出热气。\n钟把这笔暖意记在了尚未出生的人名下。\n阿墨翻到下一页：到期日，还是明天。\n纸背慢慢浮出第二枚手印。你没有碰过那里。"
+	},
+	"silence": {
+		"title": "余夜",
+		"scene": "harvest_silence",
+		"speaker": "旁白",
+		"portrait": "",
+		"summary": "借光停了。余下的夜，要由活下来的人自己走完。",
+		"text": "你把回执送进钟心。借来的灯逐街熄灭。\n老石卸下续借齿轮，你把去高处的路画在旧账背面。\n水没有退，失去的日子也没有回来。有人借着一炉炭，煮开了不在配给表上的第一壶水。\n街外响了两下敲门声。这一次，没有人先问名字。"
+	},
+	"dawn": {
+		"title": "天亮以后",
+		"scene": "harvest_dawn",
+		"speaker": "小满",
+		"portrait": "xiaoman",
+		"summary": "引航灯亮起，接应的船靠岸。天光从东岸来。",
+		"text": "钟停了，引航灯朝海面转过去。东岸的船烧着自己的油，靠上没有检票口的码头。\n有人没能等到这一刻。小满把多出的那张船票放在灯下。\n海平线慢慢亮了。不是钟借来的光。\n‘这次不用交钱。’\n你摸到邮袋最里层。还有一张回执，没有寄件人。"
+	},
+	"undelivered": {
+		"title": "未投递",
+		"scene": "harvest_undelivered",
+		"speaker": "旁白",
+		"portrait": "",
+		"summary": "回执留在退件架上，借光钟仍照常记账。",
+		"text": "拒收回执没能抵达钟心。它被放回退件架，封口仍在。\n下一声钟响时，账房照常添了一行欠款。\n那一栏没有名字。纸背的手印，却和你的一样。"
+	}
 }
 
 var run: RefCounted
@@ -48,5 +77,6 @@ func character_records(id: String) -> Array[Dictionary]:
 func main_ending() -> Dictionary:
 	if run.data.status == "won":
 		return ENDINGS.get(run.data.get("journey", {}).get("ending", ""), ENDINGS.silence).duplicate()
-	return {"title": "灯路未尽", "scene": "harvest_night", "speaker": "旁白", "portrait": "",
-		"text": run.data.flags.get("failure_reason", "你的回执还没有送到。钟声从远处传来。")}
+	# Defeat and voluntary abandonment both leave the refusal undelivered.
+	# Keep the mechanical failure reason in the run record, outside the epilogue.
+	return ENDINGS.undelivered.duplicate()

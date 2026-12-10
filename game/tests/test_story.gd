@@ -35,6 +35,8 @@ func execute() -> void:
 	run.data.status = "exploring"
 	check_saved_story_migration(run)
 	check_endings_and_gates()
+	check_chosen_endings_with_full_side_route()
+	check_failed_journey_endings()
 	check_old_route_preserved()
 	for suffix in ["", ".bak", ".tmp"]:
 		DirAccess.remove_absolute(run.save_path + suffix)
@@ -61,11 +63,11 @@ func check_saved_story_migration(run: RefCounted) -> void:
 	expect(Journey.encounter(continued.data).scene == "harvest_night", "Resuming opens the harbor ruins")
 
 # Resolve real battle state deterministically; these are story-flow tests, not balance tests.
-func reach_core(side_choices: Array, beacon_result: String = "victory") -> RefCounted:
+func reach_stop(side_choices: Array, beacon_result: String = "victory", stop: int = 13) -> RefCounted:
 	var run := Run.new()
 	run.save_path = "user://harvest-route-test-%d.json" % OS.get_process_id()
 	run.new_run(41, "wayfarer", true)
-	while int(run.data.journey.step) < 13:
+	while int(run.data.journey.step) < stop:
 		var step: int = int(run.data.journey.step)
 		var id := Journey.node_id(run.data)
 		var index: int = side_choices[Journey.INTERLUDES.find(id)] if id in Journey.INTERLUDES else 0
@@ -90,7 +92,7 @@ func reach_core(side_choices: Array, beacon_result: String = "victory") -> RefCo
 
 func check_endings_and_gates() -> void:
 	for ending in [0, 1]:
-		var run := reach_core([1, 1, 1])
+		var run := reach_stop([1, 1, 1])
 		expect(not Journey.good_ending_ready(run.data) and Journey.encounter(run.data).choices[2].disabled,
 			"Skipping the girl leaves the beacon ending visibly unavailable")
 		expect(not Journey.choose(run, 13, 2).ok and Journey.current(run.data).is_empty(), "The model also rejects a locked ending")
@@ -102,7 +104,7 @@ func check_endings_and_gates() -> void:
 		expect(Journey.choose(run, 13, ending).ok and run.data.status == "won" and Journey.valid(run.data), "Both ordinary endings are reachable")
 		expect(run.load_game().ok and Story.new(run).main_ending().title == ["明天照常", "余夜"][ending], "Ordinary ending survives reload")
 		remove_test_save(file)
-	var retreat := reach_core([0, 0, 0], "retreat")
+	var retreat := reach_stop([0, 0, 0], "retreat")
 	expect(retreat.data.journey.side.lamp and retreat.data.journey.side.berth and not retreat.data.journey.side.reply
 		and not Journey.choose(retreat, 13, 2).ok, "Retreat preserves earlier keepsakes but earns no reply")
 	retreat.data.journey.side.reply = true
@@ -113,9 +115,50 @@ func check_endings_and_gates() -> void:
 	unearned.data.journey.side.lamp = true
 	expect(not Journey.valid(unearned.data), "A keepsake cannot be injected ahead of its encounter")
 	for skipped in [[1, 1, 1], [0, 1, 1], [0, 0, 1]]:
-		var run := reach_core(skipped)
+		var run := reach_stop(skipped)
 		expect(not Journey.good_ending_ready(run.data), "Every skipped stage leaves the good ending locked")
 		remove_test_save(run.save_path)
+
+func check_chosen_endings_with_full_side_route() -> void:
+	var run := reach_stop([0, 0, 0])
+	var before: Dictionary = run.data.duplicate(true)
+	var scenes: Array[String] = []
+	for choice in [0, 1, 2]:
+		run.data = before.duplicate(true)
+		expect(Journey.choose(run, 13, choice).ok and run.load_game().ok,
+			"Every final choice remains available with all three keepsakes")
+		var ending := Story.new(run).main_ending()
+		expect(ending.title == ["明天照常", "余夜", "天亮以后"][choice],
+			"Completing the side route does not override the explicitly chosen ending")
+		expect(not ending.summary.is_empty() and not ending.text.is_empty()
+			and ResourceLoader.exists("res://assets/story/%s.png" % ending.scene, "Texture2D"),
+			"The selected ending has its own text, summary and loadable artwork")
+		expect(ending.scene != "harvest_night" and ending.scene not in scenes,
+			"Final choices do not reuse the journey backdrop or each other's artwork")
+		scenes.append(ending.scene)
+	remove_test_save(run.save_path)
+
+func check_failed_journey_endings() -> void:
+	var run := reach_stop([1, 1, 1], "victory", 2)
+	expect(Journey.choose(run, 2, 0).ok, "The defeat test enters the first chapter boss")
+	var battle = preload("res://scripts/domain/chess_battle.gd").new()
+	expect(battle.begin(run, run.data.pending_battle, run.card_deck()).ok, "The actual boss battle starts")
+	battle.commanders[0].hp = 0
+	expect(battle._check_outcome() and battle.outcome == "defeat", "Losing the commander resolves defeat")
+	expect(run.load_game().ok and run.data.status == "failed", "The defeated journey survives reload")
+	var ending := Story.new(run).main_ending()
+	expect(ending.title == "未投递" and ending.scene == "harvest_undelivered"
+		and ending.text != run.data.flags.failure_reason and "钟" in ending.text,
+		"Defeat has a harbor epilogue rather than only the mechanical failure message")
+	expect(ResourceLoader.exists("res://assets/story/%s.png" % ending.scene, "Texture2D"),
+		"The defeat scene is loadable")
+	remove_test_save(run.save_path)
+	run.new_run(41, "wayfarer", true)
+	expect(Journey.abandon(run).ok and run.load_game().ok, "An abandoned journey survives reload")
+	ending = Story.new(run).main_ending()
+	expect(ending.title == "未投递" and "主动结束" in run.data.flags.failure_reason,
+		"Abandonment retains its own cause without claiming the hero died")
+	remove_test_save(run.save_path)
 
 func check_old_route_preserved() -> void:
 	var run := Run.new()

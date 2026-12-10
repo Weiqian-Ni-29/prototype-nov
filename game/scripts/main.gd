@@ -1503,8 +1503,7 @@ func _summary(screen: Vector2) -> void:
 	_text(box, "战斗 %d 场" % int(run.data.battles), 18)
 	if run.data.status == "failed":
 		_text(box, run.data.flags.get("failure_reason", "远征失败。"), 20, muted)
-	else:
-		_text(box, narrative.main_ending().title, 25, gold)
+	_text(box, narrative.main_ending().summary, 20, ink)
 	_button(box, "查看结局剧情", _ending_story)
 	_button(box, "角色", _show_character_codex)
 	_button(box, "返回主菜单", _to_menu)
