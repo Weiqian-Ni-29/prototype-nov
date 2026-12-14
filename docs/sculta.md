@@ -1,6 +1,6 @@
 # 《明日欠收》的立体场景
 
-交互地图采用 37° 正交斜俯视。点「全景」可以看整章，拖动或用方向键平移，滚轮缩放，空格回到邮差身边。点击冒汽的齿轮或发光的钟塔会触发局部声效。新远征有 22 关，已有 14 关存档继续原路线。两条路线共用四幅场景原画和地标模型。
+交互地图采用 37° 正交斜俯视。点「全景」可以看整章，点「观景」收起路标，拖动或用方向键平移，滚轮缩放，空格回到邮差身边。点击冒汽的齿轮或发光的钟塔会触发局部声效。新远征有 30 关，已有 14 关和 22 关存档继续原路线。
 
 ## 重建模型
 
@@ -16,7 +16,11 @@ git -C .local-tools/sculta checkout --detach ad920b892b0e4db71b7876c4367418a1d02
 ```powershell
 node tools/build_sculta.mjs
 node tools/atlas_sculta.mjs
+node tools/outposts_sculta.mjs
+node tools/district_sculta.mjs
 node tools/animate_sculta.mjs
+godot_console --headless --path game --import
+godot_console --path game --resolution 512x512 --audio-driver Dummy --script ../tools/render_patrols.gd
 godot_console --headless --path game --import
 ```
 
@@ -27,9 +31,12 @@ godot_console --headless --path game --import
 - 行旅版增加八个模型。旧滑翼 `skiff` 保留在素材库中，章节地图已停用。牌匣由 `dispenser` 和带 `feed` 动作的棘轮组成。铜边牌 `folio` 有 `deal`、`spread` 和 `unseal` 三段翻转。其余四件是角饰、链条与冷暖两款灯柱。连同初版模型共 49 个 GLB。
 - [atlas_sculta.mjs](../tools/atlas_sculta.mjs) 与主脚本共用 [sculta_shapes.mjs](../tools/sculta_shapes.mjs) 里的基础形体，另建 33 个 GLB，合计 82 个。可在脚本后加模型名做局部重建，如 `node tools/atlas_sculta.mjs whale_lock hull_market`。模型原点与朝向应与地图中的落脚点、转轴或缆索对齐。
 
+- [outposts_sculta.mjs](../tools/outposts_sculta.mjs) 为八个新站点增加 9 个地标部件。水轮坊的楼体和转轮分别导出。子午环绕独立支点旋转。
+- [district_sculta.mjs](../tools/district_sculta.mjs) 为 12 名巡卫建模，沿用三类关节结构和四个动作。[render_patrols.gd](../tools/render_patrols.gd) 从实战模型渲染头像。至此素材库共有 103 个 GLB。
+
 ## 从原画到场景
 
-四幅 [章节原画](../game/assets/atlas/) 用于对话和地图远景。地图的坐标范围为 1672 × 941，每米 48 像素。地面材质和 [atlas_wash.gdshader](../game/scripts/presentation/atlas_wash.gdshader) 使用同一正交投影。地标从画里取局部色调，前景主体和道路使用实体网格。滚轮缩放、拖动时，模型、插画和站牌随同一台相机移动。
+四幅 [章节原画](../game/assets/atlas/) 用于对话和地图远景。旧路线沿用 1672 × 941 的地图，新路线为 3344 × 1882。新路线中每个原画像素对应两个地图单位，道路、邮差与镜头按每米 48 个地图单位换算。地面材质和 [atlas_wash.gdshader](../game/scripts/presentation/atlas_wash.gdshader) 使用同一正交投影。地标从画里取局部色调，前景主体和道路使用实体网格。滚轮缩放、拖动时，模型、插画和站牌随同一台相机移动。
 
 | 章节 | 实体结构 | 运动 |
 | --- | --- | --- |

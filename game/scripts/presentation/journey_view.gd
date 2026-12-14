@@ -33,7 +33,7 @@ func setup(game: Node) -> void:
 		var width := Journey.span(journey)
 		var stage := step % width
 		var branch := 0 if chapter == 3 else Journey.roads(journey, chapter).find(journey.route[chapter * width + 1])
-		var focus := Trail.landmark(chapter, stage, branch, width == Journey.CHAPTER_LENGTH)
+		var focus := Trail.landmark(chapter, stage, branch, width)
 		var zoom := 1.0 if stage == 0 else 1.30 if Journey.BOSSES.has(Journey.node_id(run.data)) else 1.54
 
 		illustration.size = illustration.texture.get_size()
@@ -181,7 +181,9 @@ func setup(game: Node) -> void:
 			_line(game, actions, "商贩打开货箱。", 19, game.ink)
 			game._button(actions, "进入商店", game._shop_dialog).name = "JourneyEnter"
 		else:
-			_line(game, actions, "关口仍被守着。" if entry.kind == "boss" else "前路被拦住了。", 19, game.ink)
+			var enemies := Journey.battle_enemies(run.data, run.data.pending_battle)
+			var foe: Dictionary = preload("res://scripts/domain/catalog.gd").ENEMIES[enemies[0]]
+			_line(game, actions, foe.name + "  ·  " + foe.role, 19, game.ink)
 			game._button(actions, "准备战斗", game._show_encounter_intro).name = "JourneyEnter"
 
 func _frame_landmark(image: TextureRect, focus: Vector2, zoom: float) -> void:

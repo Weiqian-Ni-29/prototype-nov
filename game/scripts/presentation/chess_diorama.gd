@@ -63,6 +63,8 @@ func _settle(sq: int) -> void:
 	var piece: Piece = actors[sq]
 	piece.root.position = _anchor(sq)
 	piece.scale = minf(0.738,columns*0.19)
+	if piece.name in ["eclipse_elite", "anchor_elite", "founder_elite", "orchid_elite", "star_reader"]:
+		piece.scale *= .87
 	piece.body.scale = Vector3.ONE * piece.scale
 
 func _model(unit: Dictionary) -> String:
@@ -70,6 +72,9 @@ func _model(unit: Dictionary) -> String:
 	var kind: String = unit.get("enemy_art","")
 	if id == "hero":
 		return "courier"
+	for patrol in preload("res://scripts/domain/journey.gd").PATROLS:
+		if kind in patrol:
+			return kind
 	if kind in ["boar","lurker"]:
 		return "boar"
 	if kind in ["spider","swarm","hunter_elite"]:

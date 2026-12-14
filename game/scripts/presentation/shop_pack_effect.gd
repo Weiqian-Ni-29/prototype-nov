@@ -99,7 +99,7 @@ func _flight(center: Vector2, elapsed: float) -> void:
 		var eased := ease(phase, 0.57)
 		var target := targets[index]
 		var destination := target.get_center()
-		var here := center.lerp(destination, eased) - Vector2(0, sin(phase * PI) * 99)
+		var here := center.lerp(destination, eased) - Vector2(0, sin(phase * PI) * minf(99, size.y * 0.23))
 		var tile_size := target.size * lerpf(0.18, 1.0, eased)
 		var angle := clampf((destination.x - center.x) * 0.0014, -0.55, 0.55) * sin(phase * PI)
 		var alpha := smoothstep(0.0, 0.21, phase)

@@ -9,6 +9,7 @@ const vec = v => "("+v.map(x=>Number(x.toFixed(6))).join(",")+")";
 const list = arr => "["+arr.map(vec).join(",")+"]";
 
 async function animate(name, parts, clips) {
+  if (process.argv.length > 2 && !process.argv.slice(2).includes(name)) return;
   const doc = {asset:{version:"2.0",generator:"Sculta + animate_sculta.mjs"},scene:0,
     scenes:[{nodes:[0]}], nodes:[{name:"Root", children:[]}], animations:[], meshes:[],
     materials:[],buffers:[{byteLength:0}],bufferViews:[],accessors:[]};
@@ -124,7 +125,9 @@ await animate("skiff",[["Hull","skiff_body"],["Port","port_body"],["Starboard","
 ]);
 
 // A shared armature for the other travelers. These rigs carry a glowing seal.
-for(const id of ["marshal","jadeguard","apothecary","watchman","regent","scout"]){
+for(const id of ["marshal","jadeguard","apothecary","watchman","regent","scout",
+  "tide_scout","anchor_elite","moss_doctor","cliff_runner","orchid_elite",
+  "brass_clerk","founder_elite","star_reader","eclipse_elite"]){
   await animate(id,[
     ["Body",id+"_body"],["LeftBoot","boot","Body"],["RightBoot","boot","Body"],
     ["LeftArm","gauntlet","Body"],["RightArm","gauntlet","Body"],["Lamp","orb","RightArm"]
@@ -154,8 +157,8 @@ await animate("feed",[["Cog","ratchet_body"]],[["feed",.27,t=>({
   Cog:[[0,0,0],[0,135*(1-(1-t)**3),0]]
 })]]);
 
-for (const id of ["boar","crawler"]) {
-  const limbs=[],legs=id==="boar"?2:4;
+for (const id of ["boar","crawler","dock_crab","coal_beetle","cloud_hound"]) {
+  const limbs=[],legs=["boar","cloud_hound"].includes(id)?2:4;
   for(const k of [-1,1]) for(let i=0;i<legs;i++){
     const bone=(k<0?"Left":"Right")+i;
     limbs.push([bone,legs===2?"boot":k<0?"limb_left":"limb_right","Body"]);

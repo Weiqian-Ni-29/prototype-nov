@@ -314,12 +314,9 @@ func execute() -> void:
 		finish(test_save)
 		return
 	if "--journey-only" in OS.get_cmdline_user_args():
-		game._begin_opening_story()
+		game._prepare()
 		await capture("story-opening")
 		await click_story_button("出发")
-		if game.modal_layer.has_node("CardOpening"):
-			await click_story_button("查看全部卡牌")
-		await click_story_button("踏上旅途")
 		await capture("journey-choice")
 		await capture_journey_reveal()
 		await capture_finale()
@@ -334,32 +331,17 @@ func execute() -> void:
 	await create_timer(1.0).timeout
 	await capture("01-menu")
 	await capture_maps()
-	game._begin_opening_story()
+	game._prepare()
 	await capture("story-opening")
-	expect(story_page() == Vector2i(1, 1), "The opening fits on one screen")
-	var history_button = game.modal_layer.find_child("StoryHistoryButton", true, false) as Button
-	expect(history_button != null and history_button.icon != null and history_button.text.is_empty(),
-		"History is presented as an icon in the rendered header")
-	if history_button != null:
-		await click_at(history_button.get_global_rect().get_center())
-	expect(game.modal_layer.has_node("StoryHistory/HistoryPanel"), "Story history opens over the village illustration")
-	await capture("story-dialogue-history")
-	await click_story_button("关闭")
-	await click_story_button("出发")
-	expect(game.modal_layer.has_node("StoryRewards"), "The village departure shows the starter deck reward")
-	if game.modal_layer.has_node("CardOpening"):
-		await create_timer(1.92).timeout
-		await capture("opening-pack")
-		await click_story_button("查看全部卡牌")
-	await capture("story-starter-deck-reward")
-	await click_story_button("查看卡组")
+	await click_story_button("调整卡组")
 	await capture("story-starter-deck-editor")
 	await click_story_button("试抽")
 	await create_timer(1.45).timeout
 	await capture("opening-trial")
 	await click_story_button("返回卡组")
-	await click_story_button("返回奖励")
-	await click_story_button("踏上旅途")
+	await click_story_button("返回整装")
+	await click_story_button("出发")
+	expect(game.ui.has_node("JourneyScreen") and game.modal_layer.get_child_count() == 0, "Step straight into the first stop")
 	await capture("journey-choice")
 	game._close_modal()
 	game._show_opening(menu_state)
@@ -500,7 +482,15 @@ func capture_board_layout() -> void:
 	expect(not view.flight_table.leaves.is_empty(), "Opening cards travel on the 3D card table")
 	await capture("atlas-deal")
 	await create_timer(0.75).timeout
-	for model in ["courier","jadeguard","watchman","marshal","apothecary","regent","scout","boar","crawler"]:
+	var models := ["courier","jadeguard","watchman","marshal","apothecary","regent","scout","boar","crawler"]
+	for group in Journey.PATROLS:
+		models.append_array(group)
+		for id in group:
+			var unit := Chess.enemy_definition(game.run,id,true,2)
+			unit.leader = true
+			expect(view.stage._model(unit) == id and ResourceLoader.exists("res://assets/portraits/enemies/%s.png" % id),
+				"Unit uses its own model and portrait " + id)
+	for model in models:
 		var rig: Node3D = view.stage.scene_for(model)
 		var animator: AnimationPlayer = rig.get_node("AnimationPlayer")
 		for clip in ["idle","walk","strike","hurt"]:
@@ -552,6 +542,24 @@ func capture_board_layout() -> void:
 			await view.attack_effect.finished
 	root.size = original_size
 	game.combat = null
+	for chapter in 4:
+		game.run.new_run(41,"wayfarer",true)
+		var route: Dictionary = game.run.data.journey
+		route.step = route.route.find(Journey.OUTPOSTS[chapter][0])
+		route.history.resize(route.step)
+		expect(Journey.choose(game.run, route.step, 2).ok, "Challenge the patrol's elite")
+		var patrol := Chess.new()
+		expect(patrol.begin(game.run,game.run.data.pending_battle,game.run.card_deck()).ok, "Local patrol battle starts")
+		for sq in [3,5]:
+			var id: String = Journey.PATROLS[chapter][0 if sq == 3 else 1]
+			patrol.board[sq] = patrol._piece(patrol.definition("foe:"+id),Chess.ENEMY)
+		game.combat = patrol
+		game._refresh()
+		await create_timer(1.2).timeout
+		for sq in [1,3,5]:
+			expect(game.chess_view.stage.actors[sq].name == patrol.board[sq].enemy_art, "Deployed patrol uses its own mesh")
+		await capture("patrol-" + Journey.DISTRICTS[chapter].art)
+		game.combat = null
 	game.reduce_chess_movement = previous_motion
 	game.set_process(was_processing)
 	game._show_opening(game.Screen.MENU)
@@ -571,8 +579,13 @@ func capture_maps() -> void:
 	await click_at(prep.options.coat[1].get_global_rect().get_center())
 	await click_at(prep.options.post[2].get_global_rect().get_center())
 	await click_at(prep.options.gift[2].get_global_rect().get_center())
+	await create_timer(1.83).timeout
 	await capture("departure-red")
-	await click_at(prep.find_child("SignTraveler",true,false).get_global_rect().get_center())
+	expect(prep.pack.table.leaves.size() == 5 and prep.pack.table.leaves[0].showing_front, "The inline parcel presents five modeled faces")
+	for control in prep.find_children("*", "Control", true, false):
+		if control is Button or control is Label:
+			expect(root.get_visible_rect().encloses(control.get_global_rect()), "Preparation fits " + control.name)
+	await click_at(prep.find_child("PreviewMap",true,false).get_global_rect().get_center())
 	await process_frame
 	await capture("atlas-intro")
 	var opening = game.modal_layer.get_node("RouteMap")
@@ -593,20 +606,20 @@ func capture_maps() -> void:
 	release.position = drag.position
 	root.push_input(release,true)
 	expect(opening.center.x > first_center.x and opening.center.y < first_center.y, "Drag pans both map axes")
-	var destination_point := Vector2(610,570)
+	var destination_point: Vector2 = Vector2(542,615) * opening.trail.units
 	var pier: Vector2 = opening.trail.walker
 	await click_at(opening.world.to_global(destination_point))
 	await create_timer(0.21).timeout
 	expect(opening.trail.walker == pier and not opening.trail.walking and opening.diorama.courier.current_animation == "idle",
 		"An empty water click leaves the courier on the pier")
-	var walk_to: Vector2 = opening.trail.paths[1].sample_baked(386)
+	var walk_to: Vector2 = opening.trail.paths[1].sample_baked(770)
 	await click_at(opening.world.to_global(walk_to))
 	await create_timer(0.46).timeout
 	await click_at(opening.world.to_global(destination_point))
 	expect(opening.diorama.courier.current_animation == "walk" and opening.trail.goal.distance_to(walk_to)<1,
 		"An off-bridge click cannot interrupt a walk")
 	await capture("atlas-footpath")
-	var reroute: Vector2 = opening.trail.paths[0].sample_baked(405)
+	var reroute: Vector2 = opening.trail.paths[0].sample_baked(780)
 	await click_at(opening.world.to_global(reroute))
 	var visited_pier := false
 	var walk_deadline := Time.get_ticks_msec()+5500
@@ -629,7 +642,8 @@ func capture_maps() -> void:
 		var atlas = game.modal_layer.get_node("RouteMap")
 		await process_frame
 		expect(atlas.chapter == chapter, "Atlas matches journey chapter")
-		expect(atlas.trail.stops.size() == (4 if chapter == 3 else 7), "Two more modeled landings in each district")
+		expect(atlas.trail.stops.size() == (6 if chapter == 3 else 9), "Two more modeled landings in each district")
+		expect(atlas.extent == Vector2(3344,1882), "The expanded world covers four times the old chart")
 		var monument: String = ["whale_lock", "lung_garden", "city_weighbeam", "astral_calendar"][chapter]
 		expect(atlas.diorama.space.has_node(monument) and atlas.diorama.painting.resource_path == Journey.scene_path(journey.step),
 			"Landmark and painted scenery agree with the story at " + monument)
@@ -642,16 +656,35 @@ func capture_maps() -> void:
 		await create_timer(0.5).timeout
 		expect(atlas.zoom < zoom and not atlas.center.is_equal_approx(before), "Overview pans away from the player and zooms out")
 		await capture("atlas-" + atlas.district.art)
+		var outposts: Array = [["slipway", "salt_stall"], ["echo_portal","mill_wheel"], ["bellows_tower","pour_station"], ["wind_gallery","meridian_ring"]][chapter]
+		for id in outposts:
+			expect(atlas.diorama.space.has_node(id), "Additional 3D landmark " + id)
+		var signs: Array[Rect2] = []
+		for pin in atlas.pins.values():
+			if not pin.visible:
+				continue
+			var rect: Rect2 = pin.get_global_rect()
+			expect(not signs.any(func(other): return rect.intersects(other)), "Overview pin has breathing room " + pin.text)
+			signs.append(rect)
 		for mark in atlas.trail.stops:
 			var projected: Vector2 = atlas.diorama.camera.unproject_position(atlas.diorama.deck(mark))
 			expect(projected.distance_to(atlas.world.to_global(mark)-atlas.global_position)<2,
 				"Projected landing aligns with route marker")
 		expect(atlas.diorama.courier.current_animation == "idle", "Courier idles on the landing")
+		var spot: Vector2 = atlas.trail.walker
+		await click_at(atlas.scenic_button.get_global_rect().get_center())
+		await create_timer(0.54).timeout
+		expect(atlas.scenic and not atlas.trail.visible and not atlas.confirm.is_visible_in_tree()
+			and atlas.pins.values().all(func(pin): return not pin.visible), "The scenic view clears routes, labels and footer")
+		await capture("landscape-" + atlas.district.art)
+		await click_at(atlas.scenic_button.get_global_rect().get_center())
+		await create_timer(0.47).timeout
+		expect(not atlas.scenic and atlas.trail.walker == spot and atlas.confirm.is_visible_in_tree(), "Back from scenery without moving")
 		if chapter == 0:
 			var weather = atlas.weather
-			await click_at(atlas.world.to_global(weather.VENTS[chapter]))
+			await click_at(weather.to_global(weather.VENTS[chapter]))
 			expect(weather.steam > 0.0 and weather.voices.steam.playing, "The visible valve releases steam and plays the local cue")
-			await click_at(atlas.world.to_global(weather.BELLS[chapter]))
+			await click_at(weather.to_global(weather.BELLS[chapter]))
 			expect(weather.ringing > 0.0 and weather.voices.bell.playing, "Clicking the beacon rings the bell")
 		atlas._locate()
 		await create_timer(0.3).timeout
@@ -663,7 +696,7 @@ func capture_maps() -> void:
 			await capture("atlas-fork-" + atlas.district.art)
 		if chapter == 0:
 			var initial: Vector2 = atlas.trail.walker
-			await click_at(atlas.world.to_global(atlas.trail.paths[0].sample_baked(410)))
+			await click_at(atlas.world.to_global(atlas.trail.paths[0].sample_baked(730)))
 			await create_timer(0.43).timeout
 			expect(atlas.trail.travel_path == 0 and atlas.trail.walker.distance_to(initial)>25, "Walk partway down the other branch")
 			await click_at(atlas.world.to_global(atlas.trail.stops[2]))
@@ -676,7 +709,7 @@ func capture_maps() -> void:
 			expect(atlas.trail.travel_path == 1 and atlas.trail.walker.distance_to(initial)>20.0, "Courier follows the selected path")
 			expect(atlas.diorama.courier.current_animation == "walk", "Travel switches to the walking clip")
 			await capture("atlas-walk")
-			var timeout := Time.get_ticks_msec()+5500
+			var timeout := Time.get_ticks_msec()+7500
 			while game.stage_transition and Time.get_ticks_msec() < timeout:
 				var door = game.modal_layer.get_parent().get_node_or_null("StageShutter")
 				if door and door.closure > 0.99:
@@ -716,7 +749,8 @@ func capture_maps() -> void:
 
 func capture_harvest() -> void:
 	game._close_modal()
-	game._begin_opening_story()
+	game._prepare()
+	await create_timer(1.84).timeout
 	await capture("harvest-prologue")
 	game._close_modal()
 	game._show_opening(game.Screen.MENU)

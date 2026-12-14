@@ -6,11 +6,12 @@ uniform float clock;
 uniform sampler2D painting : source_color, filter_linear_mipmap, repeat_disable;
 uniform vec3 ground : source_color;
 uniform vec2 projection;
+uniform float pixels_per_unit = 48.;
 varying vec2 chart;
 
 void vertex() {
 	vec3 world = (MODEL_MATRIX * vec4(VERTEX,1.0)).xyz;
-	chart = vec2(world.x, dot(world.zy, projection))*48.0 + vec2(836.,470.5);
+	chart = vec2(world.x, dot(world.zy, projection))*pixels_per_unit + vec2(836.,470.5);
 }
 float area(vec2 center, vec2 extent) {
 	return 1.0-smoothstep(.36,1.,length((chart-center)/extent));

@@ -15,10 +15,16 @@ const MANA_LIMIT = 10
 const ENEMY_DECK_SIZE = 12
 const COMMANDER_DEFEAT_SCORE = 1000000
 const ENEMY_SUPPORT_COSTS = {
+	"dock_crab": 3, "tide_scout": 3, "moss_doctor": 3, "cliff_runner": 2,
+	"coal_beetle": 3, "brass_clerk": 3, "star_reader": 3, "cloud_hound": 3,
 	"boar": 2, "archer": 3, "spider": 2, "lurker": 2, "furnace": 2, "canal": 2,
 	"swarm": 2, "apothecary": 3, "hunter_elite": 3, "furnace_elite": 3, "lamp_boss": 3,
 }
 const ENEMY_DECK_SPECIALTIES = {
+	"mooring": ["brace", "ice_spell", "ward"],
+	"orchid": ["ice_spell", "mend_spell", "bandage_card"],
+	"forge": ["ember_spell", "ember_spell", "blade"],
+	"eclipse": ["ice_spell", "ember_spell", "ice_spell"],
 	"guard": ["ward", "brace"],
 	"charge": ["pike", "ember_spell"],
 	"slow": ["ice_spell", "ward"],
@@ -272,18 +278,22 @@ static func enemy_definition(expedition: RefCounted, id: String, leader: bool = 
 	else:
 		hp = clampi(hp, 3, 6) + floori(tier / 2.0)
 		attack = clampi(attack, 2, 4)
-	var healer := id in ["apothecary", "doctor_su"]
+	var healing := int(source.get("remedy", 2 if id in ["apothecary", "doctor_su"] else 0))
+	var pace := int(source.get("pace", 1))
+	armor += int(source.get("shell", 0))
 	var movement := "横竖斜走一格。" if leader else "横竖走一格。"
+	if pace > 1:
+		movement = "横竖最多走两格。" + ("也能斜走一格。" if leader else "")
 	if reach == 2:
 		movement += "可沿无阻挡的直线攻击两格。"
-	if healer:
+	if healing > 0 and not leader:
 		movement += "落位时治疗相邻友方。"
 	var piece := {"name": source.name, "kind": "partner", "cost": 2, "portrait": actor_id if npc else "",
 		"enemy_art": "" if npc else id,
 		"story_portrait": {"war_god": "stamper", "laoguan": "laoguan", "doctor_su": "doctor_su", "councillor_wen": "councillor_wen"}.get(id, ""),
 		"attack_delivery": source.get("attack_delivery", "melee"),
 		"attack_projectile": "arrow" if id == "archer" or Cards.is_archer(source) else "energy",
-		"attack": attack, "hp": hp, "armor": armor, "move": 1, "range": reach, "heal": 2 if healer else 0,
+		"attack": attack, "hp": hp, "armor": armor, "move": pace, "range": reach, "heal": healing,
 		"diagonal": leader, "trait": movement}
 	Cards.balance_ranged(piece, leader)
 	if not leader:

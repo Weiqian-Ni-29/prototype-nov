@@ -32,7 +32,7 @@ const Packs = preload("res://scripts/domain/shop_packs.gd")
 const Lettering = preload("res://scripts/presentation/lettering.gd")
 const Sound = preload("res://scripts/presentation/sound.gd")
 const SETTINGS_PATH = "user://settings.cfg"
-enum Screen { MENU, OPENING_STORY, EXPEDITION }
+enum Screen { MENU, EXPEDITION }
 const LAMP_COIN_ICON = preload("res://assets/ui/lamp-coin.svg")
 const STORY_HISTORY_ICON = preload("res://assets/ui/story-history.svg")
 const STORY_MAIN_MENU_ICON = preload("res://assets/ui/story-main-menu.svg")
@@ -49,7 +49,6 @@ var chess_view: Control
 var selected_id = "hero"
 var chosen_seed = ""
 var stage_transition := false
-var opening_seed = 20261104
 var screen_state = Screen.MENU
 var battle_timer = 0.0
 var toast_text = ""
@@ -223,8 +222,6 @@ func _refresh() -> void:
 	if screen_state == Screen.MENU:
 		_menu(screen)
 		return
-	if screen_state == Screen.OPENING_STORY:
-		return
 	if combat != null:
 		_show_chess_view()
 		return
@@ -293,18 +290,24 @@ func _prepare(initial: Dictionary = {}) -> void:
 	departure_draft = initial.duplicate(true)
 	var sheet := Prep.new()
 	modal_layer.add_child(sheet)
-	sheet.setup(departure_draft,reduce_chess_movement)
+	var sample := _starter_sample(departure_draft)
+	sheet.setup(departure_draft, reduce_chess_movement, sample, sound)
 	sheet.cancelled.connect(_close_modal)
 	sheet.edit_cards.connect(_starter_editor)
-	sheet.signed.connect(func(draft):
+	sheet.signed.connect(_depart)
+	sheet.preview_map.connect(func(draft):
 		departure_draft = draft
 		_route_map(true))
 
-func _starter_editor(draft: Dictionary) -> void:
-	departure_draft = draft
+func _starter_sample(draft: Dictionary) -> RefCounted:
 	var sample := Run.new()
 	sample.new_run(_seed_value(),"wayfarer",true)
 	Traveler.apply_to(sample,draft)
+	return sample
+
+func _starter_editor(draft: Dictionary) -> void:
+	departure_draft = draft
+	var sample := _starter_sample(draft)
 	var editor := _new_deck_editor()
 	editor.get_parent().get_parent().name = "StarterEdit"
 	editor.setup(sample.data.actors,sample.card_deck(),false,"",sample,"返回整装",reduce_chess_movement)
@@ -323,46 +326,39 @@ func _route_map(selecting_map: bool = false) -> void:
 	modal_layer.add_child(atlas)
 	atlas.setup(self, selecting_map)
 
-func _begin_opening_story() -> void:
-	_close_modal()
-	story_history.clear()
-	_show_opening(Screen.OPENING_STORY)
-	opening_seed = randi() if chosen_seed.is_empty() else _seed_value()
-	_show_story(OpeningStory.TITLE, "阿墨", OpeningStory.DEPARTURE, Journey.scene_path(0), [_story_portrait("amo")],
-		[_node_option("depart", "出发")], func(_option: String): _start_new(), {"返回主菜单": _cancel_opening})
-
-func _cancel_opening() -> void:
-	_close_modal()
-	_show_opening(Screen.MENU)
+func _depart(draft: Dictionary) -> void:
+	if not modal_layer.has_node("DeparturePrep") and not modal_layer.has_node("RouteMap"):
+		return
+	_start_new(true, draft)
 
 func _seed_value() -> int:
 	if chosen_seed.is_empty():
 		return 20261104
 	return int(chosen_seed) if chosen_seed.is_valid_int() else hash(chosen_seed)
 
-func _start_new(use_journey: bool = true) -> void:
+func _start_new(use_journey: bool = true, draft: Dictionary = {}) -> void:
+	var previous: Dictionary = run.data
+	var previous_rng: int = run.rng.state
+	var previous_relic: String = run.prepared_relic
+	var value := randi() if not draft.is_empty() and chosen_seed.is_empty() else _seed_value()
+	run.new_run(value, "wayfarer", use_journey)
+	Traveler.apply_to(run, draft)
+	var saved: Dictionary = run.save_game()
+	if not saved.ok:
+		run.data = previous
+		run.rng.state = previous_rng
+		run.prepared_relic = previous_relic
+		_notice(saved.message, _prepare.bind(draft))
+		return
 	character_codex_state = {}
 	_close_modal()
-	var from_story: bool = screen_state == Screen.OPENING_STORY
-	if not from_story:
-		story_history.clear()
-	var value = opening_seed if from_story else _seed_value()
-	run.new_run(value, "wayfarer", use_journey)
-	if from_story:
-		Traveler.apply_to(run,departure_draft)
+	story_history.clear()
 	departure_draft = {}
 	combat = null
 	selected_id = "hero"
 	screen_state = Screen.EXPEDITION
 	toast_text = ""
-	if from_story:
-		run.data.pending_story_rewards = {"source": "阿墨", "kind": "starter_deck", "items": [], "initial_cards":run.card_deck()}
-	run.save_game()
 	_refresh()
-	if from_story:
-		_show_pending_story_rewards()
-		if not reduce_chess_movement:
-			_open_starter_pack()
 
 func _starter_receipt_cards() -> Array:
 	var original: Variant = run.data.get("pending_story_rewards", {}).get("initial_cards")

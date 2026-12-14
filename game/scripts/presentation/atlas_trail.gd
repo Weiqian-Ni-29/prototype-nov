@@ -5,6 +5,7 @@ const INK := Color("231c20")
 const GOLD := Color("ffd26a")
 const WALK_SPEED := 320.0
 const DECK_RADIUS := 23.0
+const Journey = preload("res://scripts/domain/journey.gd")
 const ROUTES := [
 	[
 		[153,829, 274,783, 393,702, 362,649, 313,619, 276,519, 321,473, 470,448],
@@ -62,7 +63,46 @@ const JUNCTIONS := [
 		[811,615, 890,575, 970,530, 1054,501, 1171,480, 1273,458, 1329,417, 1339,374],
 	],
 ]
-var extended: bool
+# Painting coordinates. The broad districts use two world units per pixel.
+# First the two approaches, then two paths into the new outpost, the route to
+# the old gate, a detour through the lower town, and the final crossing.
+const DISTRICT_WALKS := [
+	[
+		[470,448, 509,441, 594,421, 652,441, 678,498, 719,528],
+		[702,708, 761,694, 788,649, 763,608, 708,569, 719,528],
+		[719,528, 763,502, 807,518, 823,562, 865,604],
+		[865,604, 917,630, 965,659, 1046,647, 1108,617, 1202,605],
+		[1202,605, 1272,590, 1349,604, 1416,644, 1394,664],
+		[1394,664, 1322,689, 1282,734, 1202,754, 1176,801],
+		[1176,801, 1271,818, 1395,781, 1495,736, 1478,679, 1518,627, 1560,555],
+	],
+	[
+		[1186,279, 1106,301, 1062,345, 1033,370, 979,390],
+		[984,680, 863,635, 835,561, 766,536, 795,492, 911,461, 979,390],
+		[979,390, 922,387, 868,370, 839,386, 777,425],
+		[777,425, 704,408, 626,415, 579,399, 524,404],
+		[524,404, 430,431, 334,482, 365,521, 318,571],
+		[318,571, 377,585, 449,615, 503,680, 480,732],
+		[480,732, 390,693, 317,682, 267,702, 192,710],
+	],
+	[
+		[561,364, 672,350, 760,379, 719,419, 724,456],
+		[671,740, 792,690, 800,601, 739,553, 759,496, 724,456],
+		[724,456, 782,432, 844,464, 863,508, 921,526],
+		[921,526, 988,488, 1055,497, 1110,518, 1199,518],
+		[1199,518, 1300,525, 1413,488, 1367,555, 1443,592],
+		[1443,592, 1401,629, 1286,636, 1227,684, 1171,718],
+		[1171,718, 1241,753, 1334,731, 1391,759, 1498,699, 1559,612],
+	],
+	[
+		[117,820, 182,806, 210,743, 270,701, 346,684],
+		[346,684, 416,701, 481,684, 556,662, 631,646],
+		[631,646, 695,635, 767,636, 822,605, 878,582],
+		[878,582, 935,547, 995,521, 1061,506, 1127,489],
+		[1127,489, 1198,478, 1273,458, 1329,417, 1339,374],
+	],
+]
+var units := 1.0
 var forked: bool
 var paths: Array[Curve2D] = []
 var stops: Array[Vector2] = []
@@ -89,38 +129,39 @@ var weather: Node2D
 var goal := Vector2.ZERO
 var heading := Vector2.RIGHT
 
-static func roads(chapter: int, longer: bool) -> Array:
-	if not longer:
+static func roads(chapter: int, width: int) -> Array:
+	if width == 4:
 		return ROUTES[chapter]
+	var spine: Array = DISTRICT_WALKS[chapter] if width == Journey.CHAPTER_LENGTH else JUNCTIONS[chapter]
 	if chapter == 3:
-		return JUNCTIONS[3]
-	return ROUTES[chapter].slice(0, 2) + JUNCTIONS[chapter] + [ROUTES[chapter].back()]
+		return spine
+	return ROUTES[chapter].slice(0, 2) + spine + [ROUTES[chapter].back()]
 
 # Frame the actual illustration above each landing in the conversation view.
-static func landmark(chapter: int, stage: int, branch: int, longer: bool) -> Vector2:
-	var chart := roads(chapter, longer)
+static func landmark(chapter: int, stage: int, branch: int, width: int) -> Vector2:
+	var chart := roads(chapter, width)
 	if stage == 0:
 		return Vector2(chart[0][0], chart[0][1] - 136)
-	if chapter == 3 and longer and stage == 2:
+	if chapter == 3 and stage == width - 4:
 		return Vector2(424, 389)
 	var index := stage - 1
 	if chapter < 3:
 		index = branch if stage == 1 else stage + 1
 	var path: Array = chart[index]
-	var gate := chapter < 3 and stage == (3 if longer else 2)
+	var gate := chapter < 3 and stage == width / 2.0
 	return Vector2(path[-2], path[-1] - (180 if gate else 116))
 
-func setup(chapter: int, stage: int, branch: int, air: Node2D, quiet: bool, longer: bool = true) -> void:
+func setup(chapter: int, stage: int, branch: int, air: Node2D, quiet: bool, width: int = Journey.CHAPTER_LENGTH) -> void:
 	local_step = stage
 	chosen = branch
 	weather = air
 	reduced = quiet
 	forked = chapter < 3
-	extended = longer
-	for coords in roads(chapter, extended):
+	units = 2.0 if width == Journey.CHAPTER_LENGTH else 1.0
+	for coords in roads(chapter, width):
 		var points := PackedVector2Array()
 		for p in range(0, coords.size(), 2):
-			points.append(Vector2(coords[p], coords[p + 1]))
+			points.append(Vector2(coords[p], coords[p + 1]) * units)
 		var curve := Curve2D.new()
 		curve.bake_interval = 4.0
 		for i in points.size():
@@ -228,7 +269,7 @@ func walk(delta: float) -> void:
 	var limit := goal_distance
 	if travel_path != goal_path:
 		limit = road.get_baked_length() if forward and not switching else 0.0
-	travel_distance = move_toward(travel_distance, limit, WALK_SPEED * minf(delta, 0.08))
+	travel_distance = move_toward(travel_distance, limit, WALK_SPEED * sqrt(units) * minf(delta, 0.08))
 	_step_to(road.sample_baked(travel_distance))
 	if travel_distance != limit:
 		return
@@ -250,7 +291,7 @@ func _step_to(next: Vector2) -> void:
 	walker = next
 	var foot := floori(stride / 82)
 	if last_foot != foot and not reduced:
-		weather.cue("step", walker, -9.0, 0.94 if foot % 2 else 1.08)
+		weather.cue("step", walker / units, -9.0, 0.94 if foot % 2 else 1.08)
 		last_foot = foot
 	queue_redraw()
 
@@ -269,12 +310,12 @@ func _draw() -> void:
 		if p.distance_to(walker) < 29:
 			continue
 		var live := i == focus_branch + 1 and focus_branch >= 0
-		var radius := 13.5 if active or live else 9.0
+		var radius := (13.5 if active or live else 9.0) * sqrt(units)
 		draw_circle(p, radius+4, INK, true, -1, true)
 		draw_circle(p, radius, GOLD if i <= current_point or live else Color("fff1d3"), true, -1, true)
 		draw_circle(p, radius-4, Color("b84429") if i > current_point else Color("205359"), true, -1, true)
 		if live:
-			draw_arc(p, 21+3*sin(time*4), 0, TAU, 44, GOLD, 2, true)
+			draw_arc(p, (21+3*sin(time*4))*sqrt(units), 0, TAU, 44, GOLD, 2*sqrt(units), true)
 	if walking:
 		draw_arc(goal,20+sin(time*6)*4,0,TAU,44,INK,5,true)
 		draw_arc(goal,20+sin(time*6)*4,0,TAU,44,GOLD,2.5,true)
@@ -296,16 +337,17 @@ func _ribbon(index: int, visited: bool, active: bool) -> void:
 	_draw_run(run,visited,active)
 	if visited:
 		return
-	var pos := fposmod(time*25.0, 19.0) if active else 0.0
+	var width := sqrt(units)
+	var pos := fposmod(time*25.0, 19.0*width) if active else 0.0
 	while pos < length:
 		var color := GOLD if active else Color("fff2d2da")
 		if index == travel_path and pos < travel_distance:
 			color = Color("75ffe8")
 		var a := curve.sample_baked(pos)
-		var b := curve.sample_baked(minf(pos + (10 if active else 6), length))
+		var b := curve.sample_baked(minf(pos + (10 if active else 6)*width, length))
 		if a.distance_to(walker)>28 and b.distance_to(walker)>28:
-			draw_line(a, b, color, 4 if active else 3, true)
-		pos += 19
+			draw_line(a, b, color, (4 if active else 3)*width, true)
+		pos += 19*width
 	if active:
 		var tip := curve.sample_baked(length * 0.60)
 		if tip.distance_to(walker)<47:
@@ -319,6 +361,6 @@ func _ribbon(index: int, visited: bool, active: bool) -> void:
 func _draw_run(run: PackedVector2Array, visited: bool, active: bool) -> void:
 	if run.size()<2:
 		return
-	draw_polyline(run, Color("2c1824a9" if visited or active else "28172760"), 8.0 if active else 6.0, true)
+	draw_polyline(run, Color("2c1824a9" if visited or active else "28172780"), (8.0 if active else 6.0)*sqrt(units), true)
 	if visited:
-		draw_polyline(run, Color("49caba"), 3.5, true)
+		draw_polyline(run, Color("49caba"), 3.5*sqrt(units), true)

@@ -3,6 +3,7 @@ render_mode diffuse_lambert, specular_disabled;
 
 uniform sampler2D painting : source_color, filter_linear_mipmap, repeat_disable;
 uniform vec2 projection;
+uniform float pixels_per_unit = 48.;
 uniform float pigment;
 uniform bool brass;
 uniform bool cloud_ring;
@@ -12,7 +13,7 @@ void vertex() {
 	world = (MODEL_MATRIX * vec4(VERTEX,1.)).xyz;
 }
 void fragment() {
-	vec2 pixel = vec2(world.x,dot(world.zy,projection))*48.0+vec2(836.,470.5);
+	vec2 pixel = vec2(world.x,dot(world.zy,projection))*pixels_per_unit+vec2(836.,470.5);
 	vec2 uv = pixel/vec2(1672.,941.);
 	vec3 paint = texture(painting,uv).rgb;
 	vec3 wash = textureLod(painting,uv,4.).rgb;
@@ -23,7 +24,8 @@ void fragment() {
 	float line = pow(1.-clamp(dot(NORMAL,VIEW),0.,1.),3.);
 	float patina = sin(dot(world,vec3(1.3,6.2,2.7))+sin(world.y*4.+world.x*3.))*.06;
 	float grain = .037*sin(pixel.y*.917+sin(pixel.x*.055)) + fleck*.104;
-	vec3 color = mix(dye, wash, pigment) + (paint-wash)*.107;
+	float grain_detail = pixels_per_unit < 40. ? (.087 + pigment*.24) : .107;
+	vec3 color = mix(dye, wash, pigment) + (paint-wash)*grain_detail;
 	if (pigment>.8) { color = mix(dye,paint,pigment); }
 	vec3 ink = color*(1.01+patina+grain-.49*line);
 	ALBEDO = ink*.71;

@@ -54,6 +54,10 @@ func check_pools() -> void:
 
 const LEGACY := ["valley", "market", "gate", "girl_lamp", "ridge", "reedbed", "hospital", "girl_berth",
 	"camp", "foundry", "council", "girl_reply", "war_camp", "clock_core"]
+const LONG_ROUTE := ["valley", "market", "sluice", "gate", "tide_chain", "girl_lamp",
+	"ridge", "reedbed", "suspension", "hospital", "spring", "girl_berth",
+	"camp", "foundry", "hoist", "council", "smelter_row", "girl_reply",
+	"air_post", "proof_press", "war_camp", "clock_core"]
 
 func check_maps() -> void:
 	var seed_value := seed_for("chest", 2)
@@ -62,9 +66,9 @@ func check_maps() -> void:
 		run.new_run(seed_value, "wayfarer", true, map_id)
 		var planned: Array = run.data.journey.route.duplicate()
 		run.new_run(seed_value, "wayfarer", true, map_id)
-		expect(planned.size() == 22 and planned[3] == "gate" and planned[9] == "hospital"
-			and planned[15] == "council" and planned[20] == Journey.FINAL, "All four bosses follow the new approaches")
-		for pair_of_stops in Journey.EXTRA:
+		expect(planned.size() == 30 and planned[4] == "gate" and planned[12] == "hospital"
+			and planned[20] == "council" and planned[28] == Journey.FINAL, "All four bosses follow the new approaches")
+		for pair_of_stops in Journey.EXTRA + Journey.OUTPOSTS:
 			for station in pair_of_stops:
 				expect(planned.count(station) == 1 and Journey.ENCOUNTERS[station][3].size() == 3,
 					"Each new stop has a unique encounter and three choices: " + station)
@@ -300,7 +304,7 @@ func check_steps(trail: Trail, roads: Array, destination: Vector2) -> void:
 		var before := trail.walker
 		trail.walk(0.04)
 		var road := trail.paths[trail.travel_path]
-		on_deck = on_deck and before.distance_to(trail.walker) <= Trail.WALK_SPEED * 0.04 + 0.01 \
+		on_deck = on_deck and before.distance_to(trail.walker) <= Trail.WALK_SPEED * sqrt(trail.units) * 0.04 + 0.01 \
 			and road.get_closest_point(trail.walker).distance_to(trail.walker) < 0.05
 		if taken.back() != trail.travel_path:
 			taken.append(trail.travel_path)
@@ -308,21 +312,21 @@ func check_steps(trail: Trail, roads: Array, destination: Vector2) -> void:
 	expect(not trail.walking and trail.walker.distance_to(destination) < 0.1, "Arrive on foot at the exact target")
 
 func check_walks() -> void:
-	for longer in [true, false]:
+	for width in [8, 6, 4]:
 		for chapter in 4:
 			for branch in (2 if chapter < 3 else 1):
 				var trail := Trail.new()
-				trail.setup(chapter, 0, branch, null, true, longer)
+				trail.setup(chapter, 0, branch, null, true, width)
 				trail.focus_branch = branch
 				var origin := trail.walker
 				trail.explore(Vector2(640, 120), true)
-				if chapter < 3 or longer:
+				if chapter < 3 or width > 4:
 					trail.explore(trail.stops.back(), true)
 				trail.explore(trail.paths[0].sample_baked(110), false)
 				expect(not trail.walking and trail.walker == origin, "Water, locked roads and unsettled exits do not start travel")
 				if chapter < 3:
 					var other := 1 - branch
-					trail.explore(trail.paths[other].sample_baked(330), true)
+					trail.explore(trail.paths[other].sample_baked(330 * trail.units), true)
 					for tick in 16:
 						trail.walk(0.04)
 					var mid := trail.walker
@@ -331,10 +335,10 @@ func check_walks() -> void:
 					check_steps(trail, [other, branch], trail.stops[branch + 1])
 				trail.free()
 
-				var last := (5 if longer else 3) - (2 if chapter == 3 else 0)
+				var last: int = width - 1 - (2 if chapter == 3 else 0)
 				trail = Trail.new()
-				trail.setup(chapter, last, branch, null, true, longer)
-				var chain := [branch, branch+2, 4, 5, 6] if chapter < 3 else [0, 1, 2]
+				trail.setup(chapter, last, branch, null, true, width)
+				var chain := [branch, branch+2, 4, 5, 6, 7, 8] if chapter < 3 else [0, 1, 2, 3, 4]
 				chain.resize(last)
 				trail.explore(origin, false)
 				var reverse := chain.duplicate()
@@ -354,14 +358,13 @@ func finish_walk(game: Node, step: int) -> void:
 		atlas._process(0.05)
 	expect(not game.stage_transition and game.run.data.journey.step == step+1, "Only arrival advances to the next stop")
 
-func check_playable_route(game: Node, legacy: bool = false) -> void:
+func check_playable_route(game: Node, total: int = Journey.STOPS) -> void:
 	game.reduce_chess_movement = true
 	game._start_new()
 	var run: RefCounted = game.run
-	if legacy:
-		run.data.journey.route = LEGACY.duplicate()
+	if total != Journey.STOPS:
+		run.data.journey.route = LEGACY.duplicate() if total == Journey.LEGACY_STOPS else LONG_ROUTE.duplicate()
 		game._refresh()
-	var total := Journey.LEGACY_STOPS if legacy else Journey.STOPS
 	expect(run.data.journey.route.size() == total, "Correct route length")
 	var battle_count := 0
 	var boss_count := 0
@@ -482,7 +485,9 @@ func execute() -> void:
 	game.chosen_seed = str(seed_for("elite", 2))
 	check_playable_route(game)
 	check_good_ending(game.run)
-	check_playable_route(game, true)
+	check_playable_route(game, Journey.LONG_STOPS)
+	check_good_ending(game.run)
+	check_playable_route(game, Journey.LEGACY_STOPS)
 	check_good_ending(game.run)
 	game.queue_free()
 	await process_frame

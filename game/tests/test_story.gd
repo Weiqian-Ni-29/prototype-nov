@@ -5,6 +5,7 @@ const Catalog = preload("res://scripts/domain/catalog.gd")
 const Opening = preload("res://scripts/domain/opening_story.gd")
 const Story = preload("res://scripts/domain/narrative.gd")
 const Journey = preload("res://scripts/domain/journey.gd")
+const Chess = preload("res://scripts/domain/chess_battle.gd")
 var checks := 0
 var failures := 0
 
@@ -35,6 +36,7 @@ func execute() -> void:
 	run.data.status = "exploring"
 	check_saved_story_migration(run)
 	check_all_map_routes()
+	check_patrols()
 	check_endings_and_gates()
 	check_chosen_endings_with_full_side_route()
 	check_failed_journey_endings()
@@ -108,6 +110,41 @@ func check_all_map_routes() -> void:
 			expect(Journey.choose(run, Journey.STOPS - 1, 2).ok and run.load_game().ok and run.data.journey.ending == "dawn",
 				"All maps preserve the full beacon thread and dawn ending: " + map_id)
 
+func check_patrols() -> void:
+	var seen := {}
+	for chapter in 4:
+		for index in 2:
+			var place: String = Journey.OUTPOSTS[chapter][index]
+			var itinerary := Run.new()
+			itinerary.new_run(41,"wayfarer",true)
+			var step: int = itinerary.data.journey.route.find(place)
+			var run := reach_stop([1,1,1], "victory", step)
+			var before: Dictionary = run.data.duplicate(true)
+			var outcomes: Array = Journey.OUTCOMES[Journey.STATIONS[place][1]]
+			for i in 3:
+				run.data = before.duplicate(true)
+				expect(Journey.choose(run, step, i).ok and Journey.current(run.data).kind == outcomes[i]
+					and Journey.valid(run.data), "Declared outpost choice at " + place)
+				if outcomes[i] not in Journey.BATTLES:
+					continue
+				var group := Journey.battle_enemies(run.data, run.data.pending_battle)
+				var lead: String = group[0]
+				expect(not seen.has(lead) and lead in Journey.PATROLS[chapter], "A distinct local opponent leads " + place)
+				seen[lead] = true
+				expect(run.load_game().ok and Journey.battle_enemies(run.data, run.data.pending_battle) == group,
+					"Reload keeps " + lead)
+				var battle := Chess.new()
+				expect(battle.begin(run, run.data.pending_battle, run.card_deck()).ok and battle.commanders[1].enemy_art == lead,
+					"Battle starts with " + lead)
+				var deck: Array = battle.hands[1] + battle.piles[1]
+				expect(deck.size() == Chess.ENEMY_DECK_SIZE and deck.all(func(id): return not battle.definition(id).is_empty()),
+					"Every card resolves for " + lead)
+				expect(battle.end_turn(), "Pass to " + lead)
+				battle.enemy_turn()
+				expect(battle.turn == Chess.PLAYER or not battle.outcome.is_empty(), "Opponent finishes its turn")
+			remove_test_save(run.save_path)
+	expect(seen.size() == 12, "All twelve patrol leaders can be challenged")
+
 func check_endings_and_gates() -> void:
 	for ending in [0, 1]:
 		var run := reach_stop([1, 1, 1])
@@ -157,8 +194,8 @@ func check_chosen_endings_with_full_side_route() -> void:
 	remove_test_save(run.save_path)
 
 func check_failed_journey_endings() -> void:
-	var run := reach_stop([1, 1, 1], "victory", 3)
-	expect(Journey.choose(run, 3, 0).ok, "The defeat test enters the first chapter boss")
+	var run := reach_stop([1, 1, 1], "victory", 4)
+	expect(Journey.choose(run, 4, 0).ok, "The defeat test enters the first chapter boss")
 	var battle = preload("res://scripts/domain/chess_battle.gd").new()
 	expect(battle.begin(run, run.data.pending_battle, run.card_deck()).ok, "The actual boss battle starts")
 	battle.commanders[0].hp = 0

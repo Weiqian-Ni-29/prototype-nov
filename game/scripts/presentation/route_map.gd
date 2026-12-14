@@ -10,7 +10,7 @@ const Lettering = preload("res://scripts/presentation/lettering.gd")
 const PAPER := Color("fff2d6")
 const GOLD := Color("ffcf79")
 const INK := Color("0b2130")
-const EXTENT := Vector2(1672,941)
+const PAINTING := Vector2(1672,941)
 const MOODS := ["涨潮前，先穿过鲸口闸。", "沿着水声，向悬崖上的温室走。", "秤的一头是金子，另一头是整座城。", "云海之上，只剩最后一次投递。"]
 
 var game: Node
@@ -35,10 +35,16 @@ var controls: Array[Button] = []
 var confirm: Button
 var detail: Label
 var overview: Button
+var scenic_button: Button
+var scenic := false
+var hud: Array[Control] = []
+var saved_view: Vector3
 var zoom := 1.0
-var center := EXTENT*0.5
+var extent := PAINTING
+var center := PAINTING*0.5
 var target_zoom := 1.0
-var target_center := EXTENT*0.5
+var target_center := PAINTING*0.5
+var tail: Array
 var dragging := false
 var down := Vector2.ZERO
 var moved := false
@@ -57,6 +63,7 @@ func setup(host: Node, intro: bool) -> void:
 	chapter = Journey.chapter_index(step, journey)
 	local_step = step % width
 	chapter_size = width - 2 if chapter == 3 else width
+	tail = Journey.chapter_tail(chapter, width)
 	district = Journey.district(step, journey)
 	can_go = not departure and Journey.can_advance(game.run.data, step)
 	choosing = can_go and Journey.at_fork(step, journey)
@@ -80,7 +87,9 @@ func setup(host: Node, intro: bool) -> void:
 	trail = Trail.new()
 	trail.z_index = 1
 	world.add_child(trail)
-	trail.setup(chapter, local_step, branch, weather, game.reduce_chess_movement, width == Journey.CHAPTER_LENGTH)
+	trail.setup(chapter, local_step, branch, weather, game.reduce_chess_movement, width)
+	extent = PAINTING * trail.units
+	weather.scale = Vector2.ONE * trail.units
 	diorama.setup(chapter, trail, weather, game.reduce_chess_movement)
 	var profile: Dictionary = game.departure_draft if departure else game.run.data.get("traveler",{})
 	diorama.dress(diorama.walker,int(profile.get("coat",0)))
@@ -113,16 +122,15 @@ func setup(host: Node, intro: bool) -> void:
 	_transform_chart()
 
 func _stop_title(index: int) -> String:
-	if chapter == 3:
-		if trail.extended and index < 2:
-			return Journey.STATIONS[Journey.EXTRA[3][index]][0]
-		return district.landmarks[index - 2 if trail.extended else index]
-	if index == 1 or index == 2:
-		return Journey.STATIONS[options[index - 1]][0]
-	if trail.extended and index in [3, 5]:
-		return Journey.STATIONS[Journey.EXTRA[chapter][0 if index == 3 else 1]][0]
-	if index == 0:
+	if chapter < 3 and index == 0:
 		return district.landmarks[0]
+	if chapter < 3 and index in [1,2]:
+		return Journey.STATIONS[options[index - 1]][0]
+	var id: String = tail[index if chapter == 3 else index - 3]
+	if Journey.STATIONS.has(id):
+		return Journey.STATIONS[id][0]
+	if chapter == 3:
+		return district.landmarks[1 if id == "clock_core" else 0]
 	return district.landmarks[2 if index == trail.stops.size() - 1 else 1]
 
 func _shade() -> void:
@@ -131,11 +139,12 @@ func _shade() -> void:
 	pane.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	var fade := GradientTexture2D.new()
 	fade.gradient = Gradient.new()
-	fade.gradient.offsets = PackedFloat32Array([0.0,0.20,0.68,0.91,1.0])
+	fade.gradient.offsets = PackedFloat32Array([0.0,0.18,0.79,0.92,1.0])
 	fade.gradient.colors = PackedColorArray([Color("081326d9"), Color("08132600"), Color("08132600"), Color("071320e9"), Color("071320")])
 	fade.fill_to = Vector2(0,1)
 	pane.texture = fade
 	add_child(pane)
+	hud.append(pane)
 	pane.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
 func _label(owner: Control, text: String, size_pt: int, color: Color) -> Label:
@@ -160,6 +169,7 @@ func _header() -> void:
 	title.position = Vector2(54,30)
 	title.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(title)
+	hud.append(title)
 	var caption := "%s     /     %s     ·     %02d   —   %02d" % [district.chapter, district.sky, local_step+1, chapter_size]
 	_label(title,caption,17,GOLD)
 	Lettering.title(title, district.name, chapter)
@@ -168,19 +178,44 @@ func _header() -> void:
 	add_child(tools)
 	tools.add_theme_constant_override("separation",10)
 	tools.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	tools.offset_left = -391
+	tools.offset_left = -497
 	tools.offset_top = 41
 	tools.alignment = BoxContainer.ALIGNMENT_END
 	tools.offset_right = -45
-	_button(tools,"定位", _locate).name = "LocateCourier"
+	var locate := _button(tools,"定位", _locate)
+	locate.name = "LocateCourier"
 	overview = _button(tools,"全景", _overview)
 	overview.name = "MapOverview"
-	_button(tools,"返回整装" if departure else "返回旅途",back).name = "MapBack"
+	scenic_button = _button(tools,"观景", _toggle_scenery)
+	scenic_button.name = "Scenery"
+	var leave := _button(tools,"返回整装" if departure else "返回旅途",back)
+	leave.name = "MapBack"
+	hud.append_array([locate, overview, leave])
+
+func _toggle_scenery() -> void:
+	if following or game.stage_transition:
+		return
+	scenic = not scenic
+	for item in hud:
+		item.visible = not scenic
+	trail.visible = not scenic
+	scenic_button.text = "回行图" if scenic else "观景"
+	if scenic:
+		saved_view = Vector3(target_center.x, target_center.y, target_zoom)
+		target_center = extent * 0.5
+		target_zoom = _min_zoom()
+		scenic_button.grab_focus()
+	else:
+		target_center = Vector2(saved_view.x, saved_view.y)
+		target_zoom = clampf(saved_view.z, _min_zoom(), _min_zoom()*2.75*trail.units)
+		confirm.grab_focus()
+	_transform_chart()
 
 func _footer() -> void:
 	var bar := HBoxContainer.new()
 	bar.z_index = 2
 	add_child(bar)
+	hud.append(bar)
 	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	bar.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
 	bar.offset_left = 49
@@ -268,58 +303,72 @@ func _preview(index: int, move_focus: bool = true) -> void:
 		confirm.grab_focus()
 
 func _min_zoom() -> float:
-	return minf(size.x / EXTENT.x, (size.y - 108.0) / EXTENT.y)
+	if scenic:
+		return minf(size.x / extent.x, size.y / extent.y)
+	return minf(size.x / extent.x, (size.y - 108.0) / extent.y)
 
 func _normal_zoom() -> float:
-	return minf(_min_zoom()*2.55,maxf(size.x / EXTENT.x, size.y / EXTENT.y)*1.38)
+	return minf(_min_zoom()*2.55*trail.units,maxf(size.x / PAINTING.x, size.y / PAINTING.y)*(1.12 if trail.units > 1 else 1.38))
 
 func _resize_chart() -> void:
 	if trail == null:
 		return
-	target_zoom = clampf(target_zoom,_min_zoom(),_min_zoom()*2.75)
+	target_zoom = clampf(target_zoom,_min_zoom(),_min_zoom()*2.75*trail.units)
 	_transform_chart()
 
 func _locate() -> void:
 	target_center = trail.walker
 	target_zoom = _normal_zoom()
 	if choosing:
-		target_center = (trail.walker + trail.stops[1]+trail.stops[2])/3.0
-		target_zoom *= 0.93
+		var bounds := Rect2(trail.walker,Vector2.ZERO).expand(trail.stops[1]).expand(trail.stops[2])
+		target_center = bounds.get_center()
+		target_zoom = minf(target_zoom * 0.93, minf((size.x-168)/bounds.size.x, (size.y-332)/bounds.size.y))
 
 func _overview() -> void:
 	if is_equal_approx(target_zoom,_min_zoom()):
 		_locate()
 	else:
-		target_center = EXTENT * 0.5
+		target_center = extent * 0.5
 		target_zoom = _min_zoom()
 
 func _zoom_at(point: Vector2, factor: float) -> void:
 	var anchor := (point - world.position) / zoom
-	target_zoom = clampf(target_zoom * factor,_min_zoom(),_min_zoom()*2.75)
+	target_zoom = clampf(target_zoom * factor,_min_zoom(),_min_zoom()*2.75*trail.units)
 	target_center = anchor - (point - size * 0.5) / target_zoom
 
 func _transform_chart() -> void:
 	var half := _pan_limits(zoom)
-	center = center.clamp(half, EXTENT - half)
+	center = center.clamp(half, extent - half)
 	world.scale = Vector2.ONE * zoom
 	world.position = size * 0.5 - center * zoom
 	diorama.frame(center,zoom)
 	overview.text = "近看" if is_equal_approx(target_zoom,_min_zoom()) else "全景"
+	var occupied: Array[Rect2] = []
 	for i in pins:
 		var pin: Button = pins[i]
 		var point := world.position + trail.stops[i]*zoom
+		pin.visible = not scenic and not following and Rect2(Vector2(0,75),size-Vector2(0,194)).has_point(point)
+		if not pin.visible:
+			continue
 		var bottom_label: bool = i == trail.current_point or (chapter == 3 and i == trail.stops.size() - 1)
 		var y := 31.0 if bottom_label else -64.0
 		if point.y + y > size.y-162:
 			y = -(Trail.HEIGHT * zoom + 55.0) if i == trail.current_point else -66.0
 		if point.y+y < 105:
 			y = 31
-		pin.position = Vector2(clampf(point.x - pin.size.x*0.5,12,size.x-pin.size.x-12), point.y+y)
-		pin.visible = not following and Rect2(Vector2(0,75),size-Vector2(0,194)).has_point(point)
+		var x := clampf(point.x - pin.size.x*0.5,12,size.x-pin.size.x-12)
+		# At panorama scale adjacent docks can be closer than the sign width.
+		var rect := Rect2(Vector2(x,point.y+y),pin.size)
+		for other in occupied:
+			if rect.intersects(other):
+				var below := point.y + 23.0
+				rect.position.y = below if below + pin.size.y <= size.y - 139 and below > other.end.y else other.position.y-pin.size.y-7
+		pin.position = rect.position
+		occupied.append(rect.grow(5))
 
 func _pan_limits(magnification: float) -> Vector2:
 	var room := smoothstep(_min_zoom(),_normal_zoom(),magnification)
-	return (size*0.5/magnification - Vector2(85,98)*room).min(EXTENT*0.5)
+	return (size*0.5/magnification - Vector2(85,98)*room).min(extent*0.5)
 
 func _process(delta: float) -> void:
 	if trail.walking:
@@ -341,7 +390,7 @@ func _process(delta: float) -> void:
 	var weight := 1.0 if dragging or game.reduce_chess_movement else 1.0 - exp(-12*delta)
 	zoom = lerpf(zoom,target_zoom,weight)
 	var bounds := _pan_limits(target_zoom)
-	target_center = target_center.clamp(bounds,EXTENT-bounds)
+	target_center = target_center.clamp(bounds,extent-bounds)
 	center = center.lerp(target_center,weight)
 	_transform_chart()
 
@@ -353,11 +402,12 @@ func _input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 	if event is InputEventKey and event.pressed:
 		match event.keycode:
+			KEY_H: _toggle_scenery()
 			KEY_SPACE, KEY_HOME: _locate()
 			KEY_EQUAL, KEY_KP_ADD: _zoom_at(size*0.5,1.22)
 			KEY_MINUS, KEY_KP_SUBTRACT: _zoom_at(size*0.5,1.0/1.22)
 			KEY_1, KEY_2:
-				if choosing:
+				if choosing and not scenic:
 					_preview(0 if event.keycode == KEY_1 else 1)
 			KEY_RIGHT, KEY_LEFT, KEY_DOWN, KEY_UP: pass
 			_: return
@@ -379,9 +429,10 @@ func _gui_input(event: InputEvent) -> void:
 					_pin_clicked(i)
 					return
 			var point: Vector2 = (event.position-world.position)/zoom
-			if point.distance_to(weather.bell_point())<85 or point.distance_to(weather.vent_point())<65:
-				weather.tap(point)
-			else:
+			var painted := point / trail.units
+			if painted.distance_to(weather.bell_point())<85 or painted.distance_to(weather.vent_point())<65:
+				weather.tap(painted)
+			elif not scenic:
 				trail.explore(point, departure or can_go)
 	elif event is InputEventMouseMotion and dragging:
 		moved = moved or event.position.distance_to(down) > 4.0
@@ -395,13 +446,15 @@ func _gui_input(event: InputEvent) -> void:
 
 func back() -> void:
 	if not following and not game.stage_transition:
-		if departure:
+		if scenic:
+			_toggle_scenery()
+		elif departure:
 			game._prepare(game.departure_draft)
 		else:
 			game._close_modal()
 
 func _travel() -> void:
-	if following or game.stage_transition:
+	if scenic or following or game.stage_transition:
 		return
 	trail.walk_to_stop(can_go)
 	following = true
@@ -417,7 +470,7 @@ func _travel() -> void:
 	detail.text = "去往  ·  " + destination
 	if game.reduce_chess_movement:
 		target_zoom = _min_zoom()
-		target_center = EXTENT * 0.5
+		target_center = extent * 0.5
 	else:
 		weather.release_steam()
 		target_zoom = _normal_zoom()*1.1
@@ -439,7 +492,7 @@ func _finish_walk() -> void:
 
 func _arrive() -> void:
 	if departure:
-		game._begin_opening_story()
+		game._depart(game.departure_draft)
 		return
 	game._advance_journey(step,selected if choosing else "")
 	if next_chapter and int(game.run.data.journey.step) == step+1:
