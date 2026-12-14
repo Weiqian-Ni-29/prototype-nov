@@ -67,7 +67,14 @@ func _synthesize(kind: String) -> AudioStreamWAV:
 		var t = float(i) / sample_rate
 		var envelope = sin(PI * t / duration) * exp(-t * 8.0)
 		var value = 0.0
-		if pack:
+		if kind == "deal_paper":
+			var scrape := noise.randf_range(-1.0,1.0)*0.31*exp(-t*18)
+			value = scrape + sin(TAU*1360.0*t)*0.25*exp(-t*59)
+			envelope = minf(1.0,t*1500)
+		elif kind == "deal_land":
+			value = sin(TAU*218.0*t)*0.46*exp(-t*34) + noise.randf_range(-0.11,0.11)*exp(-t*64)
+			envelope = minf(1.0,t*900)
+		elif pack:
 			value = _pack_sample(kind, t, duration, noise)
 			envelope = minf(1.0, t * 850.0)
 		elif impact:

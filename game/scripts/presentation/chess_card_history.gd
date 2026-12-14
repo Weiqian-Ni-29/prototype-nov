@@ -161,6 +161,7 @@ func _add_record(record: Dictionary) -> void:
 	match record.kind:
 		"card":
 			var card: Dictionary = record.card
+			button.accessibility_description = UI.Marks.description(card)
 			icon = UI.art(button, card, Vector2.ZERO)
 		"attack":
 			icon = Inventory.item_image(ATTACK_ICON)
@@ -216,6 +217,8 @@ func _show_record(button: Button, record: Dictionary, keyboard: bool) -> void:
 	_title.text = _record_title(record)
 	_release.visible = _pinned
 	UI.clear(_detail_body)
+	if record.kind == "card":
+		UI.label(_detail_body, UI.Marks.summary(record.card), 14, UI.GOLD, true)
 	for line in _detail_lines(record):
 		UI.label(_detail_body, line, 15, UI.INK, true)
 	_detail_scroll.scroll_vertical = 0

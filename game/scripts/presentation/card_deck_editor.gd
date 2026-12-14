@@ -5,12 +5,16 @@ signal cancelled
 
 const Relics = preload("res://scripts/domain/relic_catalog.gd")
 const Cards = preload("res://scripts/domain/card_catalog.gd")
+const Traveler = preload("res://scripts/domain/traveler.gd")
+const Courier = preload("res://scripts/presentation/courier_preview.gd")
 const UI = preload("res://scripts/presentation/card_ui.gd")
+const Art = preload("res://scripts/presentation/card_style.gd")
+const Opening = preload("res://scripts/presentation/card_opening.gd")
 const DetailView = preload("res://scripts/presentation/deck_card_detail.gd")
 const Transfer = preload("res://scripts/presentation/deck_card_transfer.gd")
 const COST_LABELS = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10+"]
 const CARD_SIZE := Vector2(160, 224)
-const CARD_GAP := 8
+const CARD_GAP := 12
 const WIDE_LAYOUT := 1100.0
 const DOUBLE_CLICK_TIME := 0.30
 const DRAG_THRESHOLD := 8
@@ -65,6 +69,11 @@ var pressed_card: CardButton
 var second_press := false
 var active_drag: CardDrag
 var drop_outline: Panel
+var audio_player: Node
+var practice: Button
+var available_only: Button
+var sort_order: Button
+var average: Label
 
 func setup(actors: Dictionary, current: Array, encounter: bool, opponent: String = "",
 		expedition: RefCounted = null, back_label: String = "", reduced_motion: bool = false) -> void:
@@ -84,12 +93,19 @@ func setup(actors: Dictionary, current: Array, encounter: bool, opponent: String
 	click_timer.timeout.connect(_show_pending_detail)
 	add_child(click_timer)
 	size_flags_vertical = Control.SIZE_EXPAND_FILL
-	add_theme_constant_override("separation", 12)
+	add_theme_constant_override("separation", 10)
 	var heading := HBoxContainer.new()
 	add_child(heading)
-	UI.label(heading, "卡组编辑", 29, UI.GOLD).size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	UI.label(heading, "洗牌后抽 3 张 · 之后每回合抽 1 张", 16, UI.MUTED)
-	UI.label(self, "单击查看大图 · 双击或拖拽增减卡牌", 14, UI.MUTED)
+	heading.add_theme_constant_override("separation",18)
+	UI.label(heading, "卡组编辑", 34, Art.GOLD)
+	var help := UI.label(heading, "单击看详情   ·   双击或拖拽增减卡牌", 16, Art.MIST)
+	help.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	help.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	UI.label(heading,"起手 3 张   ·   每回合抽 1 张",16,Art.PAPER).size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	practice = UI.button(heading,"试抽三张",_practice)
+	practice.name = "PracticeDraw"
+	practice.custom_minimum_size.x = 146
+	Art.primary(practice,22)
 	var body := HBoxContainer.new()
 	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	body.add_theme_constant_override("separation", 16)
@@ -101,6 +117,7 @@ func setup(actors: Dictionary, current: Array, encounter: bool, opponent: String
 	_build_collection(left)
 	var right := UI.panel(body)
 	var right_frame := right.get_parent() as Control
+	Art.panel(right_frame,11,Color("0a1720"))
 	_build_deck_panel(right, opponent, back_label)
 	resized.connect(_fit_columns.bind(right_frame))
 	_fit_columns(right_frame)
@@ -108,22 +125,51 @@ func setup(actors: Dictionary, current: Array, encounter: bool, opponent: String
 	_render_deck()
 	search.grab_focus()
 
+func _practice() -> void:
+	if deck.size() < Cards.OPENING_HAND or has_node("CardOpening"):
+		return
+	_clear_pending()
+	var spread := Opening.new()
+	add_child(spread)
+	spread.setup(deck,_card_state(),true,reduce_motion,audio_player)
+
 func _build_collection(left: VBoxContainer) -> void:
+	var header := HBoxContainer.new()
+	left.add_child(header)
+	header.add_theme_constant_override("separation",9)
 	var controls := HBoxContainer.new()
 	controls.add_theme_constant_override("separation", 8)
-	left.add_child(controls)
+	controls.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	header.add_child(controls)
 	count_label = UI.label(controls, "卡片收藏", 18, UI.GOLD)
 	search = LineEdit.new()
-	search.placeholder_text = "搜索卡名、效果或攻击类型"
+	search.placeholder_text = "搜索卡名、效果、攻击类型"
+	search.clear_button_enabled = true
+	search.add_theme_font_size_override("font_size",17)
+	search.add_theme_stylebox_override("normal",UI.box(Color("081923"),Color("38565d"),8,5))
+	search.add_theme_stylebox_override("focus",UI.box(Color("0a1c25"),Color("68a79b"),8,5))
 	search.accessibility_name = search.placeholder_text
 	search.custom_minimum_size.x = 150
 	search.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	search.text_changed.connect(func(_value): _filter())
 	controls.add_child(search)
+	available_only = UI.button(header,"可加入",_filter)
+	available_only.name = "OnlyAvailable"
+	available_only.toggle_mode = true
+	available_only.custom_minimum_size.x = 93
+	available_only.tooltip_text = "只显示还可以加入卡组的牌"
+	Art.button(available_only,17)
+	sort_order = UI.button(header,"费用 ↑",_filter)
+	sort_order.name = "SortByCost"
+	sort_order.toggle_mode = true
+	sort_order.custom_minimum_size.x = 89
+	sort_order.tooltip_text = "按费用从低到高排列，再点一次恢复收藏顺序"
+	Art.button(sort_order,17)
 	var filters := HBoxContainer.new()
 	left.add_child(filters)
 	for id in Cards.KINDS:
 		var button := UI.button(filters, Cards.KINDS[id], _select_kind.bind(id))
+		Art.button(button,18)
 		button.toggle_mode = true
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		type_buttons[id] = button
@@ -154,21 +200,33 @@ func _build_collection(left: VBoxContainer) -> void:
 		button.name = "CostFilter%d" % bucket
 		button.accessibility_name = "全部费用" if bucket == 0 else _cost_bucket_name(bucket - 1)
 		button.toggle_mode = true
-		button.custom_minimum_size.x = 42
+		Art.button(button,16)
+		button.custom_minimum_size.x = 38 if bucket>0 else 52
 		cost_buttons.append(button)
 	var spacer := costs.add_spacer(false)
 	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	UI.button(costs, "清空筛选", _clear_filters).name = "ClearCardFilters"
+	var clear := UI.button(costs, "清空筛选", _clear_filters)
+	clear.name = "ClearCardFilters"
+	clear.custom_minimum_size.x = 93
+	Art.button(clear,16)
 
 func _build_deck_panel(right: VBoxContainer, opponent: String, back_label: String) -> void:
 	var heading := HBoxContainer.new()
 	right.add_child(heading)
 	deck_title = UI.label(heading, "远征卡组", 21, UI.GOLD)
+	Art.title(deck_title,24)
 	deck_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	deck_title.focus_mode = Control.FOCUS_CLICK
 	total = UI.label(heading, "", 17, UI.GOLD)
 	total.name = "DeckCount"
-	_loadout(right, {"portrait": "hero"}, "无名客", "主战者 · 开局站场")
+	var profile: Dictionary = run_model.data.get("traveler", {}) if run_model != null else {}
+	var leader: String = run_model.actor("hero").name if run_model != null else "无名客"
+	var note := "主战者 · 开局站场"
+	if not profile.is_empty():
+		leader += "   ·   " + Traveler.POSTS[profile.post]
+		var stats := Traveler.stats(profile)
+		note = "%s    攻 %d   命 %d   甲 %d" % [Traveler.GIFTS[profile.gift], stats.x, stats.y, stats.z]
+	_loadout(right, {"coat": profile.get("coat", 0)}, leader, note)
 	if run_model != null and run_model.has_relic("life_seed"):
 		_loadout(right, {"icon": "life_seed"}, "生命之种", "己方战棋生命上限 +1")
 	if run_model != null and in_encounter:
@@ -197,13 +255,17 @@ func _build_deck_panel(right: VBoxContainer, opponent: String, back_label: Strin
 	right.add_child(actions)
 	var back := UI.button(actions, "返回远征" if back_label.is_empty() else back_label, func(): cancelled.emit())
 	back.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	Art.button(back)
 	done = UI.button(actions, "开始战斗" if in_encounter else "保存卡组", func(): completed.emit(deck.duplicate()))
 	done.name = "ConfirmCardDeck"
 	done.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	UI.accent(done)
+	Art.primary(done,20)
 
 func _build_cost_distribution(parent: VBoxContainer) -> void:
-	UI.label(parent, "费用分布", 16, UI.GOLD)
+	var caption := HBoxContainer.new()
+	parent.add_child(caption)
+	UI.label(caption, "费用分布", 17, Art.GOLD).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	average = UI.label(caption, "", 16, Art.JADE)
 	var chart := HBoxContainer.new()
 	chart.add_theme_constant_override("separation", 3)
 	parent.add_child(chart)
@@ -221,15 +283,16 @@ func _build_cost_distribution(parent: VBoxContainer) -> void:
 		bar.fill_mode = ProgressBar.FILL_BOTTOM_TO_TOP
 		bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		bar.custom_minimum_size = Vector2(14, 34)
-		bar.add_theme_stylebox_override("background", UI.box(Color("191f29"), Color("505867"), 0, 3))
-		bar.add_theme_stylebox_override("fill", UI.box(Color("667793"), Color("88bdb0"), 0, 3))
+		bar.add_theme_stylebox_override("background", UI.box(Color("112935"), Color("294953"), 0, 2))
+		var tint := Color("51c5ac") if index < 3 else Color("ce9951") if index < 6 else Color("c9633f")
+		bar.add_theme_stylebox_override("fill", UI.box(tint, tint.lightened(0.3), 0, 2))
 		column.add_child(bar)
 		cost_bars.append(bar)
 		UI.label(column, COST_LABELS[index], 13, UI.MUTED).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 
 func _fit_columns(right_frame: Control) -> void:
 	var wide := size.x >= WIDE_LAYOUT
-	right_frame.custom_minimum_size.x = 300 if wide else 240
+	right_frame.custom_minimum_size.x = 326 if wide else 275
 	grid.columns = 4 if wide else 3
 	_fit_card_width()
 
@@ -282,7 +345,12 @@ func _show_hint(message: String, tint: Color = UI.MUTED) -> void:
 func _loadout(parent: VBoxContainer, art: Dictionary, title: String, hint: String) -> void:
 	var row := HBoxContainer.new()
 	parent.add_child(row)
-	UI.art(row, art, Vector2(35, 39))
+	if art.has("coat"):
+		var portrait := Courier.new()
+		row.add_child(portrait)
+		portrait.setup_portrait(art.coat)
+	else:
+		UI.art(row, art, Vector2(35, 39))
 	var text := VBoxContainer.new()
 	row.add_child(text)
 	UI.label(text, title, 15, UI.GOLD)
@@ -299,6 +367,8 @@ func _select_cost(value: int) -> void:
 func _clear_filters() -> void:
 	kind = "all"
 	cost_filter = 0
+	available_only.set_pressed_no_signal(false)
+	sort_order.set_pressed_no_signal(false)
 	search.clear()
 	_filter()
 
@@ -317,13 +387,20 @@ func _filter() -> void:
 	var results: Array[String] = []
 	for id in available:
 		var card := Cards.owned_definition(id, _card_state())
+		if available_only.button_pressed and deck.count(id)>=Cards.limit(id,_card_state()):
+			continue
 		if (kind == "all" or card.kind == kind) \
 				and (cost_filter == 0 or cost_filter == _cost_bucket(card.cost)) \
-				and (query.is_empty() or query in ("%s %s %s" % [card.name, card.trait, Cards.card_attack_type(card)]).to_lower()):
+				and (query.is_empty() or query in UI.Marks.tooltip(card).to_lower()):
 			results.append(id)
+	if sort_order.button_pressed:
+		results.sort_custom(func(a,b):
+			var first := Cards.owned_definition(a,_card_state())
+			var second := Cards.owned_definition(b,_card_state())
+			return first.cost < second.cost if first.cost != second.cost else first.name < second.name)
 	if selected not in results:
 		selected = results[0] if not results.is_empty() else ""
-	count_label.text = "卡片收藏  %d 张" % results.size()
+	count_label.text = "收藏    %d / %d" % [results.size(),available.size()]
 	empty_collection.visible = results.is_empty()
 	UI.clear(grid)
 	for id in results:
@@ -336,9 +413,9 @@ func _add_tile(id: String) -> void:
 	button.custom_minimum_size = Vector2(card_width, CARD_SIZE.y)
 	button.toggle_mode = true
 	button.set_pressed_no_signal(id == selected)
-	var tint: Color = {"partner": Color("2d3542"), "weapon": Color("494033"), "armor": Color("494033"),
-		"accessory": Color("494033"), "spell": Color("3a4659")}[card.kind]
-	button.add_theme_stylebox_override("normal", UI.box(tint, Color("646f83")))
+	var tint := Color(Art.SHADES[card.kind])
+	button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	button.add_theme_stylebox_override("normal", UI.box(tint.darkened(0.48), Art.LINE))
 	button.add_theme_stylebox_override("hover", UI.box(tint.lightened(0.09), UI.GOLD))
 	var active := UI.box(tint.lightened(0.06), UI.GOLD)
 	active.set_border_width_all(2)
@@ -360,35 +437,72 @@ func _card_button(parent: Control, id: String, from_deck: bool) -> CardButton:
 
 func _render_tile_face(button: Button, id: String, card: Dictionary) -> void:
 	UI.clear(button)
-	UI.frame(button)
 	var content := VBoxContainer.new()
 	content.name = "Face"
-	UI.button_body(button, content, 8)
-	content.add_theme_constant_override("separation", 4)
-	var art := UI.art(content, card, Vector2(0, 132)) as TextureRect
+	UI.button_body(button, content, 6)
+	content.add_theme_constant_override("separation", 1)
+	var art := UI.card_art(content, card, Vector2(0, 89))
 	art.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	if card.has("portrait"):
-		art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-		art.clip_contents = true
+	var wash := TextureRect.new()
+	var fade := GradientTexture2D.new()
+	fade.gradient = Gradient.new()
+	fade.gradient.colors = PackedColorArray([Color("04142600"),Color("061723ee")])
+	fade.fill_from = Vector2(0,0.68)
+	fade.fill_to = Vector2(0,1)
+	wash.texture = fade
+	wash.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	wash.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	art.add_child(wash)
+	wash.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var badge := UI.cost_badge(art, card.cost)
-	badge.position = Vector2(3, 3)
-	UI.label(content, card.name, 17).text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	badge.position = Vector2(6, 6)
+	badge.custom_minimum_size = Vector2(36,36)
+	badge.add_theme_stylebox_override("panel",UI.box(Color("0f3646"),Art.GOLD,2,18))
+	badge.get_child(0).add_theme_font_size_override("font_size",21)
+	UI.card_tag(art, card, 15)
+	UI.card_stats(art, card)
+	var title := UI.label(content, card.name, 21,Art.PAPER)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	var effect := UI.card_effect(content, card, 15)
+	if not card.has("self_damage"):
+		effect.add_theme_color_override("font_color", Art.JADE)
 	var footer := HBoxContainer.new()
 	footer.name = "Status"
 	footer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	content.add_child(footer)
 	var category: String = Cards.KINDS[card.kind]
-	UI.label(footer, category, 14, UI.MUTED).size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	UI.label(footer, "", 14, UI.GOLD).name = "DeckCopies"
-	button.tooltip_text = "单击查看 %s · 双击加入" % card.name
+	var label := UI.label(footer," "+category,15,Art.MIST)
+	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var copies := UI.label(footer, "", 15, Art.GOLD)
+	copies.name = "DeckCopies"
+	copies.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var quick := UI.button(footer,"＋",_quick_change.bind(id))
+	quick.name = "QuickChange"
+	quick.custom_minimum_size = Vector2(34,28)
+	Art.button(quick,16)
+	UI.frame(button)
+	button.tooltip_text = UI.Marks.tooltip(card) + "\n单击查看详情 · 双击加入"
+	button.accessibility_description = UI.Marks.description(card)
 	_update_tile_quantity(button, id, card)
+
+func _quick_change(id: String) -> void:
+	var adding := deck.count(id)<Cards.limit(id,_card_state())
+	var source := _visible_card_rect(_tile(id))
+	_change_by_gesture(id,adding,source.get_center(),false)
 
 func _update_tile_quantity(button: Button, id: String, card: Dictionary) -> void:
 	var count := deck.count(id)
 	var limit := Cards.limit(id, _card_state())
 	var copies := button.get_node("Face/Status/DeckCopies") as Label
-	copies.text = "%d/%d" % [count, limit]
-	copies.add_theme_color_override("font_color", UI.ORANGE if count >= limit else UI.GOLD)
+	copies.text = "%d / %d" % [count, limit]
+	copies.add_theme_color_override("font_color", Art.JADE if count >= limit else Art.GOLD)
+	var quick := button.get_node("Face/Status/QuickChange") as Button
+	quick.text = "−" if count>=limit else "＋"
+	quick.tooltip_text = ("移除一张" if count>=limit else "加入一张")+card.name
+	quick.accessibility_name = quick.tooltip_text
+	quick.add_theme_color_override("font_color",UI.ORANGE if count>=limit else Art.JADE)
 	button.accessibility_name = "%s，%d 费，已入组 %d 张，上限 %d 张。查看详情" % [card.name, card.cost, count, limit]
 
 func _node_suffix(id: String) -> String:
@@ -454,17 +568,20 @@ func _finish_detail() -> void:
 func _render_detail() -> void:
 	var card := Cards.owned_definition(detail_id, _card_state())
 	detail.show_art(card)
+	UI.card_tag(detail.art, card, 18, 16)
 	detail.heading.text = card.name
 	UI.clear(detail.meta)
 	UI.clear(detail.description)
 	UI.clear(detail.actions)
 	UI.cost_badge(detail.meta, card.cost)
 	UI.label(detail.meta, Cards.KINDS[card.kind], 15, UI.MUTED)
-	if not Cards.card_attack_type(card).is_empty():
-		UI.attack_tag(detail.meta, card)
+	UI.label(detail.meta, UI.Marks.heading(card), 16, Art.JADE)
 	if card.kind == "partner":
 		UI.label(detail.description, Cards.stats(card), 16, UI.MUTED, true)
-	UI.label(detail.description, "卡牌效果", 16, UI.GOLD)
+	UI.label(detail.description, "卡牌效果 · " + UI.Marks.effect(card), 16, UI.GOLD, true)
+	var extra := UI.Marks.condition(card)
+	if not extra.is_empty():
+		UI.label(detail.description, extra, 15, UI.ORANGE, true)
 	UI.label(detail.description, card.trait, 17, UI.INK, true)
 	var copies := UI.label(detail.description, "", 15, UI.MUTED)
 	copies.name = "DetailCopies"
@@ -668,10 +785,14 @@ func _refresh_deck(id: String, added: bool) -> void:
 		detail.feedback.hide()
 	_update_detail_copies()
 	_render_deck()
+	if available_only.button_pressed:
+		_filter()
 	_show_hint("%s 1 张「%s」" % ["已加入" if added else "已移除", card.name], UI.GREEN)
 
 func _render_deck() -> void:
 	total.text = "%d 张" % deck.size()
+	practice.disabled = deck.size() < Cards.OPENING_HAND
+	practice.tooltip_text = "至少需要三张牌" if practice.disabled else "试抽不影响之后的牌序"
 	var missing := Cards.MIN_DECK_SIZE - deck.size()
 	guidance.text = "已满足出战条件 · 至少 %d 张" % Cards.MIN_DECK_SIZE
 	if missing > 0:
@@ -679,8 +800,11 @@ func _render_deck() -> void:
 	done.disabled = in_encounter and missing > 0
 	var scroll := deck_scroll.scroll_vertical
 	var counts := {}
+	var sum := 0
 	for id in deck:
+		sum += int(Cards.owned_definition(id,_card_state()).cost)
 		counts[id] = int(counts.get(id, 0)) + 1
+	average.text = "平均 %.1f 费" % (float(sum)/deck.size()) if deck.size() else "—"
 	var entries: Array[Dictionary] = []
 	for index in available.size():
 		var id := available[index]
@@ -725,6 +849,7 @@ func _add_deck_row(id: String) -> CardButton:
 	button.name = "Card"
 	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var remove := UI.button(entry, "−", _remove_card.bind(id))
+	Art.button(remove,20)
 	remove.name = "Remove_" + _node_suffix(id)
 	remove.custom_minimum_size.x = 32
 	remove.add_theme_color_override("font_color", UI.ORANGE)
@@ -733,7 +858,8 @@ func _add_deck_row(id: String) -> CardButton:
 
 func _update_deck_row(button: CardButton, card: Dictionary, count: int) -> void:
 	button.accessibility_name = "%s，%d 费，卡组中 %d 张。查看详情" % [card.name, card.cost, count]
-	button.tooltip_text = "单击查看 %s · 双击移除" % card.name
+	button.tooltip_text = UI.Marks.tooltip(card) + "\n单击查看详情 · 双击移除"
+	button.accessibility_description = UI.Marks.description(card)
 	var remove := button.get_parent().get_child(1) as Button
 	remove.accessibility_name = "移除一张%s" % card.name
 	remove.tooltip_text = remove.accessibility_name
@@ -743,13 +869,27 @@ func _update_deck_row(button: CardButton, card: Dictionary, count: int) -> void:
 		return
 	UI.clear(button)
 	button.set_meta("shown_name", card.name)
+	var tone := Color(Art.SHADES[card.kind])
+	button.add_theme_stylebox_override("normal",UI.box(tone.darkened(0.52),tone.lightened(0.12),0,4))
+	button.add_theme_stylebox_override("hover",UI.box(tone,Art.GOLD,0,4))
 	var row := HBoxContainer.new()
 	row.name = "Face"
+	button.custom_minimum_size.y = 52
 	UI.button_body(button, row, 4)
 	UI.cost_badge(row, card.cost)
 	var art := UI.art(row, card, Vector2(27, 28))
 	art.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	var title := UI.label(row, card.name, 15)
-	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var text := VBoxContainer.new()
+	text.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	text.alignment = BoxContainer.ALIGNMENT_CENTER
+	text.add_theme_constant_override("separation", 0)
+	row.add_child(text)
+	var title := UI.label(text, card.name, 15)
 	title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	UI.label(row, "×%d" % count, 15, UI.GOLD).name = "Copies"
+	var line := UI.label(text, UI.Marks.summary(card), 13, Art.JADE)
+	line.name = "CardSummary"
+	line.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	var amount := UI.label(row, "×%d" % count, 15, UI.GOLD)
+	amount.name = "Copies"
+	amount.size_flags_vertical = Control.SIZE_SHRINK_CENTER

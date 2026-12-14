@@ -4,8 +4,10 @@ const Main = preload("res://scenes/main.tscn")
 const Catalog = preload("res://scripts/domain/catalog.gd")
 const Journey = preload("res://scripts/domain/journey.gd")
 const Chess = preload("res://scripts/domain/chess_battle.gd")
+const Items = preload("res://scripts/domain/expedition_items.gd")
+const Lettering = preload("res://scripts/presentation/lettering.gd")
 var game: Node
-var destination = "res://../test-results/harvest-visuals"
+var destination = ProjectSettings.globalize_path("res://../test-results/harvest-visuals").simplify_path()
 var checks = 0
 var failed = false
 
@@ -292,6 +294,108 @@ func capture_journey_reveal() -> void:
 		expect(game.ui.find_child("JourneyChoice2", true, false) == null, "Revealing the result closes all choices.")
 		await capture("journey-revealed")
 
+func hover_at(point: Vector2) -> void:
+	var motion := InputEventMouseMotion.new()
+	motion.position = point
+	root.push_input(motion, true)
+
+func capture_choices() -> void:
+	var original: bool = game.reduce_chess_movement
+	game.reduce_chess_movement = false
+	game._start_new(true, {"coat": 0})
+	var route: Dictionary = game.run.data.journey
+	route.route[1] = "woods"
+	route.step = 1
+	route.history.append({"settled": true})
+	game._refresh()
+	await process_frame
+	var screen = game.ui.get_node("JourneyScreen")
+	var scene = screen.vignette
+	var first := screen.find_child("JourneyChoice0", true, false) as Button
+	var door := screen.find_child("JourneyChoice1", true, false) as Button
+	var wall := screen.find_child("JourneyChoice2", true, false) as Button
+	var before: Dictionary = game.run.data.duplicate(true)
+	hover_at(root.get_visible_rect().get_center())
+	if "--motion-sample" in OS.get_cmdline_user_args():
+		await sample_choices([first, door, wall])
+		game.reduce_chess_movement = original
+		game._show_opening(game.Screen.MENU)
+		await create_timer(0.5).timeout
+		return
+	await create_timer(0.9).timeout
+	expect(scene.actor == "courier" and scene.avatar.texture == game._story_portrait("courier")
+		and scene.house != null and scene.time > 0, "Unvoiced encounter stages the courier and the house")
+	var threshold: Vector2 = scene.house.to_global(Vector2(607, 696))
+	expect(threshold.x > scene.avatar.get_global_rect().end.x and threshold.y < first.get_global_rect().position.y,
+		"The lit door is visible between the courier and the action panel")
+	await capture("choice-woods")
+	first.grab_focus()
+	await create_timer(0.28).timeout
+	expect(scene.house.bread > 0.8, "Keyboard focus previews the sesame cake")
+	hover_at(door.get_global_rect().get_center())
+	await create_timer(0.32).timeout
+	expect(scene.house.door > 0.8 and scene.ribbons[1].heat > 0.8, "Hovering lights the correct doorway and choice")
+	await capture("choice-door")
+	hover_at(root.get_visible_rect().get_center())
+	await process_frame
+	expect(scene.selected == 0, "Leaving a hovered button restores the keyboard selection")
+	screen.set_reduced(true)
+	hover_at(wall.get_global_rect().get_center())
+	await process_frame
+	expect(not scene.is_processing() and not screen.weather.is_processing() and scene.house.wall == 1.0
+		and scene.look == Vector2.ZERO, "Reduced motion stops both layers and retains instant feedback")
+	expect(before == game.run.data, "Motion, focus and previews do not reveal or roll a result")
+	screen.set_reduced(false)
+	await click_at(first.get_global_rect().get_center())
+	await create_timer(0.42).timeout
+	var stamp := game.ui.find_child("ChoiceStamp", true, false) as Label
+	expect(game.ui.get_node("JourneyScreen").vignette == scene and scene.house.bread == 1.0,
+		"The same animated scene holds the selected prop while the result is read")
+	expect(route.history.size() == 2 and route.history[1].choice == 0 and stamp != null and stamp.modulate.a == 1.0,
+		"The selection settles once and leaves a visible seal")
+	await capture("choice-receipt")
+	for step in [15, 17, 24, 29]:
+		route.step = step
+		game.run.data.traveler.coat = step % 3 if step != 24 else 1
+		game._refresh()
+		await create_timer(0.9).timeout
+		screen = game.ui.get_node("JourneyScreen")
+		var passage := Journey.encounter(game.run.data)
+		var portrait: String = passage.portrait if not passage.portrait.is_empty() else "courier"
+		expect(screen.vignette.avatar.texture == game._story_portrait(portrait), "Portrait matches encounter " + portrait)
+		if portrait == "courier":
+			expect(screen.vignette.lighting.get_shader_parameter("coat") == game.run.data.traveler.coat, "Traveler coat is preserved")
+		for index in passage.choices.size():
+			var button := screen.find_child("JourneyChoice%d" % index, true, false) as Button
+			expect(button.disabled == passage.choices[index].disabled and button.tooltip_text == passage.choices[index].reason
+				and root.get_visible_rect().encloses(button.get_global_rect()), "Choice and restriction fit the viewport")
+			if button.disabled:
+				hover_at(button.get_global_rect().get_center())
+				await process_frame
+				expect(screen.vignette.selected != index, "A locked choice cannot light the scene")
+		await capture("choice-" + Journey.node_id(game.run.data))
+	game.reduce_chess_movement = original
+	game.run.new_run(41, "wayfarer", true)
+	game._show_opening(game.Screen.MENU)
+	# Let the audio mixer finish releasing the clock district before a
+	# stand-alone capture quits, even on a fast GPU.
+	await create_timer(0.25).timeout
+
+func sample_choices(buttons: Array) -> void:
+	# Optional frame sequence for reviewing motion with --fixed-fps 24.
+	var directory: String = destination.get_base_dir().path_join("choice-frames")
+	DirAccess.make_dir_recursive_absolute(directory)
+	var cues := {30: 0, 66: 1, 108: 2, 142: 0}
+	for frame in 216:
+		if cues.has(frame):
+			hover_at(buttons[cues[frame]].get_global_rect().get_center())
+		if frame == 168:
+			await click_at(buttons[0].get_global_rect().get_center())
+		await process_frame
+		RenderingServer.force_draw()
+		var pixels := root.get_texture().get_image()
+		expect(pixels.save_jpg(directory.path_join("scene-%03d.jpg" % frame), 0.95) == OK, "Rendered decision frame")
+
 func execute() -> void:
 	DirAccess.make_dir_recursive_absolute(destination)
 	game = Main.instantiate()
@@ -300,15 +404,41 @@ func execute() -> void:
 	var test_save = "user://visual-test-run-%d.json" % OS.get_process_id()
 	game.run.save_path = test_save
 	game.chosen_seed = "20261104"
+	if "--choices-only" in OS.get_cmdline_user_args():
+		await capture_choices()
+		finish(test_save)
+		return
+	if "--cards-only" in OS.get_cmdline_user_args():
+		game.reduce_chess_movement = true
+		game._prepare()
+		await create_timer(0.35).timeout
+		await capture("card-preparation")
+		await click_story_button("调整卡组")
+		await capture("story-starter-deck-editor")
+		await click_story_button("试抽")
+		await create_timer(0.3).timeout
+		await capture("opening-trial")
+		await click_story_button("返回卡组")
+		await click_story_button("返回整装")
+		await capture_board_layout()
+		finish(test_save)
+		return
+	if "--board-only" in OS.get_cmdline_user_args():
+		await capture_board_layout()
+		finish(test_save)
+		return
+	if "--maps-only" in OS.get_cmdline_user_args():
+		await capture_maps()
+		finish(test_save)
+		return
 	if "--harvest-only" in OS.get_cmdline_user_args():
 		await capture_harvest()
 		finish(test_save)
 		return
 	if "--journey-only" in OS.get_cmdline_user_args():
-		game._begin_opening_story()
+		game._prepare()
 		await capture("story-opening")
 		await click_story_button("出发")
-		await click_story_button("踏上旅途")
 		await capture("journey-choice")
 		await capture_journey_reveal()
 		await capture_finale()
@@ -322,24 +452,19 @@ func execute() -> void:
 	game._refresh()
 	await create_timer(1.0).timeout
 	await capture("01-menu")
-	game._begin_opening_story()
+	await capture_maps()
+	await capture_choices()
+	game._prepare()
 	await capture("story-opening")
-	expect(story_page() == Vector2i(1, 1), "The opening fits on one screen")
-	var history_button = game.modal_layer.find_child("StoryHistoryButton", true, false) as Button
-	expect(history_button != null and history_button.icon != null and history_button.text.is_empty(),
-		"History is presented as an icon in the rendered header")
-	if history_button != null:
-		await click_at(history_button.get_global_rect().get_center())
-	expect(game.modal_layer.has_node("StoryHistory/HistoryPanel"), "Story history opens over the village illustration")
-	await capture("story-dialogue-history")
-	await click_story_button("关闭")
-	await click_story_button("出发")
-	expect(game.modal_layer.has_node("StoryRewards"), "The village departure shows the starter deck reward")
-	await capture("story-starter-deck-reward")
-	await click_story_button("查看卡组")
+	await click_story_button("调整卡组")
 	await capture("story-starter-deck-editor")
-	await click_story_button("返回奖励")
-	await click_story_button("踏上旅途")
+	await click_story_button("试抽")
+	await create_timer(1.45).timeout
+	await capture("opening-trial")
+	await click_story_button("返回卡组")
+	await click_story_button("返回整装")
+	await click_story_button("出发")
+	expect(game.ui.has_node("JourneyScreen") and game.modal_layer.get_child_count() == 0, "Step straight into the first stop")
 	await capture("journey-choice")
 	game._close_modal()
 	game._show_opening(menu_state)
@@ -460,16 +585,336 @@ func finish(test_save: String) -> void:
 	print("VISUAL FIXTURES: %d checks; failed=%s; captures=%s" % [checks, failed, ProjectSettings.globalize_path(destination)])
 	quit(1 if failed else 0)
 
+func capture_board_layout() -> void:
+	var original_size := root.size
+	var previous_motion: bool = game.reduce_chess_movement
+	var was_processing: bool = game.is_processing()
+	game.reduce_chess_movement = false
+	game._start_new(false)
+	game.set_process(false)
+	var pos: String = game.run.actor("hero").position
+	game.run.data.tiles[pos].enemies = ["boar"]
+	var battle := Chess.new()
+	var pending := {"position": pos, "origin": pos, "npc": "", "ambush": false}
+	expect(battle.begin(game.run, pending, game.run.card_deck()).ok, "Window layout fixture starts combat")
+	battle.board[7] = battle._piece(battle.definition("foe:boar"), Chess.ENEMY)
+	game.combat = battle
+	game._refresh()
+	var view = game.chess_view
+	await create_timer(0.45).timeout
+	expect(not view.flight_table.leaves.is_empty(), "Opening cards travel on the 3D card table")
+	await capture("atlas-deal")
+	await create_timer(0.75).timeout
+	var models := ["courier","jadeguard","watchman","marshal","apothecary","regent","scout","boar","crawler"]
+	for group in Journey.PATROLS:
+		models.append_array(group)
+		for id in group:
+			var unit := Chess.enemy_definition(game.run,id,true,2)
+			unit.leader = true
+			expect(view.stage._model(unit) == id and ResourceLoader.exists("res://assets/portraits/enemies/%s.png" % id),
+				"Unit uses its own model and portrait " + id)
+	for model in models:
+		var rig: Node3D = view.stage.scene_for(model)
+		var animator: AnimationPlayer = rig.get_node("AnimationPlayer")
+		for clip in ["idle","walk","strike","hurt"]:
+			expect(animator.has_animation(clip) and animator.get_animation(clip).get_track_count()>=4,
+				"Articulated Sculta model %s has a %s action" % [model,clip])
+		rig.free()
+	var hero = view.stage.actors[10]
+	var opponent = view.stage.actors[7]
+	expect(hero.name == "courier" and opponent.name == "boar" and hero.player.is_playing()
+		and opponent.player.is_playing(), "Both sides use animated Sculta pieces")
+	var shoulder: Node3D = hero.body.find_child("RightArm",true,false)
+	var before := shoulder.rotation
+	await create_timer(0.15).timeout
+	expect(not shoulder.rotation.is_equal_approx(before), "Idle clip moves the courier's shoulder joint")
+	var digits := view.cells[10].get_node("Health").get_child(0) as Label
+	expect(digits.get_theme_font("font").base_font == Lettering.NUMBERS, "Combat badges use tabular-scale digits")
+	var sizes := {"wide": Vector2i(1280,720), "tall": Vector2i(960,800)}
+	for key in sizes:
+		root.size = sizes[key]
+		for pass_index in 5:
+			await process_frame
+		var area := root.get_visible_rect()
+		var dock: Rect2 = view.hand_dock.get_global_rect()
+		var grid: Rect2 = view.cells[0].get_parent().get_global_rect()
+		expect(area.encloses(grid) and grid.end.y < dock.position.y and is_equal_approx(dock.end.y,area.end.y-15),
+			"Hand follows the window bottom and stays clear of the board " + key)
+		expect(is_equal_approx(view.rail.get_global_rect().end.x,area.end.x-15) and view.end_turn_button.get_global_rect().end.y < dock.position.y,
+			"End Turn and navigation follow the right edge " + key)
+		expect(grid.get_center().distance_to(view.turn_banner.get_parent().get_global_rect().get_center()) < 2.0,
+			"Banner remains centered on the board " + key)
+		for sq in view.cells.size():
+			var projected: Vector2 = view.stage.camera.unproject_position(view.stage.tiles[sq].position)
+			var button: Vector2 = view.cells[sq].get_global_rect().get_center()
+			expect((projected + view.stage.global_position).distance_to(button)<2, "Projected tile aligns with button %s %d" % [key,sq])
+		await capture("atlas-board-" + key)
+		if key == "wide":
+			await click_at(view.cells[10].get_global_rect().get_center())
+			expect(hero.halo.visible and hero.player.speed_scale > 1, "A selected courier takes the ready pose")
+	await click_at(view.cells[7].get_global_rect().get_center())
+	var attack = view.attack_effect
+	expect(attack != null, "A legal hit starts the action animation")
+	if attack != null:
+		await attack.impact
+		await process_frame
+		expect(hero.player.assigned_animation == "strike" and opponent.player.assigned_animation == "hurt",
+			"Contact synchronizes the Sculta strike and recoil clips")
+		await capture("atlas-impact")
+		if view.attack_effect != null:
+			await view.attack_effect.finished
+	root.size = original_size
+	await capture_card_hand(view, battle)
+	game.combat = null
+	for chapter in 4:
+		game.run.new_run(41,"wayfarer",true)
+		var route: Dictionary = game.run.data.journey
+		route.step = route.route.find(Journey.OUTPOSTS[chapter][0])
+		route.history.resize(route.step)
+		expect(Journey.choose(game.run, route.step, 2).ok, "Challenge the patrol's elite")
+		var patrol := Chess.new()
+		expect(patrol.begin(game.run,game.run.data.pending_battle,game.run.card_deck()).ok, "Local patrol battle starts")
+		for sq in [3,5]:
+			var id: String = Journey.PATROLS[chapter][0 if sq == 3 else 1]
+			patrol.board[sq] = patrol._piece(patrol.definition("foe:"+id),Chess.ENEMY)
+		game.combat = patrol
+		game._refresh()
+		await create_timer(1.2).timeout
+		for sq in [1,3,5]:
+			expect(game.chess_view.stage.actors[sq].name == patrol.board[sq].enemy_art, "Deployed patrol uses its own mesh")
+		await capture("patrol-" + Journey.DISTRICTS[chapter].art)
+		game.combat = null
+	game.reduce_chess_movement = previous_motion
+	game.set_process(was_processing)
+	game._show_opening(game.Screen.MENU)
+	await process_frame
+
+func capture_card_hand(view: Control, battle: RefCounted) -> void:
+	# Only the visual fixture puts these specific cards together.
+	battle.hands[Chess.PLAYER] = ["oathguard", "lorne", "pike", "thin_frost", "mend_spell",
+		"deepwater_refuge", "temp:sidestep_spell", "coat"]
+	battle.draw_count = 0
+	view.render()
+	for tick in 4:
+		await process_frame
+	for button in view.hand_buttons:
+		var effect := button.find_child("CardEffect", true, false) as Label
+		var tag := button.find_child("CardTag", true, false) as Control
+		var cost := button.find_child("ManaCost", true, false) as Control
+		expect(tag != null and effect != null and not effect.text.is_empty(), "Hand always shows a type and effect")
+		if tag != null and effect != null:
+			expect(not tag.get_global_rect().intersects(cost.get_global_rect()), "Card type clears its cost")
+			expect(effect.size.x <= button.size.x - 10.0, "Effect fits the hand card")
+	await capture("card-hand")
+	view._hover_card(3)
+	await process_frame
+	await capture("card-hover")
+	view._unhover_card(3)
+	var coat := "gear:" + Items.add_gear(game.run.data, "ember_warden_armor", "common", "actor", "hero")
+	var charm := "gear:" + Items.add_gear(game.run.data, "lamp_charm", "legendary", "actor", "hero")
+	battle.hands[Chess.PLAYER] = ["eve", "highdrake", "temp:cup_card", "frost_tide", coat, charm]
+	view.render()
+	await process_frame
+	await capture("card-conditions")
+	for index in [2, 4, 5]:
+		var button: Button = view.hand_buttons[index]
+		var effect := button.find_child("CardEffect", true, false) as Label
+		expect(effect.get_line_count() == 2 and effect.size.x <= button.size.x - 16,
+			"Conditional effects fit on two lines " + button.accessibility_name)
+
+func capture_maps() -> void:
+	var original: bool = game.reduce_chess_movement
+	game.reduce_chess_movement = false
+	await capture("atlas-title")
+	var title := game.ui.find_child("PaintedTitle",true,false) as TextureRect
+	expect(title != null and title.texture == Lettering.TITLE and title.accessibility_name == "明日欠收",
+		"The painted title retains its accessible name")
+	game._prepare()
+	await process_frame
+	await capture("departure-prep")
+	var prep = game.modal_layer.get_node("DeparturePrep")
+	await click_at(prep.options.coat[1].get_global_rect().get_center())
+	await click_at(prep.options.post[2].get_global_rect().get_center())
+	await click_at(prep.options.gift[2].get_global_rect().get_center())
+	await create_timer(1.83).timeout
+	await capture("departure-red")
+	expect(prep.pack.table.leaves.size() == 5 and prep.pack.table.leaves[0].showing_front, "The inline parcel presents five modeled faces")
+	for control in prep.find_children("*", "Control", true, false):
+		if control is Button or control is Label:
+			expect(root.get_visible_rect().encloses(control.get_global_rect()), "Preparation fits " + control.name)
+	await click_at(prep.find_child("PreviewMap",true,false).get_global_rect().get_center())
+	await process_frame
+	await capture("atlas-intro")
+	var opening = game.modal_layer.get_node("RouteMap")
+	var first_center: Vector2 = opening.center
+	var origin := root.get_visible_rect().size * 0.5
+	var press := InputEventMouseButton.new()
+	press.button_index = MOUSE_BUTTON_LEFT
+	press.position = origin
+	press.pressed = true
+	root.push_input(press,true)
+	var drag := InputEventMouseMotion.new()
+	drag.relative = Vector2(-170,80)
+	drag.position = origin + drag.relative
+	drag.button_mask = MOUSE_BUTTON_MASK_LEFT
+	root.push_input(drag,true)
+	var release := InputEventMouseButton.new()
+	release.button_index = MOUSE_BUTTON_LEFT
+	release.position = drag.position
+	root.push_input(release,true)
+	expect(opening.center.x > first_center.x and opening.center.y < first_center.y, "Drag pans both map axes")
+	var destination_point: Vector2 = Vector2(542,615) * opening.trail.units
+	var pier: Vector2 = opening.trail.walker
+	await click_at(opening.world.to_global(destination_point))
+	await create_timer(0.21).timeout
+	expect(opening.trail.walker == pier and not opening.trail.walking and opening.diorama.courier.current_animation == "idle",
+		"An empty water click leaves the courier on the pier")
+	var walk_to: Vector2 = opening.trail.paths[1].sample_baked(770)
+	await click_at(opening.world.to_global(walk_to))
+	await create_timer(0.46).timeout
+	await click_at(opening.world.to_global(destination_point))
+	expect(opening.diorama.courier.current_animation == "walk" and opening.trail.goal.distance_to(walk_to)<1,
+		"An off-bridge click cannot interrupt a walk")
+	await capture("atlas-footpath")
+	var reroute: Vector2 = opening.trail.paths[0].sample_baked(780)
+	await click_at(opening.world.to_global(reroute))
+	var visited_pier := false
+	var walk_deadline := Time.get_ticks_msec()+5500
+	while opening.trail.walking and Time.get_ticks_msec() < walk_deadline:
+		visited_pier = visited_pier or opening.trail.walker.distance_to(pier)<1
+		await process_frame
+	expect(visited_pier and opening.trail.walker.distance_to(reroute)<1 and not opening.following,
+		"Changing the preview route walks back via the pier before taking the other bridge")
+	await capture("atlas-fork-return")
+	game._close_modal()
+	game.departure_draft = {}
+	game._start_new()
+	for chapter in 4:
+		game.run.new_run(41, "wayfarer", true)
+		var journey: Dictionary = game.run.data.journey
+		journey.step = chapter * Journey.CHAPTER_LENGTH
+		journey.history.resize(journey.step+1)
+		journey.history[journey.step] = {"settled":true}
+		game._route_map()
+		var atlas = game.modal_layer.get_node("RouteMap")
+		await process_frame
+		expect(atlas.chapter == chapter, "Atlas matches journey chapter")
+		expect(atlas.trail.stops.size() == (6 if chapter == 3 else 9), "Two more modeled landings in each district")
+		expect(atlas.extent == Vector2(3344,1882), "The expanded world covers four times the old chart")
+		var monument: String = ["whale_lock", "lung_garden", "city_weighbeam", "astral_calendar"][chapter]
+		expect(atlas.diorama.space.has_node(monument) and atlas.diorama.painting.resource_path == Journey.scene_path(journey.step),
+			"Landmark and painted scenery agree with the story at " + monument)
+		var caption := atlas.find_child("PaintedTitle",true,false) as TextureRect
+		expect(caption != null and caption.accessibility_name == atlas.district.name and caption.texture.region == Lettering.CHAPTER_ROWS[chapter],
+			"Each chapter displays its own painted wordmark")
+		var before: Vector2 = atlas.center
+		var zoom: float = atlas.zoom
+		atlas._overview()
+		await create_timer(0.5).timeout
+		expect(atlas.zoom < zoom and not atlas.center.is_equal_approx(before), "Overview pans away from the player and zooms out")
+		await capture("atlas-" + atlas.district.art)
+		var outposts: Array = [["slipway", "salt_stall"], ["echo_portal","mill_wheel"], ["bellows_tower","pour_station"], ["wind_gallery","meridian_ring"]][chapter]
+		for id in outposts:
+			expect(atlas.diorama.space.has_node(id), "Additional 3D landmark " + id)
+		var signs: Array[Rect2] = []
+		for pin in atlas.pins.values():
+			if not pin.visible:
+				continue
+			var rect: Rect2 = pin.get_global_rect()
+			expect(not signs.any(func(other): return rect.intersects(other)), "Overview pin has breathing room " + pin.text)
+			signs.append(rect)
+		for mark in atlas.trail.stops:
+			var projected: Vector2 = atlas.diorama.camera.unproject_position(atlas.diorama.deck(mark))
+			expect(projected.distance_to(atlas.world.to_global(mark)-atlas.global_position)<2,
+				"Projected landing aligns with route marker")
+		expect(atlas.diorama.courier.current_animation == "idle", "Courier idles on the landing")
+		var spot: Vector2 = atlas.trail.walker
+		await click_at(atlas.scenic_button.get_global_rect().get_center())
+		await create_timer(0.54).timeout
+		expect(atlas.scenic and not atlas.trail.visible and not atlas.confirm.is_visible_in_tree()
+			and atlas.pins.values().all(func(pin): return not pin.visible), "The scenic view clears routes, labels and footer")
+		await capture("landscape-" + atlas.district.art)
+		await click_at(atlas.scenic_button.get_global_rect().get_center())
+		await create_timer(0.47).timeout
+		expect(not atlas.scenic and atlas.trail.walker == spot and atlas.confirm.is_visible_in_tree(), "Back from scenery without moving")
+		if chapter == 0:
+			var weather = atlas.weather
+			await click_at(weather.to_global(weather.VENTS[chapter]))
+			expect(weather.steam > 0.0 and weather.voices.steam.playing, "The visible valve releases steam and plays the local cue")
+			await click_at(weather.to_global(weather.BELLS[chapter]))
+			expect(weather.ringing > 0.0 and weather.voices.bell.playing, "Clicking the beacon rings the bell")
+		atlas._locate()
+		await create_timer(0.3).timeout
+		if chapter < 3:
+			for branch in 2:
+				var road: String = atlas.options[branch]
+				await click_at(atlas.controls[branch].get_global_rect().get_center())
+				expect(atlas.selected == road, "Select road " + road)
+			await capture("atlas-fork-" + atlas.district.art)
+		if chapter == 0:
+			var initial: Vector2 = atlas.trail.walker
+			await click_at(atlas.world.to_global(atlas.trail.paths[0].sample_baked(730)))
+			await create_timer(0.43).timeout
+			expect(atlas.trail.travel_path == 0 and atlas.trail.walker.distance_to(initial)>25, "Walk partway down the other branch")
+			await click_at(atlas.world.to_global(atlas.trail.stops[2]))
+			var deadline_fork := Time.get_ticks_msec()+3000
+			while atlas.trail.travel_path == 0 and Time.get_ticks_msec() < deadline_fork:
+				await process_frame
+			expect(atlas.following and atlas.trail.walker.distance_to(initial)<1 and journey.step == 0,
+				"Confirming the other branch revisits the physical junction before advancing")
+			await create_timer(0.55).timeout
+			expect(atlas.trail.travel_path == 1 and atlas.trail.walker.distance_to(initial)>20.0, "Courier follows the selected path")
+			expect(atlas.diorama.courier.current_animation == "walk", "Travel switches to the walking clip")
+			await capture("atlas-walk")
+			var timeout := Time.get_ticks_msec()+7500
+			while game.stage_transition and Time.get_ticks_msec() < timeout:
+				var door = game.modal_layer.get_parent().get_node_or_null("StageShutter")
+				if door and door.closure > 0.99:
+					await capture("atlas-shutter")
+					break
+				await process_frame
+			await create_timer(1.12).timeout
+			expect(not game.stage_transition and game.run.data.journey.step == 1, "Gate opens on the chosen stage once")
+			await capture("atlas-arrival")
+			var heading := game.ui.find_child("JourneyStoryTitle",true,false) as Label
+			var passage := game.ui.find_child("JourneyStoryBody",true,false) as Label
+			expect(heading.get_theme_font("font").base_font == Lettering.BRUSH and passage.get_theme_font("font").base_font == Lettering.WRITING,
+				"Story headings and live dialogue use their respective brush and writing fonts")
+		game._close_modal()
+	var route: Dictionary = game.run.data.journey
+	route.step = 3 * Journey.CHAPTER_LENGTH - 1
+	route.history.resize(route.step + 1)
+	route.history[route.step] = {"settled":true}
+	game._route_map()
+	var exit_map = game.modal_layer.get_node("RouteMap")
+	await process_frame
+	await click_at(exit_map.confirm.get_global_rect().get_center())
+	var deadline := Time.get_ticks_msec()+5200
+	while game.stage_transition and Time.get_ticks_msec() < deadline:
+		await process_frame
+	var arrival = game.modal_layer.get_node_or_null("RouteMap")
+	expect(arrival != null and arrival.chapter == 3 and route.step == 3 * Journey.CHAPTER_LENGTH and not game.stage_transition,
+		"The shutters reopen on the next district and release the input lock")
+	if arrival != null:
+		await capture("atlas-next-chapter")
+		await click_at(arrival.confirm.get_global_rect().get_center())
+		await capture("atlas-clock-approach")
+	await capture_board_layout()
+	game.run.new_run(41, "wayfarer", true)
+	game.reduce_chess_movement = original
+	game._show_opening(game.Screen.MENU)
+
 func capture_harvest() -> void:
 	game._close_modal()
-	game._begin_opening_story()
+	game._prepare()
+	await create_timer(1.84).timeout
 	await capture("harvest-prologue")
 	game._close_modal()
 	game._show_opening(game.Screen.MENU)
 	game._start_new()
 	game.set_process(false)
 	var run = game.run
-	for id in ["gate", "hospital", "council", Journey.FINAL, "valley", "ridge", "camp", "girl_lamp", "girl_berth", "girl_reply", "clock_core"]:
+	for id in run.data.journey.route:
 		run.data.journey.step = run.data.journey.route.find(id)
 		game._refresh()
 		await capture("harvest-" + id)

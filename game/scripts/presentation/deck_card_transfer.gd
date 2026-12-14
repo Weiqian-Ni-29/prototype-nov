@@ -1,7 +1,7 @@
 extends Control
 
 const UI = preload("res://scripts/presentation/card_ui.gd")
-const FACE_SIZE := Vector2(86, 106)
+const FACE_SIZE := Vector2(110, 144)
 const ADD_LIGHT := Color("b4edc3")
 const REMOVE_LIGHT := Color("f5bd78")
 
@@ -28,11 +28,14 @@ static func card_face(card: Dictionary, light: Color, font: Font) -> PanelContai
 	var body := VBoxContainer.new()
 	body.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	panel.add_child(body)
-	UI.art(body, card, Vector2.ZERO).size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var image := UI.card_art(body, card)
+	image.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	UI.card_tag(image, card, 12, 1)
 	var caption := UI.label(body, card.name, 12, UI.INK)
 	caption.add_theme_font_override("font", font)
 	caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	caption.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	UI.card_effect(body, card, 12)
 	return panel
 
 func play(card: Dictionary, start: Vector2, destination: Rect2, adding: bool, dropped: bool, reduce_motion: bool) -> void:

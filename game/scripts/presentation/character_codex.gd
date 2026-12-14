@@ -464,11 +464,12 @@ func _equipment(id: String) -> void:
 	if not game.run.actor(id).joined:
 		game._text(details, "尚未加入远征队。", 16, game.muted)
 		return
-	game._text(details, "装备编入全队卡组，开战后可打给任意友方棋子。", 16)
+	game._text(details, "装备编入全队卡组。武器只能给攻击类型相符的友方棋子。", 16)
 	for uid in game.run.gear_owned("actor", id):
 		var item: Dictionary = game.run.data.gear_instances[uid]
 		var card := Gear.card(item)
 		game._text(details, card.name, 18, game.gold)
+		UI.label(details, UI.Marks.summary(card), 15, UI.GREEN, true)
 		game._text(details, card.trait, 15)
 	var manage: Button = game._button(footer, "管理装备牌", game._inventory_dialog.bind(id, 1), game.run.data.status != "exploring")
 	manage.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -476,6 +477,8 @@ func _equipment(id: String) -> void:
 func _piece(id: String) -> void:
 	var piece := Chess.commander_definition(game.run) if id == "hero" else Cards.definition(id)
 	game._text(details, "主战者 · 开局登场" if id == "hero" else "伙伴 · 部署至己方半场", 18, game.gold)
+	var summary := "%s · 射程%d格" % [Cards.attack_type(piece), piece.range] if id == "hero" else UI.Marks.summary(piece)
+	UI.label(details, summary, 16, UI.GREEN, true)
 	UI.label(details, Cards.stats(piece), 16, UI.MUTED, true)
 	game._text(details, piece.trait, 16)
 

@@ -2,6 +2,7 @@ extends Control
 ## Draws the sealed parcel, its rupture, and the card that takes center stage.
 
 const UI = preload("res://scripts/presentation/card_ui.gd")
+const Table = preload("res://scripts/presentation/card_table.gd")
 const BACK = preload("res://assets/ui/lantern-card-back-slate.png")
 const IMPACT = 0.48
 const OPEN_TIME = 1.76
@@ -20,13 +21,20 @@ var compact := false
 var drag_offset := Vector2.ZERO
 var targets: Array[Rect2] = []
 var icons: Array[Texture2D] = []
-var hero_art: Texture2D
-var hero_card := {}
+var table: Table
 var from_rect := Rect2()
 
 func _ready() -> void:
 	mouse_filter = MOUSE_FILTER_IGNORE
 	resized.connect(queue_redraw)
+
+func display_cards(faces: Array) -> void:
+	table = Table.new()
+	add_child(table)
+	table.setup()
+	for i in faces.size():
+		var clip := "unseal" if mode == "finale" else "spread" if faces[i].is_empty() else "deal"
+		table.add_leaf(i,faces[i],clip)
 
 func show_package(kind: String, small: bool = false) -> void:
 	mode = "sealed"
@@ -91,28 +99,26 @@ func _flight(center: Vector2, elapsed: float) -> void:
 		var eased := ease(phase, 0.57)
 		var target := targets[index]
 		var destination := target.get_center()
-		var here := center.lerp(destination, eased) - Vector2(0, sin(phase * PI) * 99)
+		var here := center.lerp(destination, eased) - Vector2(0, sin(phase * PI) * minf(99, size.y * 0.23))
 		var tile_size := target.size * lerpf(0.18, 1.0, eased)
 		var angle := clampf((destination.x - center.x) * 0.0014, -0.55, 0.55) * sin(phase * PI)
 		var alpha := smoothstep(0.0, 0.21, phase)
 		var tail := maxf(0.0, 1.0 - phase)
 		_light(here, Vector2(49, 103) * maxf(0.3, eased), GOLD, tail * 0.40)
 		draw_line(here, center.lerp(here, 0.61) + Vector2(0, 29), Color(GOLD, tail * 0.70), 2.8, true)
-		draw_set_transform(here, angle)
-		var rect := Rect2(-tile_size / 2.0, tile_size)
-		if type == "card":
-			draw_texture_rect(BACK, rect, false, Color(1, 1, 1, alpha))
-			draw_rect(rect, Color(GOLD, 0.65 * alpha), false, 1.7)
+		if type == "card" and table != null:
+			table.pose(index,here,tile_size.x,angle,phase)
 		elif index < icons.size() and icons[index] != null:
+			draw_set_transform(here, angle)
+			var rect := Rect2(-tile_size / 2.0, tile_size)
 			draw_texture_rect(icons[index], rect, false, Color(1, 1, 1, alpha))
-		draw_set_transform(Vector2.ZERO)
+			draw_set_transform(Vector2.ZERO)
 
 func _finale() -> void:
 	var center := Vector2(size.x * 0.5, size.y * 0.48)
 	var source := from_rect.get_center()
 	var enter := smoothstep(0.0, 0.33, age)
 	var back := smoothstep(1.02, FINALE_TIME, age)
-	var face := 1.0 - absf(cos(clampf((age - 0.29) / 0.26, 0.0, 1.0) * PI))
 	var here := source.lerp(center, enter * (1.0 - back))
 	var pulse := maxf(0.0, 1.0 - absf(age - 0.48) / 0.30)
 	var height := minf(size.y * 0.81, 300.0)
@@ -123,28 +129,8 @@ func _finale() -> void:
 	_sigil(center, minf(size.x * 0.44, 230.0), shade * 0.94, age * 0.72)
 	_eruption(center, age - FINALE_IMPACT, 0.86)
 	_embers(center, age - FINALE_IMPACT, 0.76, 44)
-	var turn := maxf(0.035, 1.0 - face)
-	draw_set_transform(here, sin(enter * PI) * -0.16 + pulse * 0.043, Vector2(turn, 1.0))
-	var rect := Rect2(-card_size / 2.0, card_size)
-	if age < FINALE_IMPACT:
-		draw_texture_rect(BACK, rect, false)
-	else:
-		draw_style_box(UI.box(Color("1b2330"), GOLD, 0, 6), rect)
-		var art_height := rect.size.y * 0.71
-		if hero_art != null:
-			var region := hero_art.get_size()
-			var desired := rect.size.x / art_height
-			var crop := Vector2(minf(region.x, region.y * desired), minf(region.y, region.x / desired))
-			draw_texture_rect_region(hero_art, Rect2(rect.position, Vector2(rect.size.x, art_height)),
-				Rect2((region - crop) / 2.0, crop))
-		var text_size := clampi(roundi(rect.size.x * 0.115), 14, 23)
-		var font: Font = get_theme_default_font()
-		draw_string(font, rect.position + Vector2(0, art_height + 20), "压轴 · %s · %d 费" % [hero_card.kind, hero_card.cost],
-			HORIZONTAL_ALIGNMENT_CENTER, rect.size.x, maxi(12, text_size - 4), GOLD)
-		draw_string(font, rect.position + Vector2(0, art_height + 20 + text_size), str(hero_card.name),
-			HORIZONTAL_ALIGNMENT_CENTER, rect.size.x, text_size, UI.INK)
-	draw_rect(rect, Color(GOLD, 0.83), false, 2.4)
-	draw_set_transform(Vector2.ZERO)
+	if table != null:
+		table.pose(0,here,card_size.x,sin(enter*PI)*-0.16+pulse*0.043,maxf(0,(age-0.205)/0.45))
 
 func _parcel(center: Vector2, dimensions: Vector2, tilt: float, opacity: float) -> void:
 	draw_set_transform(center, tilt)

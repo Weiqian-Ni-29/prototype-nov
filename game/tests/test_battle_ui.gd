@@ -4,6 +4,7 @@ const Main = preload("res://scenes/main.tscn")
 const Run = preload("res://scripts/domain/expedition.gd")
 const Chess = preload("res://scripts/domain/chess_battle.gd")
 const Cards = preload("res://scripts/domain/card_catalog.gd")
+const Marks = preload("res://scripts/presentation/card_marks.gd")
 const Gear = preload("res://scripts/domain/gear_catalog.gd")
 const Items = preload("res://scripts/domain/expedition_items.gd")
 const ChessView = preload("res://scripts/presentation/chess_battle_view.gd")
@@ -617,7 +618,11 @@ func check_mobility_spells() -> void:
 	expect(movement != null and movement.pattern == "diagonal" and is_equal_approx(movement.duration, 0.36),
 		"Sidestep uses a short arcing move")
 	if movement != null:
+		expect(view.stage.actors[0].player.assigned_animation == "walk", "Sidestep animates the moving 3D pawn")
 		await movement.finished
+		expect(not view.stage.actors.has(0) and view.stage.actors[4].uid == ally.uid
+			and view.stage.actors[4].player.assigned_animation == "idle",
+			"The pawn lands at the destination and returns to idle")
 	expect(battle.board[4] == ally and battle.board[0].is_empty() and battle.mana[Chess.PLAYER] == 0
 		and battle.hands[Chess.PLAYER].is_empty() and not battle.can_move_piece(),
 		"The same unit can move a third time by spending its second spell and mana")
@@ -1056,6 +1061,42 @@ func check_ui() -> void:
 		game.queue_free()
 		return
 	var initial_deck: Array = editor.deck.duplicate()
+	for keyword in ["近战", "远程", "法攻", "位移", "减速", "同列", "治疗"]:
+		editor.search.text = keyword
+		editor.search.text_changed.emit(keyword)
+		var matches: Array = editor.grid.get_children()
+		expect(not matches.is_empty(), "Find marked cards by " + keyword)
+		for tile in matches:
+			expect(keyword in tile.tooltip_text and tile.find_child("CardTag", true, false) != null
+				and tile.find_child("CardEffect", true, false) != null, "Display matched type and effect " + keyword)
+	editor.search.clear()
+	editor.search.text_changed.emit("")
+	await click(editor.sort_order)
+	var costs: Array = editor.grid.get_children().map(func(tile):
+		return Cards.owned_definition(tile.card_id, game.run.data).cost)
+	var by_cost := costs.duplicate()
+	by_cost.sort()
+	expect(costs == by_cost and costs.size() == editor.available.size(), "Sort the full collection by cost")
+	await click(editor.available_only)
+	var free_copies: Array = editor.available.filter(func(id):
+		return initial_deck.count(id) < Cards.limit(id, game.run.data))
+	expect(not free_copies.is_empty() and editor.grid.get_child_count() == free_copies.size()
+		and editor.grid.get_children().all(func(tile): return tile.card_id in free_copies),
+		"Show only cards with room for another copy")
+	await click(editor.find_child("ClearCardFilters", true, false))
+	expect(not editor.available_only.button_pressed and not editor.sort_order.button_pressed,
+		"Clearing filters restores the collection order and exhausted cards")
+	var original_rng: int = game.run.rng.state
+	var before_trial: int = game.run.data.transaction
+	await click(editor.practice)
+	var trial = editor.get_node_or_null("CardOpening")
+	expect(trial != null and trial.trial and trial.amount == 3, "Trial deals a three-card opening hand")
+	if trial != null:
+		await click(trial.again)
+		await click(trial.leave)
+	expect(not editor.has_node("CardOpening") and game.run.rng.state == original_rng
+		and game.run.data.transaction == before_trial and editor.deck == initial_deck
+		and game.run.card_deck() == initial_deck, "Repeat draws preserve the real deck, save and RNG")
 	await click(editor.type_buttons["weapon"])
 	expect(editor.grid.get_child_count() > 0 and editor.grid.get_children().all(func(tile):
 		return Cards.owned_definition(tile.card_id, game.run.data).kind == "weapon"),
@@ -1187,7 +1228,7 @@ func check_ui() -> void:
 		var grid_rect := grid.get_global_rect()
 		var view_rect: Rect2 = view.get_global_rect()
 		var rail := view.find_child("ChessMana", true, false) as Control
-		expect(is_equal_approx(grid_rect.position.x - view.card_history.get_global_rect().end.x, 19.0)
+		expect(is_equal_approx(grid_rect.position.x - view.card_history.get_global_rect().end.x, 19.0+view.stage.SIDE)
 			and rail != null and rail.get_global_rect().position.x > grid_rect.end.x
 			and is_equal_approx(rail.get_global_rect().end.x, view_rect.end.x - 15.0),
 			"The board expands up to its right-side mana column")
@@ -1245,7 +1286,7 @@ func check_ui() -> void:
 		await process_frame
 		await process_frame
 		expect(game.combat.round_number == 2 and view.hand_buttons.size() == 4, "Enemy responds once and the next card animates into the hand")
-		await create_timer(0.5).timeout
+		await create_timer(view.DRAW_DURATION+0.06).timeout
 		await click(view.hand_buttons[-1])
 		expect(view.selected_card == 3,
 			"Clicking the drawn card raises it")
@@ -1259,6 +1300,48 @@ func check_ui() -> void:
 			"Continuing resumes the saved encounter before the board")
 	game.queue_free()
 	await process_frame
+
+func check_card_marks() -> void:
+	var battle = fixture()
+	var definitions: Array[Dictionary] = []
+	for id in Cards.ACTIONS.keys() + Cards.COLLECTION_CARDS.keys() + Cards.SUPPORT.keys() + Cards.Catalog.COMPANIONS.keys() + ["coat"]:
+		definitions.append(Cards.definition(id))
+	for id in Gear.DATA:
+		for quality in Gear.QUALITIES:
+			definitions.append(Gear.card({"definition_id": id, "quality": quality}))
+	for id in Chess.ENEMY_SUPPORT_COSTS:
+		definitions.append(battle.definition("foe:" + id))
+	var font := Theme.new()
+	preload("res://scripts/presentation/lettering.gd").install(font)
+	for card in definitions:
+		var caption := Marks.summary(card)
+		var detail := Marks.tooltip(card)
+		expect(not Marks.role(card).is_empty() and not Marks.effect(card).is_empty()
+			and caption in detail and card.trait in detail, "Mark and explain " + card.name)
+		if card.kind == "partner":
+			expect(Marks.role(card) == Cards.attack_type(card) and Marks.scope(card) == "%d格" % battle.reach_pattern(card).attack,
+				"Partner attack delivery and actual range " + card.name)
+		elif card.kind == "weapon":
+			expect(Marks.role(card) == Cards.attack_type(card) and ("+%d" % card.attack) in caption,
+				"Weapon eligibility and bonus " + card.name)
+		elif card.has("damage"):
+			expect(("伤害%d" % card.damage) in caption and Marks.scope(card) == "%d格" % card.get("cast_range", 2)
+				and ("减速" in caption) == card.get("slow", false), "Spell damage and targeting " + card.name)
+		else:
+			expect(Marks.role(card) not in ["近战", "远程", "法攻"], "Support has no invented attack type " + card.name)
+		for line in [Marks.effect(card), Marks.condition(card)]:
+			var width := font.default_font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
+			expect(width <= ChessView.HAND_CARD_WIDTH - 16, "%s fits the hand at %.1f px" % [line, width])
+	for id in ["ward", "windbreak", "deepwater_refuge", "camp_spring", "cup_card", "tailwind_spell"]:
+		var card := Cards.definition(id)
+		expect(Marks.summary(card) == Marks.summary(battle.definition("temp:" + id)), "Temporary card keeps its marks " + id)
+	expect(Marks.scope(Cards.definition("ward")) == "同列" and Marks.scope(Cards.definition("windbreak")) == "同排",
+		"Rows and columns are distinct")
+	var coat := Gear.card({"definition_id":"ember_warden_armor","quality":"common"})
+	var charm := Gear.card({"definition_id":"lamp_charm","quality":"legendary"})
+	expect("可致死" in Marks.condition(coat) and "减伤1" in Marks.effect(coat), "Risk and mitigation are both visible")
+	expect("首装" in Marks.condition(charm) and "甲+1" in Marks.condition(charm) and "回血1" in Marks.condition(charm),
+		"First equip benefits use the actual quality")
 
 func check_hand_layout() -> void:
 	var battle = fixture()
@@ -1423,20 +1506,21 @@ func check_deck_draw() -> void:
 	var timeout := Time.get_ticks_msec() + 2000
 	while drawn.disabled and Time.get_ticks_msec() < timeout:
 		await process_frame
-		var back := drawn.get_node_or_null("DrawCardBack") as TextureRect
-		if back == null or not drawn.disabled or not drawn.visible:
+		var leaf = view.flight_table.leaves.get(3)
+		if leaf == null or not drawn.disabled or not leaf.root.visible:
 			continue
-		if back.visible and view.pile.text == "牌库 1 张":
-			var center := drawn.get_global_transform() * (drawn.size * 0.5)
+		if not leaf.showing_front and view.pile.text == "牌库 1 张":
+			var center: Vector2 = view.flight_table.global_position + leaf.center
 			saw_lift = saw_lift or center.distance_to(top.get_global_rect().get_center()) < 15.0
-		if back.visible and view.pile.text.begins_with("牌库 0 张"):
+		if not leaf.showing_front and view.pile.text.begins_with("牌库 0 张"):
 			saw_departure = saw_departure or view.empty_deck.visible and not top.visible
-		if not back.visible and drawn.get_child(0).visible:
+		if leaf.showing_front and leaf.mesh.get_child_count() == 2:
 			saw_reveal = true
 			saw_fan_expand = saw_fan_expand or not view.hand_buttons[0].position.is_equal_approx(first_position)
 	expect(saw_lift and saw_departure and saw_reveal and saw_fan_expand,
 		"The card lifts from the deck, decrements it, flips, and makes space in the hand")
-	expect(view.animating.is_empty() and view.hand_label.text == "手牌  4 张" and drawn.scale.is_equal_approx(Vector2.ONE),
+	expect(view.animating.is_empty() and view.flight_table.leaves.is_empty() and drawn.visible
+		and view.hand_label.text == "手牌  4 张" and drawn.scale.is_equal_approx(Vector2.ONE),
 		"The last draw settles and increases the hand count")
 	await click(drawn)
 	expect(view.selected_card == 3, "The drawn card becomes selectable after landing")
@@ -1977,6 +2061,7 @@ func check_hover_details() -> void:
 	await process_frame
 
 func execute() -> void:
+	check_card_marks()
 	check_mana()
 	check_expanded_cards()
 	check_enemy_turn_budget()

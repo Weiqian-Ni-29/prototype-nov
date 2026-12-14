@@ -1,4 +1,5 @@
 .godot/
+.local-tools/sculta/
 game/builds/
 *.tmp
 test-results/

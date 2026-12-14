@@ -62,7 +62,7 @@ func _candidate(row: HBoxContainer, id: String) -> Button:
 	button.custom_minimum_size.y = 250
 	button.toggle_mode = true
 	button.accessibility_name = "%s，%d 费%s" % [card.name, card.cost, Cards.KINDS[card.kind]]
-	button.accessibility_description = card.trait
+	button.accessibility_description = UI.Marks.description(card)
 	button.add_theme_stylebox_override("normal", UI.box(Color("2c3441"), Color("616c7f")))
 	button.add_theme_stylebox_override("hover", UI.box(Color("38404f"), Color("8b95a6")))
 	var picked := UI.box(Color("454f3c"), UI.GOLD)
@@ -73,13 +73,14 @@ func _candidate(row: HBoxContainer, id: String) -> Button:
 	var body := VBoxContainer.new()
 	body.add_theme_constant_override("separation", 4)
 	UI.button_body(button, body, 9)
-	var portrait := UI.art(body, card, Vector2(0, 116)) as TextureRect
+	var portrait := UI.art(body, card, Vector2(0, 90)) as TextureRect
 	portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	portrait.size_flags_vertical = SIZE_EXPAND_FILL
 	var cost := UI.cost_badge(portrait, card.cost)
 	cost.position = Vector2(6, 6)
+	UI.card_tag(portrait, card, 15)
 	UI.label(body, card.name, 19, UI.GOLD)
-	UI.label(body, Cards.KINDS[card.kind], 14, UI.MUTED)
+	UI.label(body, "%s · %s" % [Cards.KINDS[card.kind], UI.Marks.effect(card)], 15, UI.GREEN)
 	UI.label(body, card.trait, 15, UI.INK, true)
 	return button
 

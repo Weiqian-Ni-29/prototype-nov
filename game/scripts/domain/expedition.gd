@@ -25,7 +25,7 @@ const SPELL_RELICS = {"banked_ember_box": "ember_spell", "rime_thimble": "ice_sp
 	"herbal_case": "mend_spell"}
 var location_names: Dictionary = {}
 
-func new_run(seed_value: int, profession: String, use_journey: bool = false) -> void:
+func new_run(seed_value: int, profession: String, use_journey: bool = false, map_id: String = Journey.DEFAULT_MAP) -> void:
 	assert(Catalog.PROFESSIONS.has(profession))
 	prepared_relic = ""
 	var generated = Hex.generate(seed_value)
@@ -59,7 +59,7 @@ func new_run(seed_value: int, profession: String, use_journey: bool = false) -> 
 	Items.stock(data, false)
 	reveal(generated.start)
 	if use_journey:
-		Journey.begin(self)
+		Journey.begin(self, map_id)
 	note("砂港没有天亮。你背起拒收回执，沿灯路去钟心。")
 
 func migrate_to_journey() -> Dictionary:
@@ -601,7 +601,7 @@ func boss_known() -> bool:
 
 func exploration_percent() -> int:
 	if data.has("journey"):
-		return 100 if data.status == "won" else floori(100.0 * int(data.journey.step) / (Journey.STOPS - 1))
+		return 100 if data.status == "won" else floori(100.0 * int(data.journey.step) / (data.journey.route.size() - 1))
 	return floori(100.0 * data.explored.size() / maxi(1, data.tiles.size()))
 
 func _map_action(id: String) -> Dictionary:
@@ -993,7 +993,12 @@ func load_game(path: String = "") -> Dictionary:
 	return success()
 
 func _migrate_story(loaded: Dictionary) -> void:
-	loaded.actors.hero.name = "无名客"
+	if loaded.get("traveler") is Dictionary:
+		loaded.traveler = preload("res://scripts/domain/traveler.gd").normalize(loaded.traveler)
+		loaded.actors.hero.name = loaded.traveler.alias
+	else:
+		loaded.erase("traveler")
+		loaded.actors.hero.name = "无名客"
 	loaded.flags.erase("hero_identity_revealed")
 	for id in Catalog.COMPANIONS:
 		loaded.actors[id].name = Catalog.COMPANIONS[id].name

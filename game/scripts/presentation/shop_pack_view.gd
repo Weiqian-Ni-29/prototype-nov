@@ -7,6 +7,8 @@ const Cards = preload("res://scripts/domain/card_catalog.gd")
 const Packs = preload("res://scripts/domain/shop_packs.gd")
 const Relics = preload("res://scripts/domain/relic_catalog.gd")
 const Effect = preload("res://scripts/presentation/shop_pack_effect.gd")
+const Table = preload("res://scripts/presentation/card_table.gd")
+const Art = preload("res://scripts/presentation/card_style.gd")
 const TAVERN = preload("res://assets/story/tavern.png")
 
 var run: RefCounted
@@ -181,7 +183,7 @@ func _back(index: int) -> Button:
 	button.size_flags_horizontal = SIZE_EXPAND_FILL
 	button.size_flags_vertical = SIZE_EXPAND_FILL
 	button.accessibility_name = "翻开压轴牌" if index == 4 else "翻开第 %d 张牌" % (index + 1)
-	var regular := UI.box(Color("212833"), UI.GOLD if index == 4 else Color("737f94"), 6)
+	var regular := UI.box(Art.INK, Art.GOLD if index == 4 else Art.LINE, 6)
 	button.add_theme_stylebox_override("normal", regular)
 	button.add_theme_stylebox_override("hover", UI.box(Color("3d4552"), UI.GOLD, 6))
 	var body := VBoxContainer.new()
@@ -201,6 +203,7 @@ func _face(entry: Dictionary, index: int, all: bool) -> Control:
 	var body := UI.panel(row, Color("181f2c"), UI.GOLD if index == 4 else Color("596a80"))
 	var frame := body.get_parent() as Control
 	frame.name = "RevealedPackCard%d" % index
+	Art.panel(frame,9)
 	frame.size_flags_horizontal = SIZE_EXPAND_FILL
 	frame.size_flags_vertical = SIZE_EXPAND_FILL
 	frame.resized.connect(func(): frame.pivot_offset = frame.size / 2.0)
@@ -214,8 +217,13 @@ func _face(entry: Dictionary, index: int, all: bool) -> Control:
 	image.name = "PackCardArt"
 	image.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	UI.cost_badge(image, def.cost).position = Vector2(5, 5)
+	UI.card_tag(image, def)
+	frame.accessibility_description = UI.Marks.description(def)
 	UI.label(info, def.name, 17, UI.GOLD, true)
-	UI.label(info, ("%s · " % Cards.KINDS[def.kind]) + ("压轴" if index == 4 else "%d 费" % int(def.cost)), 13, UI.MUTED)
+	UI.label(info, ("压轴 · " if index == 4 else "") + UI.Marks.effect(def), 14, Art.JADE, true)
+	var extra := UI.Marks.condition(def)
+	if not extra.is_empty():
+		UI.label(info, extra, 14, UI.ORANGE, true)
 	UI.label(info, def.trait, 14, UI.INK, true)
 	var note := "已放入背包 · 本趟可用"
 	if entry.refund:
@@ -266,7 +274,9 @@ func _button(text: String, id: String, action: Callable, accent: bool = false) -
 	var button := UI.button(actions, text, action)
 	button.name = id
 	if accent:
-		UI.accent(button)
+		Art.primary(button)
+	else:
+		Art.button(button)
 	return button
 
 func _apply(result: Dictionary) -> bool:
@@ -296,16 +306,34 @@ func _flip(indices: Array) -> void:
 	_render()
 	if reduced or newly.is_empty():
 		return
-	for index in newly:
-		if index != 4:
+	if newly.size() > 1 or newly[0] != 4:
+		var table := Table.new()
+		stage.add_child(table)
+		table.setup()
+		for index in newly:
+			if index == 4:
+				continue
 			var card := cards[int(index)]
-			var tween := create_tween()
-			card.pivot_offset = card.size * 0.5
-			tween.tween_property(card, "scale:x", 1.0, 0.24).from(0.04).set_delay(newly.find(index) * .055)
+			card.modulate.a = 0.0
+			table.add_leaf(index,Cards.owned_definition(pack.entries[index].id,run.data),"unseal")
+			var tween := table.create_tween()
+			tween.tween_method(_turn_card.bind(card,table,index),0.0,1.0,0.36).set_delay(newly.find(index)*.055)
+			tween.tween_callback(_land_card.bind(card,table,index))
 	if 4 in newly:
 		_play("finale", newly.find(4) * .055)
 	else:
 		sound.play("pack_flip")
+
+func _turn_card(t: float, card: Control, table: Table, index: int) -> void:
+	var center := card.get_global_rect().get_center()-stage.global_position
+	var rise := sin(t*PI)
+	table.pose(index,center-Vector2(0,13*rise),minf(card.size.x,card.size.y/1.4)*(0.92+rise*.13),0,t)
+
+func _land_card(card: Control, table: Table, index: int) -> void:
+	card.modulate.a = 1.0
+	table.discard(index)
+	if table.leaves.is_empty():
+		table.queue_free()
 
 func _add(index: int) -> void:
 	if not cinematic.is_empty():
@@ -373,13 +401,13 @@ func _play(kind: String, delay: float = 0.0) -> void:
 			else:
 				bounds = Rect2(bounds.get_center() - Vector2(45, 95), Vector2(90, 90))
 			effect.targets.append(bounds)
+		if effect.type == "card":
+			effect.display_cards([{}, {}, {}, {}, {}])
 	else:
 		var card := cards[4]
-		var art := card.find_child("PackCardArt", true, false) as TextureRect
 		var entry: Dictionary = _receipt().entries[4]
 		var definition := Cards.owned_definition(entry.id, run.data)
-		effect.hero_card = {"name": definition.name, "kind": Cards.KINDS[definition.kind], "cost": definition.cost}
-		effect.hero_art = art.texture
+		effect.display_cards([definition])
 		effect.from_rect = Rect2(card.global_position - stage.global_position, card.size).grow(-2)
 	set_process(true)
 

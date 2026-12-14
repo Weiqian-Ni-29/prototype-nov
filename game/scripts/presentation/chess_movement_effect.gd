@@ -1,6 +1,7 @@
 extends Control
 
 signal finished
+signal pose_changed
 
 const UI = preload("res://scripts/presentation/card_ui.gd")
 const STEP_START = 0.070
@@ -54,10 +55,8 @@ func play(event: Dictionary, source: Control, target: Control, via: Control, aft
 
 	if not reduced_motion:
 		for index in 2:
-			var ghost := _plate("Afterimage%d" % index, Color(tint, 0.5), tint)
-			var portrait := UI.art(ghost, event.mover, Vector2.ZERO)
-			portrait.set_anchors_and_offsets_preset(Control.PRESET_LEFT_WIDE)
-			portrait.anchor_right = 0.32
+			var ghost := _plate("Afterimage%d" % index)
+			ghost.draw.connect(_footprint.bind(ghost))
 			ghosts.append(ghost)
 	mover = _piece(event.mover)
 	ground_cues = Node2D.new()
@@ -72,22 +71,21 @@ func play(event: Dictionary, source: Control, target: Control, via: Control, aft
 	animation.tween_method(_animate, arrival_time, duration, duration - arrival_time)
 	animation.tween_callback(finished.emit)
 
-func _plate(node_name: String, fill: Color, rim: Color) -> Panel:
+func _footprint(ghost: Panel) -> void:
+	ghost.draw_set_transform(ghost.size*Vector2(0.259,0.76),0,Vector2(1,0.63))
+	ghost.draw_circle(Vector2.ZERO,ghost.size.y*0.19,tint,false,3,true)
+
+func _plate(node_name: String) -> Panel:
 	var plate := Panel.new()
 	plate.name = node_name
 	plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	plate.add_theme_stylebox_override("panel", UI.box(fill, rim, 0, 5))
+	plate.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
 	add_child(plate)
 	return plate
 
 func _piece(unit: Dictionary) -> Panel:
-	var fill := Color("526f5b") if unit.side == 0 else Color("775943")
-	var plate := _plate("Mover", fill, UI.GOLD)
+	var plate := _plate("Mover")
 	plate.size = _tile_rect(target_tile if landed else source_tile).size
-	var style := plate.get_theme_stylebox("panel") as StyleBoxFlat
-	style.shadow_color = Color(0.07, 0.09, 0.06, 0.65)
-	style.shadow_size = 5
-	style.shadow_offset = Vector2(0, 3)
 	build_face.call(plate, unit, "")
 	return plate
 
@@ -132,6 +130,7 @@ func _animate(time: float) -> void:
 			ghost.show()
 	queue_redraw()
 	ground_cues.queue_redraw()
+	pose_changed.emit()
 
 func _travel_point(progress: float) -> Vector2:
 	var step := smoothstep(0.0, 1.0, progress)

@@ -72,6 +72,18 @@ const ITEMS = {
 	"lamp_charm": {"name": "旧灯护符", "slot": "accessory", "speed": 8},
 }
 const ENEMIES = {
+	"dock_crab": {"name": "铆壳蟹", "hp": 72, "attack": 16, "defense": 9, "speed": 74, "color": "d9572e", "role": "铆壳 · 起始护甲加二", "skill": "guard", "attack_delivery": "melee", "shell": 2},
+	"tide_scout": {"name": "潮汐巡哨", "hp": 55, "attack": 23, "defense": 3, "speed": 117, "color": "1e9aa8", "role": "望潮 · 远程冰术", "skill": "slow", "attack_delivery": "ranged"},
+	"anchor_elite": {"name": "沉锚督工", "hp": 151, "attack": 24, "defense": 11, "speed": 68, "color": "c37b37", "role": "精英 · 重甲压阵", "skill": "mooring", "attack_delivery": "melee", "shell": 3},
+	"moss_doctor": {"name": "苔衣药使", "hp": 60, "attack": 16, "defense": 5, "speed": 86, "color": "70b39c", "role": "药露 · 治疗支援", "skill": "heal", "attack_delivery": "ranged", "remedy": 3},
+	"cliff_runner": {"name": "飞涧脚夫", "hp": 67, "attack": 21, "defense": 3, "speed": 142, "color": "d78c30", "role": "轻功 · 直走两格", "skill": "charge", "attack_delivery": "melee", "pace": 2},
+	"orchid_elite": {"name": "兰庭监院", "hp": 145, "attack": 21, "defense": 7, "speed": 105, "color": "c65d92", "role": "精英 · 冰术与回春", "skill": "orchid", "attack_delivery": "ranged", "shell": 1},
+	"coal_beetle": {"name": "煤芯甲虫", "hp": 89, "attack": 18, "defense": 11, "speed": 75, "color": "b74326", "role": "熔壳 · 护甲与火术", "skill": "assault", "attack_delivery": "melee", "shell": 1},
+	"brass_clerk": {"name": "黄铜账吏", "hp": 61, "attack": 24, "defense": 5, "speed": 103, "color": "c39a55", "role": "记账 · 远程护持", "skill": "support", "attack_delivery": "ranged", "shell": 1},
+	"founder_elite": {"name": "赤炉铸师", "hp": 175, "attack": 32, "defense": 10, "speed": 78, "color": "cd4926", "role": "精英 · 炉火压制", "skill": "forge", "attack_delivery": "melee", "shell": 2},
+	"star_reader": {"name": "读星客", "hp": 65, "attack": 22, "defense": 4, "speed": 121, "color": "6451ae", "role": "观星 · 远程支援", "skill": "support", "attack_delivery": "ranged", "remedy": 2},
+	"cloud_hound": {"name": "踏云犬", "hp": 82, "attack": 26, "defense": 5, "speed": 139, "color": "509bcd", "role": "逐风 · 直走两格", "skill": "charge", "attack_delivery": "melee", "pace": 2},
+	"eclipse_elite": {"name": "蚀日司辰", "hp": 156, "attack": 23, "defense": 8, "speed": 124, "color": "60488b", "role": "精英 · 远程冰火", "skill": "eclipse", "attack_delivery": "ranged", "pace": 2},
 	"laoguan": {"name": "老关", "hp": 130, "attack": 19, "defense": 12, "speed": 80, "color": "9e9871", "role": "第一关 · 守闸护甲", "skill": "guard", "attack_delivery": "melee"},
 	"doctor_su": {"name": "苏医生", "hp": 150, "attack": 18, "defense": 7, "speed": 95, "color": "8fb9ad", "role": "第二关 · 治疗支援", "skill": "heal", "attack_delivery": "ranged"},
 	"councillor_wen": {"name": "闻议员", "hp": 180, "attack": 26, "defense": 9, "speed": 98, "color": "b78781", "role": "第三关 · 封锁议席", "skill": "support", "attack_delivery": "ranged"},
