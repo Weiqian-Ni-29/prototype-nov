@@ -4,6 +4,7 @@ const Main = preload("res://scenes/main.tscn")
 const Catalog = preload("res://scripts/domain/catalog.gd")
 const Journey = preload("res://scripts/domain/journey.gd")
 const Chess = preload("res://scripts/domain/chess_battle.gd")
+const Items = preload("res://scripts/domain/expedition_items.gd")
 const Lettering = preload("res://scripts/presentation/lettering.gd")
 var game: Node
 var destination = ProjectSettings.globalize_path("res://../test-results/harvest-visuals").simplify_path()
@@ -301,6 +302,21 @@ func execute() -> void:
 	var test_save = "user://visual-test-run-%d.json" % OS.get_process_id()
 	game.run.save_path = test_save
 	game.chosen_seed = "20261104"
+	if "--cards-only" in OS.get_cmdline_user_args():
+		game.reduce_chess_movement = true
+		game._prepare()
+		await create_timer(0.35).timeout
+		await capture("card-preparation")
+		await click_story_button("调整卡组")
+		await capture("story-starter-deck-editor")
+		await click_story_button("试抽")
+		await create_timer(0.3).timeout
+		await capture("opening-trial")
+		await click_story_button("返回卡组")
+		await click_story_button("返回整装")
+		await capture_board_layout()
+		finish(test_save)
+		return
 	if "--board-only" in OS.get_cmdline_user_args():
 		await capture_board_layout()
 		finish(test_save)
@@ -541,6 +557,7 @@ func capture_board_layout() -> void:
 		if view.attack_effect != null:
 			await view.attack_effect.finished
 	root.size = original_size
+	await capture_card_hand(view, battle)
 	game.combat = null
 	for chapter in 4:
 		game.run.new_run(41,"wayfarer",true)
@@ -564,6 +581,39 @@ func capture_board_layout() -> void:
 	game.set_process(was_processing)
 	game._show_opening(game.Screen.MENU)
 	await process_frame
+
+func capture_card_hand(view: Control, battle: RefCounted) -> void:
+	# Only the visual fixture puts these specific cards together.
+	battle.hands[Chess.PLAYER] = ["oathguard", "lorne", "pike", "thin_frost", "mend_spell",
+		"deepwater_refuge", "temp:sidestep_spell", "coat"]
+	battle.draw_count = 0
+	view.render()
+	for tick in 4:
+		await process_frame
+	for button in view.hand_buttons:
+		var effect := button.find_child("CardEffect", true, false) as Label
+		var tag := button.find_child("CardTag", true, false) as Control
+		var cost := button.find_child("ManaCost", true, false) as Control
+		expect(tag != null and effect != null and not effect.text.is_empty(), "Hand always shows a type and effect")
+		if tag != null and effect != null:
+			expect(not tag.get_global_rect().intersects(cost.get_global_rect()), "Card type clears its cost")
+			expect(effect.size.x <= button.size.x - 10.0, "Effect fits the hand card")
+	await capture("card-hand")
+	view._hover_card(3)
+	await process_frame
+	await capture("card-hover")
+	view._unhover_card(3)
+	var coat := "gear:" + Items.add_gear(game.run.data, "ember_warden_armor", "common", "actor", "hero")
+	var charm := "gear:" + Items.add_gear(game.run.data, "lamp_charm", "legendary", "actor", "hero")
+	battle.hands[Chess.PLAYER] = ["eve", "highdrake", "temp:cup_card", "frost_tide", coat, charm]
+	view.render()
+	await process_frame
+	await capture("card-conditions")
+	for index in [2, 4, 5]:
+		var button: Button = view.hand_buttons[index]
+		var effect := button.find_child("CardEffect", true, false) as Label
+		expect(effect.get_line_count() == 2 and effect.size.x <= button.size.x - 16,
+			"Conditional effects fit on two lines " + button.accessibility_name)
 
 func capture_maps() -> void:
 	var original: bool = game.reduce_chess_movement

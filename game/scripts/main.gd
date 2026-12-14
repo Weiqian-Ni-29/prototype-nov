@@ -570,12 +570,12 @@ func _reward_entries(items: Array) -> Array[Dictionary]:
 			"gear":
 				var gear: Dictionary = run.data.gear_instances[id]
 				var card := Gear.card(gear)
-				entry.merge({"title": card.name, "category": "装备牌", "effect": card.trait})
+				entry.merge({"title": card.name, "category": "装备牌", "card": card, "effect": card.trait})
 				entry.icon = card.icon
 				entry.story = card.story
 			"companion":
 				var card := Cards.definition(id)
-				entry.merge({"title": card.name, "category": "招募伙伴", "portrait": card.portrait,
+				entry.merge({"title": card.name, "category": "招募伙伴", "portrait": card.portrait, "card": card,
 					"effect": "%s\n%s" % [Cards.stats(card), card.trait]})
 			"coins":
 				entry.merge({"title": "灯铢", "category": "货币", "effect": "可用于招募伙伴和商店交易。"})
@@ -894,7 +894,9 @@ func _gear_detail(content: VBoxContainer, id: String, uid: String) -> void:
 	var definition = Gear.DATA[item.definition_id]
 	var a = run.actor(id)
 	_inventory_heading(content, Gear.label(item), item.definition_id)
-	_text(content, Gear.card(item).trait, 17, gold)
+	var card := Gear.card(item)
+	_text(content, CardUI.Marks.summary(card), 16, CardArt.JADE)
+	_text(content, card.trait, 17, gold)
 	_text(content, "在卡组编辑中编入，战斗时打出。每枚棋子每个装备槽只能装备一件。", 15, muted)
 	_button(content, "阅读装备故事", func():
 		_show_story(definition.name, "器物故事", definition.story, _story_scene_at(a.position),

@@ -1,6 +1,7 @@
 extends RefCounted
 
 const Cards = preload("res://scripts/domain/card_catalog.gd")
+const Marks = preload("res://scripts/presentation/card_marks.gd")
 const InventoryPage = preload("res://scripts/presentation/inventory_page.gd")
 const PieceMotion = preload("res://scripts/presentation/piece_motion.gd")
 const SHIELD = preload("res://assets/ui/shield-badge.svg")
@@ -11,6 +12,11 @@ const INK = Color("e9e5dc")
 const MUTED = Color("b8c1cf")
 const GREEN = Color("aad5b6")
 const ORANGE = Color("efb58f")
+const MARK_INK := {
+	"近战": Color("ffda95"), "远程": Color("9ee8ff"), "法攻": Color("ffab8f"),
+	"治疗": Color("87edba"), "防护": Color("abd1ff"), "支援": Color("8be3d4"),
+	"位移": Color("d9c0ff"), "防具": Color("bdd5fa"), "饰品": Color("f4c3f7"),
+}
 
 static func box(bg: Color, border: Color, margin: int = 6, radius: int = 6) -> StyleBoxFlat:
 	var style := StyleBoxFlat.new()
@@ -120,6 +126,25 @@ static func art(parent: Node, entry: Dictionary, minimum: Vector2, full_portrait
 	parent.add_child(image)
 	return image
 
+static func card_art(parent: Control, card: Dictionary, minimum := Vector2.ZERO) -> TextureRect:
+	var image := art(parent, card, minimum)
+	image.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	image.clip_contents = true
+	if card.kind == "partner" and image.texture is AtlasTexture:
+		image.resized.connect(_fit_card_portrait.bind(image))
+	return image
+
+static func _fit_card_portrait(image: TextureRect) -> void:
+	# Keep the head in the frame, below the cost and range strip. Only the
+	# per-card AtlasTexture changes, never the shared portrait resource.
+	if image.size.x <= 0 or image.size.y <= 0:
+		return
+	var crop := image.texture as AtlasTexture
+	var source := crop.atlas.get_size()
+	var aspect := image.size.aspect()
+	var width := clampf(source.y * 0.36 * aspect, source.x * 0.45, source.x)
+	crop.region = Rect2((source.x - width) * 0.5, 0, width, minf(source.y, width / aspect))
+
 static func frame(parent: Control) -> void:
 	var border := NinePatchRect.new()
 	border.texture = CARD_FRAME
@@ -151,6 +176,59 @@ static func attack_tag(parent: Node, entry: Dictionary, font_size: int = 12) -> 
 	var caption := label(tag, Cards.attack_type(entry), font_size, ink)
 	caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	return tag
+
+static func card_tag(parent: Control, card: Dictionary, pt: int = 14, inset: int = 6) -> HBoxContainer:
+	var band := HBoxContainer.new()
+	band.name = "CardTag"
+	band.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	band.add_theme_constant_override("separation", 0)
+	parent.add_child(band)
+	var role := Marks.role(card)
+	var scope := Marks.scope(card)
+	var accent: Color = MARK_INK.get(role, GOLD)
+	for text in [role, scope]:
+		if text.is_empty():
+			continue
+		var primary: bool = text == role
+		var tag := PanelContainer.new()
+		tag.name = "AttackType" if primary else "CardScope"
+		tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var bg := Color("081923").lerp(accent, 0.14 if primary else 0.0)
+		var style := box(bg, accent.darkened(0.33), 0, 3)
+		style.content_margin_left = roundf(pt * 0.28)
+		style.content_margin_right = style.content_margin_left
+		style.content_margin_top = roundf(pt * 0.08)
+		style.content_margin_bottom = style.content_margin_top
+		if not scope.is_empty():
+			style.set_corner_radius(CORNER_TOP_RIGHT if primary else CORNER_TOP_LEFT, 0)
+			style.set_corner_radius(CORNER_BOTTOM_RIGHT if primary else CORNER_BOTTOM_LEFT, 0)
+			if not primary:
+				style.border_width_left = 0
+		tag.add_theme_stylebox_override("panel", style)
+		band.add_child(tag)
+		label(tag, text, pt, accent if primary else Color("fff1cf"))
+	band.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_MINSIZE, inset)
+	band.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	return band
+
+static func card_effect(parent: Control, card: Dictionary, pt: int = 14) -> Label:
+	var extra := Marks.condition(card)
+	var text := Marks.effect(card) + ("\n" + extra if not extra.is_empty() else "")
+	var effect := label(parent, text, pt, Color("ffedc8"))
+	effect.name = "CardEffect"
+	effect.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	effect.add_theme_constant_override("line_spacing", 0)
+	if card.has("self_damage"):
+		effect.add_theme_color_override("font_color", Color("ffb49c"))
+	return effect
+
+static func card_stats(parent: Control, card: Dictionary, pt: int = 15) -> void:
+	if card.kind != "partner":
+		return
+	var stats := label(parent, Cards.stats(card), pt, Color("ffefce"))
+	stats.add_theme_color_override("font_outline_color", Color("08151e"))
+	stats.add_theme_constant_override("outline_size", maxi(3, pt / 4))
+	stats.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT, Control.PRESET_MODE_MINSIZE, 7)
 
 static func clear(parent: Node) -> void:
 	for child in parent.get_children():

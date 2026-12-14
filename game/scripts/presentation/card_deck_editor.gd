@@ -391,7 +391,7 @@ func _filter() -> void:
 			continue
 		if (kind == "all" or card.kind == kind) \
 				and (cost_filter == 0 or cost_filter == _cost_bucket(card.cost)) \
-				and (query.is_empty() or query in ("%s %s %s" % [card.name, card.trait, Cards.card_attack_type(card)]).to_lower()):
+				and (query.is_empty() or query in UI.Marks.tooltip(card).to_lower()):
 			results.append(id)
 	if sort_order.button_pressed:
 		results.sort_custom(func(a,b):
@@ -441,10 +441,8 @@ func _render_tile_face(button: Button, id: String, card: Dictionary) -> void:
 	content.name = "Face"
 	UI.button_body(button, content, 6)
 	content.add_theme_constant_override("separation", 1)
-	var art := UI.art(content, card, Vector2(0, 138)) as TextureRect
+	var art := UI.card_art(content, card, Vector2(0, 89))
 	art.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-	art.clip_contents = true
 	var wash := TextureRect.new()
 	var fade := GradientTexture2D.new()
 	fade.gradient = Gradient.new()
@@ -461,13 +459,14 @@ func _render_tile_face(button: Button, id: String, card: Dictionary) -> void:
 	badge.custom_minimum_size = Vector2(36,36)
 	badge.add_theme_stylebox_override("panel",UI.box(Color("0f3646"),Art.GOLD,2,18))
 	badge.get_child(0).add_theme_font_size_override("font_size",21)
-	if card.kind == "partner":
-		var cast := UI.label(art, Cards.stats(card), 14, Art.PAPER)
-		cast.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
-		cast.position += Vector2(8, -6)
+	UI.card_tag(art, card, 15)
+	UI.card_stats(art, card)
 	var title := UI.label(content, card.name, 21,Art.PAPER)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	var effect := UI.card_effect(content, card, 15)
+	if not card.has("self_damage"):
+		effect.add_theme_color_override("font_color", Art.JADE)
 	var footer := HBoxContainer.new()
 	footer.name = "Status"
 	footer.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -484,7 +483,8 @@ func _render_tile_face(button: Button, id: String, card: Dictionary) -> void:
 	quick.custom_minimum_size = Vector2(34,28)
 	Art.button(quick,16)
 	UI.frame(button)
-	button.tooltip_text = "单击查看 %s · 双击加入" % card.name
+	button.tooltip_text = UI.Marks.tooltip(card) + "\n单击查看详情 · 双击加入"
+	button.accessibility_description = UI.Marks.description(card)
 	_update_tile_quantity(button, id, card)
 
 func _quick_change(id: String) -> void:
@@ -568,17 +568,20 @@ func _finish_detail() -> void:
 func _render_detail() -> void:
 	var card := Cards.owned_definition(detail_id, _card_state())
 	detail.show_art(card)
+	UI.card_tag(detail.art, card, 18, 16)
 	detail.heading.text = card.name
 	UI.clear(detail.meta)
 	UI.clear(detail.description)
 	UI.clear(detail.actions)
 	UI.cost_badge(detail.meta, card.cost)
 	UI.label(detail.meta, Cards.KINDS[card.kind], 15, UI.MUTED)
-	if not Cards.card_attack_type(card).is_empty():
-		UI.attack_tag(detail.meta, card)
+	UI.label(detail.meta, UI.Marks.heading(card), 16, Art.JADE)
 	if card.kind == "partner":
 		UI.label(detail.description, Cards.stats(card), 16, UI.MUTED, true)
-	UI.label(detail.description, "卡牌效果", 16, UI.GOLD)
+	UI.label(detail.description, "卡牌效果 · " + UI.Marks.effect(card), 16, UI.GOLD, true)
+	var extra := UI.Marks.condition(card)
+	if not extra.is_empty():
+		UI.label(detail.description, extra, 15, UI.ORANGE, true)
 	UI.label(detail.description, card.trait, 17, UI.INK, true)
 	var copies := UI.label(detail.description, "", 15, UI.MUTED)
 	copies.name = "DetailCopies"
@@ -855,7 +858,8 @@ func _add_deck_row(id: String) -> CardButton:
 
 func _update_deck_row(button: CardButton, card: Dictionary, count: int) -> void:
 	button.accessibility_name = "%s，%d 费，卡组中 %d 张。查看详情" % [card.name, card.cost, count]
-	button.tooltip_text = "单击查看 %s · 双击移除" % card.name
+	button.tooltip_text = UI.Marks.tooltip(card) + "\n单击查看详情 · 双击移除"
+	button.accessibility_description = UI.Marks.description(card)
 	var remove := button.get_parent().get_child(1) as Button
 	remove.accessibility_name = "移除一张%s" % card.name
 	remove.tooltip_text = remove.accessibility_name
@@ -870,11 +874,22 @@ func _update_deck_row(button: CardButton, card: Dictionary, count: int) -> void:
 	button.add_theme_stylebox_override("hover",UI.box(tone,Art.GOLD,0,4))
 	var row := HBoxContainer.new()
 	row.name = "Face"
+	button.custom_minimum_size.y = 52
 	UI.button_body(button, row, 4)
 	UI.cost_badge(row, card.cost)
 	var art := UI.art(row, card, Vector2(27, 28))
 	art.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	var title := UI.label(row, card.name, 15)
-	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var text := VBoxContainer.new()
+	text.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	text.alignment = BoxContainer.ALIGNMENT_CENTER
+	text.add_theme_constant_override("separation", 0)
+	row.add_child(text)
+	var title := UI.label(text, card.name, 15)
 	title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	UI.label(row, "×%d" % count, 15, UI.GOLD).name = "Copies"
+	var line := UI.label(text, UI.Marks.summary(card), 13, Art.JADE)
+	line.name = "CardSummary"
+	line.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	var amount := UI.label(row, "×%d" % count, 15, UI.GOLD)
+	amount.name = "Copies"
+	amount.size_flags_vertical = Control.SIZE_SHRINK_CENTER

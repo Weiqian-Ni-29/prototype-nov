@@ -4,6 +4,7 @@ const Main = preload("res://scenes/main.tscn")
 const Run = preload("res://scripts/domain/expedition.gd")
 const Chess = preload("res://scripts/domain/chess_battle.gd")
 const Cards = preload("res://scripts/domain/card_catalog.gd")
+const Marks = preload("res://scripts/presentation/card_marks.gd")
 const Gear = preload("res://scripts/domain/gear_catalog.gd")
 const Items = preload("res://scripts/domain/expedition_items.gd")
 const ChessView = preload("res://scripts/presentation/chess_battle_view.gd")
@@ -1060,6 +1061,16 @@ func check_ui() -> void:
 		game.queue_free()
 		return
 	var initial_deck: Array = editor.deck.duplicate()
+	for keyword in ["近战", "远程", "法攻", "位移", "减速", "同列", "治疗"]:
+		editor.search.text = keyword
+		editor.search.text_changed.emit(keyword)
+		var matches: Array = editor.grid.get_children()
+		expect(not matches.is_empty(), "Find marked cards by " + keyword)
+		for tile in matches:
+			expect(keyword in tile.tooltip_text and tile.find_child("CardTag", true, false) != null
+				and tile.find_child("CardEffect", true, false) != null, "Display matched type and effect " + keyword)
+	editor.search.clear()
+	editor.search.text_changed.emit("")
 	await click(editor.sort_order)
 	var costs: Array = editor.grid.get_children().map(func(tile):
 		return Cards.owned_definition(tile.card_id, game.run.data).cost)
@@ -1289,6 +1300,48 @@ func check_ui() -> void:
 			"Continuing resumes the saved encounter before the board")
 	game.queue_free()
 	await process_frame
+
+func check_card_marks() -> void:
+	var battle = fixture()
+	var definitions: Array[Dictionary] = []
+	for id in Cards.ACTIONS.keys() + Cards.COLLECTION_CARDS.keys() + Cards.SUPPORT.keys() + Cards.Catalog.COMPANIONS.keys() + ["coat"]:
+		definitions.append(Cards.definition(id))
+	for id in Gear.DATA:
+		for quality in Gear.QUALITIES:
+			definitions.append(Gear.card({"definition_id": id, "quality": quality}))
+	for id in Chess.ENEMY_SUPPORT_COSTS:
+		definitions.append(battle.definition("foe:" + id))
+	var font := Theme.new()
+	preload("res://scripts/presentation/lettering.gd").install(font)
+	for card in definitions:
+		var caption := Marks.summary(card)
+		var detail := Marks.tooltip(card)
+		expect(not Marks.role(card).is_empty() and not Marks.effect(card).is_empty()
+			and caption in detail and card.trait in detail, "Mark and explain " + card.name)
+		if card.kind == "partner":
+			expect(Marks.role(card) == Cards.attack_type(card) and Marks.scope(card) == "%d格" % battle.reach_pattern(card).attack,
+				"Partner attack delivery and actual range " + card.name)
+		elif card.kind == "weapon":
+			expect(Marks.role(card) == Cards.attack_type(card) and ("+%d" % card.attack) in caption,
+				"Weapon eligibility and bonus " + card.name)
+		elif card.has("damage"):
+			expect(("伤害%d" % card.damage) in caption and Marks.scope(card) == "%d格" % card.get("cast_range", 2)
+				and ("减速" in caption) == card.get("slow", false), "Spell damage and targeting " + card.name)
+		else:
+			expect(Marks.role(card) not in ["近战", "远程", "法攻"], "Support has no invented attack type " + card.name)
+		for line in [Marks.effect(card), Marks.condition(card)]:
+			var width := font.default_font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
+			expect(width <= ChessView.HAND_CARD_WIDTH - 16, "%s fits the hand at %.1f px" % [line, width])
+	for id in ["ward", "windbreak", "deepwater_refuge", "camp_spring", "cup_card", "tailwind_spell"]:
+		var card := Cards.definition(id)
+		expect(Marks.summary(card) == Marks.summary(battle.definition("temp:" + id)), "Temporary card keeps its marks " + id)
+	expect(Marks.scope(Cards.definition("ward")) == "同列" and Marks.scope(Cards.definition("windbreak")) == "同排",
+		"Rows and columns are distinct")
+	var coat := Gear.card({"definition_id":"ember_warden_armor","quality":"common"})
+	var charm := Gear.card({"definition_id":"lamp_charm","quality":"legendary"})
+	expect("可致死" in Marks.condition(coat) and "减伤1" in Marks.effect(coat), "Risk and mitigation are both visible")
+	expect("首装" in Marks.condition(charm) and "甲+1" in Marks.condition(charm) and "回血1" in Marks.condition(charm),
+		"First equip benefits use the actual quality")
 
 func check_hand_layout() -> void:
 	var battle = fixture()
@@ -2008,6 +2061,7 @@ func check_hover_details() -> void:
 	await process_frame
 
 func execute() -> void:
+	check_card_marks()
 	check_mana()
 	check_expanded_cards()
 	check_enemy_turn_budget()

@@ -215,11 +215,19 @@ func _card(entry: Dictionary) -> Button:
 	content.offset_right = -10
 	content.offset_top = 6
 	content.offset_bottom = -6
-	CardUI.art(content, entry, Vector2(0, 66))
+	var image := CardUI.art(content, entry, Vector2(0, 66))
 	var title := _label(content, entry.title, 16, INK)
 	title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	button.tooltip_text = entry.title
-	_label(content, entry.get("grade", entry.category), 13, MUTED).text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	var caption: String = entry.get("grade", entry.category)
+	if entry.has("card"):
+		CardUI.card_tag(image, entry.card, 12, 1)
+		button.tooltip_text = CardUI.Marks.tooltip(entry.card)
+		button.accessibility_description = CardUI.Marks.description(entry.card)
+		caption = CardUI.Marks.effect(entry.card)
+		if entry.has("grade"):
+			caption = entry.grade + " · " + caption
+	_label(content, caption, 13, MUTED).text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	var divider := HSeparator.new()
 	divider.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	content.add_child(divider)
@@ -250,6 +258,8 @@ func _show_item(entry: Dictionary) -> void:
 	_label(title, entry.title, 24, GOLD, true)
 	var count := "库存 %d 件 · 已持有 %d 件" % [entry.count, entry.owned] if buying else "持有 %d 件" % entry.count
 	_label(title, "招募后自动将伙伴牌加入卡组" if entry.kind == "companion" else count, 14, MUTED, true)
+	if entry.has("card"):
+		_label(detail, CardUI.Marks.summary(entry.card), 16, CardUI.GREEN, true)
 	_label(detail, entry.effect, 16, INK, true)
 	if not entry.story.is_empty():
 		_label(detail, entry.story, 14, MUTED, true)

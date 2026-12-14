@@ -177,7 +177,8 @@ func _show_page(index: int, animate: bool) -> void:
 	for card in faces:
 		var tip := Control.new()
 		tip.accessibility_name = card.name
-		tip.tooltip_text = "%s  ·  %d 费\n%s" % [card.name, card.cost, card.get("trait","")]
+		tip.accessibility_description = UI.Marks.description(card)
+		tip.tooltip_text = UI.Marks.tooltip(card)
 		table.add_child(tip)
 	_lay_cards()
 	pack.age = 0.0 if animate and not reduced else Effect.OPEN_TIME

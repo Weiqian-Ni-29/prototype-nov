@@ -217,8 +217,13 @@ func _face(entry: Dictionary, index: int, all: bool) -> Control:
 	image.name = "PackCardArt"
 	image.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	UI.cost_badge(image, def.cost).position = Vector2(5, 5)
+	UI.card_tag(image, def)
+	frame.accessibility_description = UI.Marks.description(def)
 	UI.label(info, def.name, 17, UI.GOLD, true)
-	UI.label(info, ("%s · " % Cards.KINDS[def.kind]) + ("压轴" if index == 4 else "%d 费" % int(def.cost)), 13, UI.MUTED)
+	UI.label(info, ("压轴 · " if index == 4 else "") + UI.Marks.effect(def), 14, Art.JADE, true)
+	var extra := UI.Marks.condition(def)
+	if not extra.is_empty():
+		UI.label(info, extra, 14, UI.ORANGE, true)
 	UI.label(info, def.trait, 14, UI.INK, true)
 	var note := "已放入背包 · 本趟可用"
 	if entry.refund:

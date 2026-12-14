@@ -2,7 +2,6 @@ extends "res://scripts/presentation/sculta_stage.gd"
 ## Independent orthographic card layer. The hinges and the spin are GLB
 ## tracks, while the two screen anchors are recomputed on every sample.
 const UI = preload("res://scripts/presentation/card_ui.gd")
-const Cards = preload("res://scripts/domain/card_catalog.gd")
 const BACK = preload("res://assets/ui/lantern-card-back-slate.png")
 const UNIT := 64.0
 const FACE := Vector2(228,320)
@@ -62,28 +61,27 @@ func _face(leaf: Leaf, card: Dictionary) -> Texture2D:
 	paper.size = FACE
 	paper.color = Color("10242d")
 	ink.add_child(paper)
-	var art := UI.art(paper,card,Vector2.ZERO)
-	art.size = Vector2(FACE.x,226)
-	art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-	art.clip_contents = true
+	var art := UI.card_art(paper, card)
+	var two_lines := not UI.Marks.condition(card).is_empty()
+	art.size = Vector2(FACE.x, 199 if two_lines else 225)
 	var badge := UI.cost_badge(paper,card.cost)
 	badge.position = Vector2(9,8)
 	badge.add_theme_stylebox_override("panel",UI.box(Color("0f3646"),Color("ffd686"),2,21))
 	badge.custom_minimum_size = Vector2(42,44)
 	badge.size = badge.custom_minimum_size
 	badge.get_child(0).add_theme_font_size_override("font_size",26)
+	UI.card_tag(paper, card, 25, 10)
+	UI.card_stats(art, card, 23)
 	var title := UI.label(paper,card.name.get_slice(" · ",0),28,Color("fff3cd"))
-	title.position = Vector2(4,232)
+	title.position = Vector2(4,art.size.y + 4)
 	title.size.x = FACE.x-8
 	title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	var caption: String = Cards.KINDS[card.kind]
-	if card.kind == "partner":
-		caption += "   攻 %d   命 %d" % [card.attack,card.hp]
-	var kind := UI.label(paper,caption,19,UI.GOLD)
-	kind.position.y = 278
-	kind.size.x = FACE.x
-	kind.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var effect := UI.card_effect(paper, card, 24)
+	effect.theme_type_variation = &"Label"
+	effect.position = Vector2(5, art.size.y + 43)
+	effect.size.x = FACE.x - 10
+	effect.add_theme_color_override("font_color", Color("ffb49c") if card.has("self_damage") else Color("9be5cd"))
 	UI.frame(paper)
 	return ink.get_texture()
 

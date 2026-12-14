@@ -1161,6 +1161,7 @@ func _render_hand() -> void:
 			var button := UI.button(hand, "", _select_card.bind(i))
 			button.name = "HandCard%d" % i
 			button.accessibility_name = "%s，%d 费" % [entry.name, entry.cost]
+			button.accessibility_description = UI.Marks.description(entry)
 			if entry.kind == "partner":
 				button.accessibility_name += "，攻击 %d，生命 %d" % [entry.attack, entry.hp]
 			button.mouse_entered.connect(_hover_card.bind(i))
@@ -1204,36 +1205,27 @@ func _build_card_face(parent: Control, entry: Dictionary, header: String = "") -
 	content.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	content.offset_left = 8
 	content.offset_right = -8
-	content.offset_top = 12 if header.is_empty() else 23
+	content.offset_top = 8
 	content.offset_bottom = -8
 	if entry.kind == "partner":
 		content.offset_bottom = -(CARD_STAT_SIZE + STAT_INSET)
 		_stat_badge(face, "Attack", ATTACK_ICON, entry.attack, Control.PRESET_BOTTOM_LEFT, 0, CARD_STAT_SIZE)
 		_stat_badge(face, "Health", HEALTH_ICON, entry.hp, Control.PRESET_BOTTOM_RIGHT, 3, CARD_STAT_SIZE)
+		var kind := UI.label(face, "伙伴", 12, UI.MUTED)
+		kind.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM, Control.PRESET_MODE_MINSIZE, 10)
 	content.add_theme_constant_override("separation", 2)
 	if not header.is_empty():
 		var heading := UI.label(content, header, 11, UI.ORANGE)
 		heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	var painting := UI.art(content, entry, Vector2.ZERO)
+	var painting := UI.card_art(content, entry)
 	painting.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	painting.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-	painting.clip_contents = true
 	var short_name: String = entry.name.get_slice(" · ", 0)
 	var title := UI.label(content, short_name, 18)
 	title.theme_type_variation = &"BrushHeading"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	var kind_text: String = Cards.KINDS[entry.kind]
-	if not Cards.card_attack_type(entry).is_empty():
-		var footer := HBoxContainer.new()
-		footer.alignment = BoxContainer.ALIGNMENT_CENTER
-		footer.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		content.add_child(footer)
-		UI.label(footer, kind_text, 12, UI.MUTED)
-		UI.attack_tag(footer, entry, 11)
-	else:
-		var kind := UI.label(content, kind_text, 13, UI.MUTED)
-		kind.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	UI.card_tag(painting, entry, 12, 3)
+	UI.card_effect(content, entry, 13)
 	var cost_badge := _crystal()
 	cost_badge.name = "ManaCost"
 	cost_badge.size = Vector2(25, 32)
@@ -1340,7 +1332,7 @@ func _pose_card(index: int) -> void:
 func _fan_position(index: int, count: float, raised: bool) -> Vector2:
 	# Allow room for the two outside corners when the cards tilt.
 	var available := maxf(0.0, hand.size.x - HAND_CARD_WIDTH - 48.0)
-	var span := minf(HAND_CARD_WIDTH * 0.92, available / maxf(1.0, count - 1.0))
+	var span := minf(HAND_CARD_WIDTH * 1.06, available / maxf(1.0, count - 1.0))
 	var offset := index - (count - 1.0) * 0.5
 	var curve := _fan_curve(index, count)
 	var resting_y := hand.size.y - HAND_CARD_HEIGHT - 13.0
@@ -1493,8 +1485,9 @@ func _fill_unit_detail(unit: Dictionary) -> void:
 		_section("已知敌方手牌")
 		var names: Array[String] = []
 		for id in battle.revealed_enemy:
-			names.append(battle.definition(id).name)
-		UI.label(hover_detail_body, "、".join(names), 13, UI.INK, true)
+			var known: Dictionary = battle.definition(id)
+			names.append("%s · %s" % [known.name, UI.Marks.summary(known)])
+		UI.label(hover_detail_body, "\n".join(names), 13, UI.INK, true)
 
 func _fill_unit_ranges(unit: Dictionary) -> void:
 	_section("移动与攻击")
@@ -1553,17 +1546,22 @@ func _fill_equipment_detail(unit: Dictionary, square: int, slot: String) -> void
 		UI.label(hover_detail_body, "点击替换，原装备牌回到手牌。", 13, UI.GREEN, true)
 
 func _fill_card_detail(card: Dictionary) -> void:
-	var kind: String = Cards.KINDS[card.kind] + "牌"
-	var type := Cards.card_attack_type(card)
-	if not type.is_empty():
-		kind += " · " + type
+	var kind := UI.Marks.heading(card)
+	if card.kind in ["partner", "spell"]:
+		kind = Cards.KINDS[card.kind] + "牌 · " + kind
 	_detail_header(card, kind, UI.MUTED)
 	var cost_text := "费用 %d" % card.cost
 	var affordable: bool = card.cost <= battle.mana[Battle.PLAYER]
 	UI.label(hover_detail_body, cost_text if affordable else cost_text + " · 法力不足", 14, MANA_LIT if affordable else UI.ORANGE)
-	var summary := _card_stats(card)
-	if not summary.is_empty():
-		UI.label(hover_detail_body, summary, 14, UI.MUTED, true)
+	var summary := Cards.stats(card) if card.kind == "partner" else UI.Marks.effect(card)
+	if card.kind == "weapon":
+		summary = "攻击 + %d" % card.attack
+		if card.get("range", 0) > 0:
+			summary += " · 直线射程 %d 格起" % card.range
+	UI.label(hover_detail_body, summary, 14, UI.GOLD, true)
+	var extra := UI.Marks.condition(card)
+	if not extra.is_empty():
+		UI.label(hover_detail_body, extra, 14, UI.ORANGE, true)
 	if card.kind == "partner":
 		_section("移动与攻击")
 		UI.label(hover_detail_body, _partner_movement_text(card), 13, UI.INK, true)
@@ -1578,7 +1576,7 @@ func _partner_movement_text(entry: Dictionary) -> String:
 		move_text += "，可斜走 1 格"
 	if entry.get("bend_move", false):
 		move_text += "，可斜绕 1 格"
-	var reach := maxi(int(entry.get("range", 1)), int(entry.get("move", 1)))
+	var reach: int = entry.get("range", entry.get("move", 1))
 	var ranged := Cards.is_ranged(entry)
 	var attack_text := "攻击 · %s，横竖直线 %d 格" % [Cards.attack_type(entry), reach]
 	if reach > 1:
@@ -1590,43 +1588,3 @@ func _partner_movement_text(entry: Dictionary) -> String:
 	if healing > 0:
 		attack_text += "；落位时治疗相邻缺血最多的友方 %d 点" % healing
 	return move_text + "\n" + attack_text
-
-func _card_stats(card: Dictionary) -> String:
-	if card.kind == "partner":
-		return Cards.stats(card)
-	if card.kind == "spell" and not Cards.is_armor_spell(card):
-		if card.has("damage"):
-			return "伤害 %d 点%s" % [int(card.damage),
-				" · 施加减速" if card.get("slow", false) else ""]
-		if card.has("heal"):
-			return "治疗 %d 点生命" % int(card.heal)
-		if card.has("relocate"):
-			return "立即直移最多 2 格" if card.relocate == "straight" else "立即斜移 1 格"
-	if Cards.is_armor_spell(card):
-		var guard: Array[String] = ["护甲 + %d" % int(card.get("armor", 0))]
-		if card.has("heal"):
-			guard.append("回复 %d 点生命" % int(card.heal))
-		if card.get("column", false):
-			guard.append("同列己方生效")
-		if card.get("row", false):
-			guard.append("同排己方生效")
-		return " · ".join(guard)
-	if card.kind == "weapon" or card.get("slot", "") == "weapon":
-		var weapon: Array[String] = []
-		if card.has("attack"):
-			weapon.append("攻击 + %d" % int(card.attack))
-		if int(card.get("range", 0)) >= 2:
-			weapon.append("直线射程 %d 格" % int(card.range))
-		return " · ".join(weapon)
-	var gear: Array[String] = []
-	if card.has("damage_reduction"):
-		gear.append("敌方伤害 −%d" % int(card.damage_reduction))
-	if card.has("counter_bonus"):
-		gear.append("近战反击 +%d" % int(card.counter_bonus))
-	if card.has("armor"):
-		gear.append("护甲 + %d" % int(card.armor))
-	if card.has("hp_bonus"):
-		gear.append("生命上限 + %d" % int(card.hp_bonus))
-	if card.has("heal"):
-		gear.append("装备时回复 %d 点" % int(card.heal))
-	return " · ".join(gear)

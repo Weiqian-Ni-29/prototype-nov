@@ -96,6 +96,12 @@ func _row(item: Dictionary, group: ButtonGroup) -> Button:
 	row.add_child(caption)
 	_label(caption, item.title, 18, INK)
 	var kind := "%d 费   ·   %s" % [item.cost, item.category] if card_receipt else str(item.category)
+	if card_receipt:
+		kind = "%d 费 · %s" % [item.cost, CardUI.Marks.summary(item)]
+		button.accessibility_description = CardUI.Marks.description(item)
+	elif item.has("card"):
+		kind = CardUI.Marks.summary(item.card)
+		button.accessibility_description = CardUI.Marks.description(item.card)
 	_label(caption, kind, 14, Art.JADE if card_receipt else MUTED)
 	var quantity := _label(row, "×%d" % item.count, 17, GOLD)
 	quantity.autowrap_mode = TextServer.AUTOWRAP_OFF
@@ -115,6 +121,8 @@ func _select(item: Dictionary) -> void:
 	else:
 		CardUI.art(details, item, Vector2(0, 108)).name = "RewardIllustration"
 		_label(details, item.title, 21, GOLD)
+		if item.has("card"):
+			_label(details, CardUI.Marks.summary(item.card), 16, Art.JADE)
 		_label(details, item.effect, 16, INK)
 	if not item.story.is_empty():
 		details.add_child(HSeparator.new())
