@@ -6,6 +6,8 @@ const Attack = preload("res://scripts/presentation/chess_attack_effect.gd")
 const Movement = preload("res://scripts/presentation/chess_movement_effect.gd")
 const Piece = preload("res://scripts/presentation/piece_motion.gd")
 const ROW := 3.5
+const SIDE := 30
+var rails: Array[Node3D] = []
 var columns := 6.0
 var tiles: Array[Node3D] = []
 var actors := {}
@@ -18,6 +20,19 @@ func setup(quiet: bool) -> void:
 	for i in Battle.ROWS*Battle.COLS:
 		var tile := prop("tile_ember" if i < 6 else "tile_jade",Vector3.ZERO)
 		tiles.append(tile)
+	for side in 2:
+		var rail := Node3D.new()
+		space.add_child(rail)
+		rails.append(rail)
+		for i in 4:
+			prop("chain_rail",Vector3(0,-0.19,ROW*(i-1.5)),rail)
+		prop("post_warm",Vector3(0,0,-ROW*2+0.97),rail).scale = Vector3.ONE*0.68
+		prop("post_cool",Vector3(0,0,ROW*2-0.36),rail).scale = Vector3.ONE*0.68
+		var gear := animated("mill",Vector3(0,0.15,0.26),"turn",rail)
+		gear.get_parent().scale = Vector3.ONE*.309
+		gear.speed_scale = .52
+		if reduced:
+			gear.pause()
 	resized.connect(_layout)
 	_layout()
 	set_process(not quiet)
@@ -26,8 +41,12 @@ func _layout() -> void:
 	if size.y <= 0.0 or size.x <= 0.0:
 		return
 	var height := ROW*Battle.ROWS*sin(pitch)
-	columns = height*size.aspect()/Battle.COLS
+	columns = height*maxf(size.x-2*SIDE,1.0)/size.y/Battle.COLS
 	center_view(Vector3.ZERO,height)
+	var allowance := height*SIDE/size.y
+	for i in rails.size():
+		rails[i].scale.x = allowance/0.56
+		rails[i].position.x = (columns*1.5+allowance*0.5)*(-1 if i==0 else 1)
 	for i in tiles.size():
 		tiles[i].position = square_center(i)
 		tiles[i].scale.x = columns/6.0
@@ -77,6 +96,8 @@ func _create(unit: Dictionary) -> Piece:
 	piece.root.add_child(piece.body)
 	piece.body.position.y = 0.275
 	piece.player = animated(piece.name,Vector3.ZERO,"idle",piece.body)
+	if piece.name == "courier":
+		dress(piece.body,int(unit.get("coat",0)))
 	if not reduced:
 		piece.player.seek(fposmod(piece.uid*0.617,piece.player.current_animation_length),true)
 	return piece

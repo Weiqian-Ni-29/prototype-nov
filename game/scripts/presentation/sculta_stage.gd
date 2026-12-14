@@ -79,6 +79,22 @@ func geometry(id: String) -> Mesh:
 		source.free()
 	return meshes[id]
 
+func dress(actor: Node3D, coat: int) -> void:
+	var dye := Color(preload("res://scripts/domain/traveler.gd").COLORS[coat])
+	for mesh in actor.find_children("*","MeshInstance3D",true,false):
+		for i in mesh.mesh.get_surface_count():
+			if coat == 0:
+				if mesh.get_surface_override_material(i):
+					mesh.set_surface_override_material(i,null)
+				continue
+			var original := mesh.mesh.surface_get_material(i) as ShaderMaterial
+			var finish := ShaderMaterial.new()
+			finish.shader = original.shader
+			for prop_name in ["brass","lantern"]:
+				finish.set_shader_parameter(prop_name,original.get_shader_parameter(prop_name))
+			finish.set_shader_parameter("livery",dye)
+			mesh.set_surface_override_material(i,finish)
+
 func prop(id: String, at: Vector3, parent: Node3D = space) -> MeshInstance3D:
 	var child := MeshInstance3D.new()
 	child.mesh = geometry(id)

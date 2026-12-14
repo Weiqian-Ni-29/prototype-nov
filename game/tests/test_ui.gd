@@ -745,7 +745,16 @@ func check_story_skip() -> void:
 	await click_story_icon("StoryMainMenu", "返回主菜单")
 	expect(game.screen_state == game.Screen.MENU and not game.modal_layer.has_node("StoryScreen")
 		and find_button(game.ui, "开始新远征") != null, "The house returns from the prologue to the main menu")
+	var previous_save := saved_run()
 	await click("开始新远征")
+	await click("调整卡组")
+	await click_button(game.modal_layer.find_child("Remove_mend_spell", true, false) as Button)
+	await click("保存卡组")
+	var draft = game.modal_layer.get_node("DeparturePrep").draft
+	expect(draft.has("deck") and draft.deck.size() == Cards.DEFAULT_DECK.size() - 1
+		and not draft.deck.has("mend_spell") and saved_run() == previous_save,
+		"Saving a customized starter deck only updates the preparation draft")
+	await click("前往船坞")
 	await click("出发")
 	expect(story_page() == Vector2i(1, 1) and dialogue_contains("砂港二十七天") and story_speaker() == "阿墨",
 		"New runs show only one illustrated opening page")
@@ -753,6 +762,12 @@ func check_story_skip() -> void:
 	expect(game.modal_layer.has_node("StoryRewards") and game.run.data.seed == int(game.chosen_seed)
 		and game.run.actor("hero").inventory.get("trail_food") == 2,
 		"Departing preserves the chosen seed and the supplies")
+	expect(game.run.card_deck() == draft.get("deck") and game._starter_receipt_cards() == game.run.card_deck()
+		and saved_run().card_deck == game.run.card_deck(), "Opening receipt and save use the customized starter deck")
+	await click("重看卡包")
+	expect(game.modal_layer.has_node("CardOpening") and game.modal_layer.get_node("CardOpening").deck == game.run.card_deck(),
+		"The opening animation can replay the chosen cards even when movement is reduced")
+	await click("查看全部卡牌")
 	await click("踏上旅途")
 	expect(game.ui.has_node("JourneyScreen") and game.modal_layer.get_child_count() == 0, "One short introduction leads to the linear journey")
 
@@ -768,10 +783,25 @@ func execute() -> void:
 	game._refresh()
 	expect(find_button(game.ui, "继续上次远征") == null, "A main menu with no save does not show a resume button")
 	await press("开始新远征")
+	expect(game.modal_layer.has_node("DeparturePrep") and not FileAccess.file_exists(test_save),
+		"Preparing the traveler leaves the save untouched")
+	await click("调整卡组")
+	expect(game.modal_layer.has_node("StarterEdit") and not FileAccess.file_exists(test_save),
+		"Editing a starting deck does not create a save")
+	await click("返回整装")
+	await click("前往船坞")
 	expect(game.modal_layer.has_node("RouteMap") and not FileAccess.file_exists(test_save), "Viewing charts does not start or save a run")
+	await story_key(KEY_ESCAPE)
+	expect(game.modal_layer.has_node("DeparturePrep"), "Escape from the pier returns to preparation")
 	await story_key(KEY_ESCAPE)
 	expect(game.modal_layer.get_child_count() == 0 and game.ui.visible, "Escape cancels map selection")
 	await click("开始新远征")
+	var prep = game.modal_layer.get_node("DeparturePrep")
+	prep.alias_field.text = "叶七"
+	await click("守闸人")
+	await click("松青")
+	await click("赤绳结")
+	await click("前往船坞")
 	var atlas = game.modal_layer.get_node("RouteMap")
 	expect(atlas.chapter == 0 and atlas.controls.is_empty(), "The opening begins on the pier without a map selector.")
 	await click("出发")
@@ -786,6 +816,9 @@ func execute() -> void:
 	await click("关闭")
 	await click("出发")
 	expect(game.run.data.journey.map_id == "chapters" and saved_run().journey.map_id == "chapters", "Departure saves the chapter route")
+	expect(saved_run().actors.hero.name == "叶七" and game.run.data.traveler.coat == 2
+		and game.run.data.traveler.post == 1 and game.run.data.traveler.gift == 2,
+		"Chosen name, role, livery and keepsake are saved on departure")
 	var deck: Array = game.run.card_deck()
 	var quantities := {}
 	for id in deck:
@@ -804,6 +837,8 @@ func execute() -> void:
 		await select_story_reward(card.name)
 		var detail = game.modal_layer.find_child("RewardDetails", true, false)
 		expect(detail != null and contains_text(detail, card.trait), "Selecting a starter card shows its battle effect")
+		expect(detail.has_node("RewardIllustration/CardTable") and detail.get_node("RewardIllustration").accessibility_name.begins_with(card.name),
+			"The reward preview shows the selected illustrated card")
 	var editor_button := find_button(game.modal_layer, "查看卡组")
 	var journey_button := find_button(game.modal_layer, "踏上旅途")
 	expect(editor_button != null and journey_button != null
@@ -843,8 +878,12 @@ func execute() -> void:
 	game._continue_run(false)
 	expect(game.modal_layer.has_node("StoryRewards") and find_button(game.modal_layer, "查看卡组") != null
 		and game.run.card_deck() == edited, "Reloading restores the pending reward and the edited deck")
+	var traveler := Chess.commander_definition(game.run)
+	expect(traveler.name == "叶七" and traveler.coat == 2 and traveler.attack == 3
+		and traveler.hp == 16 and traveler.armor == 2, "A saved role and keepsake set the battle stats exactly once")
 	await click("踏上旅途")
-	expect(game.modal_layer.get_child_count() == 0 and game.run.actor("hero").name == "无名客", "Departure begins the journey as the fixed traveler")
+	expect(game.modal_layer.get_child_count() == 0 and game.run.actor("hero").name == "叶七"
+		and game.run.data.traveler.gift == 2, "Resume preserves the traveler and the keepsake")
 	expect(not saved_run().has("pending_story_rewards"), "Starting the journey acknowledges the deck reward in the save")
 	check_reward_art()
 	await check_story_history()

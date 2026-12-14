@@ -79,6 +79,8 @@ func setup(host: Node, intro: bool) -> void:
 	world.add_child(trail)
 	trail.setup(chapter, local_step, branch, weather, game.reduce_chess_movement)
 	diorama.setup(chapter, trail, weather, game.reduce_chess_movement)
+	var profile: Dictionary = game.departure_draft if departure else game.run.data.get("traveler",{})
+	diorama.dress(diorama.walker,int(profile.get("coat",0)))
 	_shade()
 	_header()
 	_footer()
@@ -164,7 +166,7 @@ func _header() -> void:
 	_button(tools,"定位", _locate).name = "LocateCourier"
 	overview = _button(tools,"全景", _overview)
 	overview.name = "MapOverview"
-	_button(tools,"返回主菜单" if departure else "返回旅途",back).name = "MapBack"
+	_button(tools,"返回整装" if departure else "返回旅途",back).name = "MapBack"
 
 func _footer() -> void:
 	var bar := HBoxContainer.new()
@@ -183,7 +185,7 @@ func _footer() -> void:
 	status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	status.alignment = BoxContainer.ALIGNMENT_CENTER
 	detail = _label(status,"",20,PAPER)
-	_label(status,"拖动查看四周   ·   滚轮缩放   ·   空格定位",15,Color("c3d6dd"))
+	_label(status,"点击移动  ·  拖动查看  ·  滚轮缩放  ·  空格定位",15,Color("c3d6dd"))
 	if choosing:
 		for i in options.size():
 			var button := _button(bar, Journey.STATIONS[options[i]][0], _preview.bind(i))
@@ -356,7 +358,13 @@ func _gui_input(event: InputEvent) -> void:
 				if pin.visible and pin.mouse_filter != Control.MOUSE_FILTER_IGNORE and point.distance_to(event.position) < maxf(25, 21*zoom):
 					_pin_clicked(i)
 					return
-			weather.tap((event.position-world.position)/zoom)
+			var point: Vector2 = (event.position-world.position)/zoom
+			if point.distance_to(weather.bell_point())<85 or point.distance_to(weather.vent_point())<65:
+				weather.tap(point)
+			else:
+				trail.explore(point.clamp(Vector2(8,12),EXTENT-Vector2(8,8)))
+				if game.reduce_chess_movement:
+					diorama._update_courier(0)
 	elif event is InputEventMouseMotion and dragging:
 		moved = moved or event.position.distance_to(down) > 4.0
 		target_center -= event.relative / zoom
@@ -369,7 +377,10 @@ func _gui_input(event: InputEvent) -> void:
 
 func back() -> void:
 	if not following and not game.stage_transition:
-		game._close_modal()
+		if departure:
+			game._prepare(game.departure_draft)
+		else:
+			game._close_modal()
 
 func _travel() -> void:
 	if following or game.stage_transition:
@@ -390,6 +401,9 @@ func _travel() -> void:
 	if departure:
 		_close_gate()
 		return
+	var away := trail.walker.distance_to(trail.stops[trail.current_point])>1
+	trail.roaming = false
+	trail.afloat = false
 	trail.travelling = true
 	trail.travel_path = trail.next_path()
 	weather.release_steam()
@@ -398,9 +412,20 @@ func _travel() -> void:
 	detail.text = "去往  ·  " + destination
 	var walk := create_tween()
 	walk.tween_interval(0.16)
-	var duration := clampf(trail.paths[trail.travel_path].get_baked_length()/350.0,1.18,3.05)
-	walk.tween_method(_stride,0.0,1.0,duration).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	var route := trail.paths[trail.travel_path]
+	var start := route.get_closest_offset(trail.walker)/route.get_baked_length()
+	if away and route.get_closest_point(trail.walker).distance_to(trail.walker) > 4:
+		var length := trail.walker.distance_to(route.sample_baked(start*route.get_baked_length()))
+		trail.afloat = true
+		walk.tween_method(_fly_to,trail.walker,route.sample_baked(start*route.get_baked_length()),clampf(length/520,0.18,2.6))
+		walk.tween_callback(func(): trail.afloat = false)
+	var duration := clampf(route.get_baked_length()*(1-start)/350.0,0.24 if away else 1.18,3.05)
+	walk.tween_method(_stride,start,1.0,duration).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	walk.tween_callback(_close_gate)
+
+func _fly_to(p: Vector2) -> void:
+	trail._step_to(p)
+	target_center = p-Vector2(0,60)
 
 func _stride(progress: float) -> void:
 	trail.follow(progress)

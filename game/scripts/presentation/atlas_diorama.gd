@@ -19,6 +19,7 @@ var weather: Weather
 var sea := ShaderMaterial.new()
 var courier: AnimationPlayer
 var walker: Node3D
+var skiff: Node3D
 var landing_light: Node3D
 var mechanisms: Array[AnimationPlayer] = []
 var falls: Array[ShaderMaterial] = []
@@ -56,6 +57,11 @@ func setup(index: int, route: Trail, air: Weather, quiet: bool) -> void:
 	space.add_child(walker)
 	walker.scale = Vector3.ONE * 1.33
 	courier = animated("courier",Vector3.ZERO,"idle",walker)
+	skiff = Node3D.new()
+	space.add_child(skiff)
+	var wings := animated("skiff",Vector3.ZERO,"glide",skiff)
+	wings.get_animation("glide").loop_mode = Animation.LOOP_LINEAR
+	mechanisms.append(wings)
 	landing_light = prop("halo",deck(trail.walker))
 	landing_light.scale = Vector3.ONE*0.74
 	_update_courier(0.0)
@@ -119,9 +125,7 @@ func _skyline() -> void:
 
 func _bridges() -> void:
 	for i in trail.paths.size():
-		if i == 5 and trail.local_step < 3:
-			continue
-		if i < 4 and chapter != 3 and trail.local_step > 0 and i%2 != trail.chosen:
+		if not trail.shown(i):
 			continue
 		var path := trail.paths[i]
 		var steps := ceili(path.get_baked_length()/15.5)
@@ -246,18 +250,22 @@ func _heavens() -> void:
 func _update_courier(delta: float) -> void:
 	var p := trail.walker
 	walker.position = deck(p) + Vector3.UP*0.04
+	skiff.visible = trail.afloat
+	landing_light.visible = not (trail.afloat or trail.roaming or trail.travelling)
+	landing_light.position = deck(p)
+	if trail.afloat:
+		# Keep the kite above the tallest roof without changing its projected destination.
+		walker.position = point(p,9.6)+Vector3.UP*(0.03+sin(weather.time*3)*0.067)
+		skiff.position = walker.position
+		skiff.rotation.z = sin(weather.time*2.1)*0.06
 	var yaw := 0.38*trail.facing
-	if trail.travelling:
-		var path := trail.paths[trail.travel_path]
-		var ahead := deck(path.sample_baked(minf(trail.travel_distance+6,path.get_baked_length()),true))
-		var heading := ahead-deck(p)
-		if heading.length_squared()>0.0001:
-			yaw = atan2(heading.x,heading.z)
+	if trail.travelling or trail.roaming:
+		yaw = atan2(trail.heading.x,trail.heading.y/sin(pitch))
 	walker.rotation.y = lerp_angle(walker.rotation.y,yaw,1.0 if delta==0 else 1.0-exp(-17*delta))
-	var clip := "walk" if trail.travelling else "idle"
+	var clip := "walk" if (trail.travelling or trail.roaming) and not trail.afloat else "idle"
 	if courier.current_animation != clip:
 		courier.play(clip,0.1)
-	if trail.travelling:
+	if clip == "walk":
 		courier.seek(fposmod(trail.stride / 148.0,1.0)*courier.current_animation_length,true)
 
 func _process(delta: float) -> void:
@@ -265,7 +273,6 @@ func _process(delta: float) -> void:
 		return
 	_update_courier(delta)
 	var t := weather.time
-	landing_light.visible = not trail.travelling
 	landing_light.rotation.y = t*0.6
 	sea.set_shader_parameter("clock",t)
 	for water in falls:

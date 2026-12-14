@@ -27,6 +27,8 @@ The four chapter paintings, cover, shutters, compass board, six walking frames, 
 
 The interactive maps and battle boards use original meshes in [sculta](sculta/). The [build scripts and asset notes](../../docs/sculta.md) describe how Sculta 0.4.6 generates meshes and instance transforms, how the animation tracks are packed into GLB, and how the game projects route controls and tiles. The game loads those assets directly.
 
+The folding glider, deck dispenser, ratchet, chain rails, lamp posts, finial and brass-edged card are original Sculta meshes. The card uses the existing illustrated faces, lettering and lantern back. Godot prints the card details onto the front surface at runtime. The paper and landing sounds are synthesized in `scripts/presentation/sound.gd`.
+
 The menu title uses `atlas/lettering.png`, with chapter lettering in `atlas/districts.png` and three brush strokes in `atlas/ink.png`. Live text uses [LXGW WenKai Medium](https://github.com/lxgw/LxgwWenKai) for dialogue and controls, [Ma Shan Zheng](https://github.com/google/fonts/tree/main/ofl/mashanzheng) for calligraphic headings and Noto Sans SC for compact combat numbers and additional glyphs. The unmodified fonts ship with [LXGW's license](fonts/LXGWWenKai-OFL.txt), [Ma Shan Zheng's license](fonts/MaShanZheng-OFL.txt) and [Noto's license](fonts/OFL.txt).
 
 The nine `audio/atlas_*.wav` files use locally synthesized PCM audio. Run `python tools/build_atlas_audio.py` with NumPy installed to rebuild them. Godot loops the water, wind, rain and forge recordings. The other cues play on footsteps, valve releases, bells, ticks and gate closures.

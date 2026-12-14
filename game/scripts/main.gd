@@ -3,10 +3,15 @@ const Run = preload("res://scripts/domain/expedition.gd")
 const Journey = preload("res://scripts/domain/journey.gd")
 const JourneyView = preload("res://scripts/presentation/journey_view.gd")
 const RouteMap = preload("res://scripts/presentation/route_map.gd")
+const Traveler = preload("res://scripts/domain/traveler.gd")
+const Prep = preload("res://scripts/presentation/departure_prep.gd")
+var departure_draft := {}
 const Catalog = preload("res://scripts/domain/catalog.gd")
 const Chess = preload("res://scripts/domain/chess_battle.gd")
 const Cards = preload("res://scripts/domain/card_catalog.gd")
 const CardUI = preload("res://scripts/presentation/card_ui.gd")
+const CardArt = preload("res://scripts/presentation/card_style.gd")
+const CardOpening = preload("res://scripts/presentation/card_opening.gd")
 const ChessView = preload("res://scripts/presentation/chess_battle_view.gd")
 const DeckEditor = preload("res://scripts/presentation/card_deck_editor.gd")
 const Story = preload("res://scripts/domain/narrative.gd")
@@ -146,6 +151,14 @@ func _shortcut_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		modal_layer.get_node("RouteMap").back()
 		return
+	if modal_layer.has_node("DeparturePrep"):
+		get_viewport().set_input_as_handled()
+		_close_modal()
+		return
+	if modal_layer.has_node("StarterEdit"):
+		get_viewport().set_input_as_handled()
+		_prepare(departure_draft)
+		return
 	var codex = modal_layer.get_node_or_null("CharacterCodex")
 	if codex != null:
 		get_viewport().set_input_as_handled()
@@ -239,7 +252,7 @@ func _menu(screen: Vector2) -> void:
 	var gap := Control.new()
 	gap.custom_minimum_size.y = 8
 	box.add_child(gap)
-	var new_run = _button(box, "开始新远征  →", _route_map.bind(true))
+	var new_run = _button(box, "开始新远征  →", _prepare)
 	new_run.custom_minimum_size.y = 66
 	Lettering.stroke(new_run,Lettering.Paint.GOLD,30)
 	if FileAccess.file_exists(run.save_path):
@@ -274,6 +287,35 @@ func _seed_dialog() -> void:
 		chosen_seed = field.text.strip_edges()
 		_close_modal())
 
+func _prepare(initial: Dictionary = {}) -> void:
+	_close_modal()
+	ui.hide()
+	departure_draft = initial.duplicate(true)
+	var sheet := Prep.new()
+	modal_layer.add_child(sheet)
+	sheet.setup(departure_draft,reduce_chess_movement)
+	sheet.cancelled.connect(_close_modal)
+	sheet.edit_cards.connect(_starter_editor)
+	sheet.signed.connect(func(draft):
+		departure_draft = draft
+		_route_map(true))
+
+func _starter_editor(draft: Dictionary) -> void:
+	departure_draft = draft
+	var sample := Run.new()
+	sample.new_run(_seed_value(),"wayfarer",true)
+	Traveler.apply_to(sample,draft)
+	var editor := _new_deck_editor()
+	editor.get_parent().get_parent().name = "StarterEdit"
+	editor.setup(sample.data.actors,sample.card_deck(),false,"",sample,"返回整装",reduce_chess_movement)
+	editor.completed.connect(func(deck: Array):
+		if not Cards.valid_deck(deck,sample.data.actors,true,sample.data):
+			editor.show_error("出发前至少带上 %d 张可用的牌。" % Cards.MIN_DECK_SIZE)
+			return
+		draft.deck = deck
+		_prepare(draft))
+	editor.cancelled.connect(_prepare.bind(draft))
+
 func _route_map(selecting_map: bool = false) -> void:
 	_close_modal()
 	ui.hide()
@@ -306,16 +348,35 @@ func _start_new(use_journey: bool = true) -> void:
 		story_history.clear()
 	var value = opening_seed if from_story else _seed_value()
 	run.new_run(value, "wayfarer", use_journey)
+	if from_story:
+		Traveler.apply_to(run,departure_draft)
+	departure_draft = {}
 	combat = null
 	selected_id = "hero"
 	screen_state = Screen.EXPEDITION
 	toast_text = ""
 	if from_story:
-		run.data.pending_story_rewards = {"source": "阿墨", "kind": "starter_deck", "items": []}
+		run.data.pending_story_rewards = {"source": "阿墨", "kind": "starter_deck", "items": [], "initial_cards":run.card_deck()}
 	run.save_game()
 	_refresh()
 	if from_story:
 		_show_pending_story_rewards()
+		if not reduce_chess_movement:
+			_open_starter_pack()
+
+func _starter_receipt_cards() -> Array:
+	var original: Variant = run.data.get("pending_story_rewards", {}).get("initial_cards")
+	if Cards.valid_deck(original, run.data.actors, true, run.data):
+		return original
+	return run.starter_card_deck()
+
+func _open_starter_pack() -> void:
+	var ids := _starter_receipt_cards()
+	if ids.is_empty():
+		return
+	var opening := CardOpening.new()
+	modal_layer.add_child(opening)
+	opening.setup(ids,run.data,false,reduce_chess_movement,sound)
 
 func _continue_run(use_journey: bool = true) -> void:
 	var result = run.load_game()
@@ -430,20 +491,27 @@ func _show_pending_story_rewards() -> void:
 	var receipt: Dictionary = run.data.pending_story_rewards
 	# Earlier opening receipts used the village name and listed its supplies.
 	var starter_deck: bool = receipt.get("kind") == "starter_deck" or receipt.source == run.location_name(run.data.start)
-	var box = _modal("", 780, 590)
+	var box = _modal("", 970 if starter_deck else 780, 680 if starter_deck else 590)
 	box.get_parent().name = "StoryRewards"
+	if starter_deck:
+		CardArt.panel(box.get_parent(),18)
 	_text(box, "获得初始卡组" if starter_deck else "获得物品", 29, gold).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_text(box, "来自「%s」" % receipt.source, 16, muted).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(HSeparator.new())
 	var rewards := RewardItems.new()
 	box.add_child(rewards)
 	rewards.setup(_starter_deck_entries() if starter_deck else _reward_entries(receipt.items),
-		"卡牌详情" if starter_deck else "物品详情")
+		"卡牌详情" if starter_deck else "物品详情", starter_deck, reduce_chess_movement)
 	var footer := HBoxContainer.new()
 	footer.alignment = BoxContainer.ALIGNMENT_END
 	box.add_child(footer)
 	if starter_deck:
-		_button(footer, "查看卡组", _deck_dialog.bind(false, _show_pending_story_rewards)).custom_minimum_size = Vector2(144, 44)
+		var replay := _button(footer,"重看卡包",_open_starter_pack)
+		replay.custom_minimum_size = Vector2(144,44)
+		CardArt.button(replay)
+		var edit := _button(footer, "查看卡组", _deck_dialog.bind(false, _show_pending_story_rewards))
+		edit.custom_minimum_size = Vector2(144, 44)
+		CardArt.button(edit)
 	var save_error := _text(box, "", 15, gold)
 	save_error.hide()
 	var return_to_shop: bool = run.data.has("pending_victory") or Journey.shop_active(run.data)
@@ -469,12 +537,14 @@ func _show_pending_story_rewards() -> void:
 	confirm.add_theme_color_override("font_color", Color("1d232d"))
 	confirm.add_theme_color_override("font_hover_color", Color("1d232d"))
 	confirm.add_theme_color_override("font_focus_color", Color("1d232d"))
+	if starter_deck:
+		CardArt.primary(confirm)
 	confirm.grab_focus()
 
 func _starter_deck_entries() -> Array[Dictionary]:
 	var entries: Array[Dictionary] = []
 	var counts := {}
-	for id in run.starter_card_deck():
+	for id in _starter_receipt_cards():
 		counts[id] = counts.get(id, 0) + 1
 	for id in counts:
 		var card := Cards.owned_definition(id, run.data)
@@ -894,13 +964,11 @@ func _open_current_encounter(show_intro: bool = true) -> void:
 func _show_encounter_intro() -> void:
 	_deck_dialog(true)
 
-func _deck_dialog(encounter: bool = false, back_to_rewards: Callable = Callable()) -> void:
-	var pending: Dictionary = run.data.pending_battle
-	if encounter and pending.is_empty():
-		return
+func _new_deck_editor() -> DeckEditor:
 	var limit := Vector2(1320, 820)
 	var box := _modal("", limit.x, limit.y)
 	var frame := box.get_parent() as Control
+	CardArt.panel(frame,14)
 	var fit_frame := func():
 		frame.size = limit.min(modal_layer.size - Vector2(70, 70))
 		frame.position = (modal_layer.size - frame.size) * 0.5
@@ -908,6 +976,14 @@ func _deck_dialog(encounter: bool = false, back_to_rewards: Callable = Callable(
 	frame.tree_exiting.connect(func(): modal_layer.resized.disconnect(fit_frame), CONNECT_ONE_SHOT)
 	var editor := DeckEditor.new()
 	box.add_child(editor)
+	editor.audio_player = sound
+	return editor
+
+func _deck_dialog(encounter: bool = false, back_to_rewards: Callable = Callable()) -> void:
+	var pending: Dictionary = run.data.pending_battle
+	if encounter and pending.is_empty():
+		return
+	var editor := _new_deck_editor()
 	var opponent := ""
 	if encounter:
 		var enemies := Journey.battle_enemies(run.data, pending)
@@ -953,6 +1029,7 @@ func _deck_dialog(encounter: bool = false, back_to_rewards: Callable = Callable(
 func _show_chess_view() -> void:
 	chess_view = ChessView.new()
 	ui.add_child(chess_view)
+	chess_view.card_dealt.connect(sound.play)
 	var scene := _story_scene_at(combat.position) if run.data.has("journey") else ("winch" if combat.final_battle else _story_scene_at(combat.position))
 	chess_view.setup(combat, _story_texture(scene), reduce_chess_movement)
 	chess_view.acted.connect(func():

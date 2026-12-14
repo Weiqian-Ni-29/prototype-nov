@@ -241,10 +241,11 @@ func _enemy_deck(types: Array, lead: String, roller: RandomNumberGenerator) -> A
 
 static func commander_definition(expedition: RefCounted) -> Dictionary:
 	var hero: Dictionary = expedition.actor("hero")
-	var attack := 4
-	var armor := 1
-	return {"name": hero.name, "portrait": "hero", "attack": attack, "hp": 13,
-		"armor": armor, "move": 1, "range": 1, "attack_delivery": "melee", "diagonal": true, "trait": "横竖斜走一格。"}
+	var profile: Dictionary = expedition.data.get("traveler",{})
+	var stats := preload("res://scripts/domain/traveler.gd").stats(profile)
+	return {"name": hero.name, "portrait": "hero", "coat": profile.get("coat",0),
+		"attack": stats.x, "hp": stats.y, "armor": stats.z, "move": 1, "range": 1,
+		"attack_delivery": "melee", "diagonal": true, "trait": "横竖斜走一格。"}
 
 static func enemy_definition(expedition: RefCounted, id: String, leader: bool = false, tier: int = -1) -> Dictionary:
 	var npc := id.begins_with("npc:")

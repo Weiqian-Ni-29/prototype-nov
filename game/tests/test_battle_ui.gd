@@ -1060,6 +1060,32 @@ func check_ui() -> void:
 		game.queue_free()
 		return
 	var initial_deck: Array = editor.deck.duplicate()
+	await click(editor.sort_order)
+	var costs: Array = editor.grid.get_children().map(func(tile):
+		return Cards.owned_definition(tile.card_id, game.run.data).cost)
+	var by_cost := costs.duplicate()
+	by_cost.sort()
+	expect(costs == by_cost and costs.size() == editor.available.size(), "Sort the full collection by cost")
+	await click(editor.available_only)
+	var free_copies: Array = editor.available.filter(func(id):
+		return initial_deck.count(id) < Cards.limit(id, game.run.data))
+	expect(not free_copies.is_empty() and editor.grid.get_child_count() == free_copies.size()
+		and editor.grid.get_children().all(func(tile): return tile.card_id in free_copies),
+		"Show only cards with room for another copy")
+	await click(editor.find_child("ClearCardFilters", true, false))
+	expect(not editor.available_only.button_pressed and not editor.sort_order.button_pressed,
+		"Clearing filters restores the collection order and exhausted cards")
+	var original_rng: int = game.run.rng.state
+	var before_trial: int = game.run.data.transaction
+	await click(editor.practice)
+	var trial = editor.get_node_or_null("CardOpening")
+	expect(trial != null and trial.trial and trial.amount == 3, "Trial deals a three-card opening hand")
+	if trial != null:
+		await click(trial.again)
+		await click(trial.leave)
+	expect(not editor.has_node("CardOpening") and game.run.rng.state == original_rng
+		and game.run.data.transaction == before_trial and editor.deck == initial_deck
+		and game.run.card_deck() == initial_deck, "Repeat draws preserve the real deck, save and RNG")
 	await click(editor.type_buttons["weapon"])
 	expect(editor.grid.get_child_count() > 0 and editor.grid.get_children().all(func(tile):
 		return Cards.owned_definition(tile.card_id, game.run.data).kind == "weapon"),
@@ -1191,7 +1217,7 @@ func check_ui() -> void:
 		var grid_rect := grid.get_global_rect()
 		var view_rect: Rect2 = view.get_global_rect()
 		var rail := view.find_child("ChessMana", true, false) as Control
-		expect(is_equal_approx(grid_rect.position.x - view.card_history.get_global_rect().end.x, 19.0)
+		expect(is_equal_approx(grid_rect.position.x - view.card_history.get_global_rect().end.x, 19.0+view.stage.SIDE)
 			and rail != null and rail.get_global_rect().position.x > grid_rect.end.x
 			and is_equal_approx(rail.get_global_rect().end.x, view_rect.end.x - 15.0),
 			"The board expands up to its right-side mana column")
@@ -1249,7 +1275,7 @@ func check_ui() -> void:
 		await process_frame
 		await process_frame
 		expect(game.combat.round_number == 2 and view.hand_buttons.size() == 4, "Enemy responds once and the next card animates into the hand")
-		await create_timer(0.5).timeout
+		await create_timer(view.DRAW_DURATION+0.06).timeout
 		await click(view.hand_buttons[-1])
 		expect(view.selected_card == 3,
 			"Clicking the drawn card raises it")
@@ -1427,20 +1453,21 @@ func check_deck_draw() -> void:
 	var timeout := Time.get_ticks_msec() + 2000
 	while drawn.disabled and Time.get_ticks_msec() < timeout:
 		await process_frame
-		var back := drawn.get_node_or_null("DrawCardBack") as TextureRect
-		if back == null or not drawn.disabled or not drawn.visible:
+		var leaf = view.flight_table.leaves.get(3)
+		if leaf == null or not drawn.disabled or not leaf.root.visible:
 			continue
-		if back.visible and view.pile.text == "牌库 1 张":
-			var center := drawn.get_global_transform() * (drawn.size * 0.5)
+		if not leaf.showing_front and view.pile.text == "牌库 1 张":
+			var center: Vector2 = view.flight_table.global_position + leaf.center
 			saw_lift = saw_lift or center.distance_to(top.get_global_rect().get_center()) < 15.0
-		if back.visible and view.pile.text.begins_with("牌库 0 张"):
+		if not leaf.showing_front and view.pile.text.begins_with("牌库 0 张"):
 			saw_departure = saw_departure or view.empty_deck.visible and not top.visible
-		if not back.visible and drawn.get_child(0).visible:
+		if leaf.showing_front and leaf.mesh.get_child_count() == 2:
 			saw_reveal = true
 			saw_fan_expand = saw_fan_expand or not view.hand_buttons[0].position.is_equal_approx(first_position)
 	expect(saw_lift and saw_departure and saw_reveal and saw_fan_expand,
 		"The card lifts from the deck, decrements it, flips, and makes space in the hand")
-	expect(view.animating.is_empty() and view.hand_label.text == "手牌  4 张" and drawn.scale.is_equal_approx(Vector2.ONE),
+	expect(view.animating.is_empty() and view.flight_table.leaves.is_empty() and drawn.visible
+		and view.hand_label.text == "手牌  4 张" and drawn.scale.is_equal_approx(Vector2.ONE),
 		"The last draw settles and increases the hand count")
 	await click(drawn)
 	expect(view.selected_card == 3, "The drawn card becomes selectable after landing")

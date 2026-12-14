@@ -993,7 +993,12 @@ func load_game(path: String = "") -> Dictionary:
 	return success()
 
 func _migrate_story(loaded: Dictionary) -> void:
-	loaded.actors.hero.name = "无名客"
+	if loaded.get("traveler") is Dictionary:
+		loaded.traveler = preload("res://scripts/domain/traveler.gd").normalize(loaded.traveler)
+		loaded.actors.hero.name = loaded.traveler.alias
+	else:
+		loaded.erase("traveler")
+		loaded.actors.hero.name = "无名客"
 	loaded.flags.erase("hero_identity_revealed")
 	for id in Catalog.COMPANIONS:
 		loaded.actors[id].name = Catalog.COMPANIONS[id].name

@@ -317,6 +317,8 @@ func execute() -> void:
 		game._begin_opening_story()
 		await capture("story-opening")
 		await click_story_button("出发")
+		if game.modal_layer.has_node("CardOpening"):
+			await click_story_button("查看全部卡牌")
 		await click_story_button("踏上旅途")
 		await capture("journey-choice")
 		await capture_journey_reveal()
@@ -345,9 +347,17 @@ func execute() -> void:
 	await click_story_button("关闭")
 	await click_story_button("出发")
 	expect(game.modal_layer.has_node("StoryRewards"), "The village departure shows the starter deck reward")
+	if game.modal_layer.has_node("CardOpening"):
+		await create_timer(1.92).timeout
+		await capture("opening-pack")
+		await click_story_button("查看全部卡牌")
 	await capture("story-starter-deck-reward")
 	await click_story_button("查看卡组")
 	await capture("story-starter-deck-editor")
+	await click_story_button("试抽")
+	await create_timer(1.45).timeout
+	await capture("opening-trial")
+	await click_story_button("返回卡组")
 	await click_story_button("返回奖励")
 	await click_story_button("踏上旅途")
 	await capture("journey-choice")
@@ -486,7 +496,10 @@ func capture_board_layout() -> void:
 	game.combat = battle
 	game._refresh()
 	var view = game.chess_view
-	await create_timer(1.12).timeout
+	await create_timer(0.45).timeout
+	expect(not view.flight_table.leaves.is_empty(), "Opening cards travel on the 3D card table")
+	await capture("atlas-deal")
+	await create_timer(0.75).timeout
 	for model in ["courier","jadeguard","watchman","marshal","apothecary","regent","scout","boar","crawler"]:
 		var rig: Node3D = view.stage.scene_for(model)
 		var animator: AnimationPlayer = rig.get_node("AnimationPlayer")
@@ -551,7 +564,15 @@ func capture_maps() -> void:
 	var title := game.ui.find_child("PaintedTitle",true,false) as TextureRect
 	expect(title != null and title.texture == Lettering.TITLE and title.accessibility_name == "明日欠收",
 		"The painted title retains its accessible name")
-	game._route_map(true)
+	game._prepare()
+	await process_frame
+	await capture("departure-prep")
+	var prep = game.modal_layer.get_node("DeparturePrep")
+	await click_at(prep.options.coat[1].get_global_rect().get_center())
+	await click_at(prep.options.post[2].get_global_rect().get_center())
+	await click_at(prep.options.gift[2].get_global_rect().get_center())
+	await capture("departure-red")
+	await click_at(prep.find_child("SignTraveler",true,false).get_global_rect().get_center())
 	await process_frame
 	await capture("atlas-intro")
 	var opening = game.modal_layer.get_node("RouteMap")
@@ -572,7 +593,24 @@ func capture_maps() -> void:
 	release.position = drag.position
 	root.push_input(release,true)
 	expect(opening.center.x > first_center.x and opening.center.y < first_center.y, "Drag pans both map axes")
+	var destination_point := Vector2(610,570)
+	await click_at(opening.world.to_global(destination_point))
+	await create_timer(0.21).timeout
+	expect(opening.trail.roaming and opening.trail.afloat and opening.diorama.skiff.visible,
+		"An empty water click starts an uncommitted glider trip")
+	await capture("atlas-glide")
+	var reroute: Vector2 = opening.trail.paths[1].sample_baked(248)
+	await click_at(opening.world.to_global(reroute))
+	await create_timer(1.0).timeout
+	expect(opening.trail.walker.distance_to(reroute)<4 and not opening.trail.afloat and not opening.following,
+		"A second click can interrupt the trip and land on the bridge")
+	var walk_to: Vector2 = opening.trail.paths[1].sample_baked(386)
+	await click_at(opening.world.to_global(walk_to))
+	await create_timer(0.14).timeout
+	expect(opening.diorama.courier.current_animation == "walk" and not opening.trail.afloat,
+		"The traveler walks along the deck when the points share a bridge")
 	game._close_modal()
+	game.departure_draft = {}
 	game._start_new()
 	for chapter in 4:
 		game.run.new_run(41, "wayfarer", true)

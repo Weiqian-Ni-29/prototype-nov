@@ -116,6 +116,12 @@ await animate("junk",[["Hull","junk_body"]],[["turn",4.1,t=>{
 await animate("press",[["Frame","press_frame"],["Seal","press_body"]],[["turn",4.6,t=>({
   Seal:[[0,0,-.73*Math.sin(t*Math.PI)**12],[0,0,0]]
 })]]);
+await animate("skiff",[["Hull","skiff_body"],["Port","port_body"],["Starboard","starboard_body"]],[
+  ["glide",1.16,t=>{
+    const angle=7+15*Math.sin(Math.PI*2*t);
+    return {Port:[[-.49,0,-.073],[0,angle,0]],Starboard:[[.49,0,-.073],[0,-angle,0]]};
+  }]
+]);
 
 // A shared armature for the other travelers. These rigs carry a glowing seal.
 for(const id of ["marshal","jadeguard","apothecary","watchman","regent","scout"]){
@@ -130,6 +136,23 @@ for(const id of ["marshal","jadeguard","apothecary","watchman","regent","scout"]
     return pose;
   }]));
 }
+
+// The game positions the pivot at the live screen-space endpoints. All spin,
+// rocking, depth excursion and mechanical feed angles live in the GLB.
+function flip(t, start, finish, swing, faceDown=false) {
+  const p=Math.min(1,Math.max(0,(t-start)/(finish-start)));
+  const turn=p*p*(3-2*p), arc=Math.sin(Math.PI*t);
+  const brake=Math.sin(3*Math.PI*t)*arc;
+  return {Leaf:[[0,-arc*.7,0],[-18*arc+brake*8,swing*arc,180*(faceDown?1:1-turn)-brake*6]]};
+}
+await animate("folio",[["Leaf","folio_body"]],[
+  ["deal",.71,t=>flip(t,.17,.65,12)],
+  ["spread",.71,t=>flip(t,0,1,-8,true)],
+  ["unseal",.45,t=>flip(t,.16,.84,-9)]
+]);
+await animate("feed",[["Cog","ratchet_body"]],[["feed",.27,t=>({
+  Cog:[[0,0,0],[0,135*(1-(1-t)**3),0]]
+})]]);
 
 for (const id of ["boar","crawler"]) {
   const limbs=[],legs=id==="boar"?2:4;

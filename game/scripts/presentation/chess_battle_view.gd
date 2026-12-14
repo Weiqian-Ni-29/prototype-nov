@@ -2,6 +2,7 @@ extends Control
 
 signal acted
 signal attack_impact(cue: String)
+signal card_dealt(cue: String)
 signal retreat_requested
 signal menu_requested
 
@@ -9,6 +10,8 @@ const Battle = preload("res://scripts/domain/chess_battle.gd")
 const AttackEffect = preload("res://scripts/presentation/chess_attack_effect.gd")
 const MovementEffect = preload("res://scripts/presentation/chess_movement_effect.gd")
 const Diorama = preload("res://scripts/presentation/chess_diorama.gd")
+const CardTable = preload("res://scripts/presentation/card_table.gd")
+const Feeder = preload("res://scripts/presentation/deck_feeder.gd")
 const EquipmentEffect = preload("res://scripts/presentation/chess_equipment_effect.gd")
 const StatGainEffect = preload("res://scripts/presentation/chess_stat_gain_effect.gd")
 const TargetArrow = preload("res://scripts/presentation/chess_target_arrow.gd")
@@ -37,13 +40,12 @@ const HAND_CARD_WIDTH = 114.0
 const HAND_CARD_HEIGHT = HAND_CARD_WIDTH * 7.0 / 5.0
 const HAND_GUIDE = "点牌抬起 · 选择高亮目标"
 const CARD_STAT_SIZE = 29
-const DECK_CARD_SIZE = Vector2(84.0, 84.0 * 7.0 / 5.0)
-const DECK_STACK_OFFSET = Vector2(4, 3)
-const DRAW_LIFT = 0.09
-const DRAW_REVEAL = 0.22
-const DRAW_LAND = 0.34
-const DRAW_DURATION = 0.45
-const DRAW_STAGGER = 0.08
+const DECK_CARD_SIZE = Vector2(72.0, 72.0 * 7.0 / 5.0)
+const DECK_STACK_OFFSET = Vector2(1, 2)
+const DRAW_LIFT = 0.095
+const DRAW_LAND = 0.48
+const DRAW_DURATION = 0.71
+const DRAW_STAGGER = 0.14
 const ENEMY_CARD_HOLD = 1.25
 const ENEMY_CARD_FLIGHT = 0.32
 const CARD_TINTS = {"partner": Color("2d3542"), "weapon": Color("494033"),
@@ -94,6 +96,8 @@ var detail_index := -1
 var detail_slot := ""
 var attack_effect: AttackEffect
 var stage := Diorama.new()
+var flight_table := CardTable.new()
+var feeder := Feeder.new()
 var movement_effect: MovementEffect
 var equipment_effect: EquipmentEffect
 var stat_gain_effect: StatGainEffect
@@ -157,7 +161,12 @@ func setup(model: RefCounted, scene: Texture2D, reduced_motion: bool = false) ->
 	grid.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	grid.add_theme_constant_override("h_separation", 0)
 	grid.add_theme_constant_override("v_separation", 0)
-	grid_frame.add_child(grid)
+	var playable := MarginContainer.new()
+	playable.add_theme_constant_override("margin_left",Diorama.SIDE)
+	playable.add_theme_constant_override("margin_right",Diorama.SIDE)
+	playable.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	grid_frame.add_child(playable)
+	playable.add_child(grid)
 	for square in Battle.ROWS * Battle.COLS:
 		var tile := UI.button(grid, "", _select_tile.bind(square))
 		tile.name = "ChessSquare%d" % square
@@ -194,6 +203,10 @@ func setup(model: RefCounted, scene: Texture2D, reduced_motion: bool = false) ->
 	hand.resized.connect(_queue_fan)
 	hand_table.add_child(hand)
 	_build_deck(hand_table)
+	add_child(flight_table)
+	flight_table.setup()
+	flight_table.z_index = 28
+	flight_table.hide()
 	var center := CenterContainer.new()
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	grid_frame.add_child(center)
@@ -1085,21 +1098,24 @@ func _crystal() -> TextureRect:
 func _build_deck(parent: HBoxContainer) -> void:
 	var column := VBoxContainer.new()
 	column.name = "ChessDeck"
-	column.custom_minimum_size.x = 106
+	column.custom_minimum_size.x = 118
 	column.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	parent.add_child(column)
 	var stack := Control.new()
-	stack.custom_minimum_size.y = DECK_CARD_SIZE.y + 8
+	stack.custom_minimum_size.y = 128
 	column.add_child(stack)
+	stack.add_child(feeder)
+	feeder.setup()
+	var origin := (Vector2(118,128)-DECK_CARD_SIZE)*0.5-Vector2(1,2)
 	empty_deck = Panel.new()
 	empty_deck.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	empty_deck.position = Vector2(7, 0)
+	empty_deck.position = origin
 	empty_deck.size = DECK_CARD_SIZE
 	empty_deck.add_theme_stylebox_override("panel", UI.box(Color("1c222c"), Color("586172"), 0, 7))
 	stack.add_child(empty_deck)
 	for depth in range(2, -1, -1):
 		var layer := _card_back()
-		layer.position = Vector2(7, 0) + DECK_STACK_OFFSET * depth
+		layer.position = origin + DECK_STACK_OFFSET * depth
 		layer.size = DECK_CARD_SIZE
 		stack.add_child(layer)
 		deck_layers.push_front(layer)
@@ -1130,6 +1146,7 @@ func _update_draw_counts() -> void:
 func _render_hand() -> void:
 	var current: Array = battle.hands[Battle.PLAYER]
 	if current != hand_ids:
+		flight_table.clear_cards()
 		UI.clear(hand)
 		hand_buttons.clear()
 		animating.clear()
@@ -1150,7 +1167,7 @@ func _render_hand() -> void:
 			button.mouse_exited.connect(_unhover_card.bind(i))
 			_build_card_face(button, entry)
 			hand_buttons.append(button)
-		pending_animation = mini(int(battle.draw_count), hand_ids.size())
+		pending_animation = 0 if reduce_movement else mini(int(battle.draw_count), hand_ids.size())
 		draws_before_departure = pending_animation
 		battle.draw_count = 0
 		_queue_fan()
@@ -1197,7 +1214,10 @@ func _build_card_face(parent: Control, entry: Dictionary, header: String = "") -
 	if not header.is_empty():
 		var heading := UI.label(content, header, 11, UI.ORANGE)
 		heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	UI.art(content, entry, Vector2.ZERO).size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var painting := UI.art(content, entry, Vector2.ZERO)
+	painting.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	painting.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	painting.clip_contents = true
 	var short_name: String = entry.name.get_slice(" · ", 0)
 	var title := UI.label(content, short_name, 18)
 	title.theme_type_variation = &"BrushHeading"
@@ -1258,59 +1278,48 @@ func _card_is_drawing(index: int) -> bool:
 
 func _start_draw(index: int, delay: float) -> void:
 	var button := hand_buttons[index]
-	var front := button.get_child(0) as Control
-	var back := _card_back()
-	back.name = "DrawCardBack"
-	button.add_child(back)
-	back.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	front.hide()
-	button.self_modulate.a = 0.0
+	button.hide()
 	button.size = Vector2(HAND_CARD_WIDTH, HAND_CARD_HEIGHT)
-	button.pivot_offset = button.size * 0.5
-	button.z_index = 30
-	var sample := _animate_draw.bind(index, front, back)
+	button.pivot_offset = button.size*0.5
+	flight_table.add_leaf(index,battle.definition(hand_ids[index]))
 	var flight := button.create_tween()
 	if delay > 0.0:
 		flight.tween_interval(delay)
 	flight.tween_callback(func():
-		sample.call(0.0)
-		button.show()
 		lifting_from_deck += 1
+		feeder.eject()
+		card_dealt.emit("deal_paper")
 		_update_draw_counts())
-	flight.tween_method(sample, 0.0, DRAW_LIFT, DRAW_LIFT)
+	flight.tween_method(_animate_draw.bind(index), 0.0, DRAW_LIFT, DRAW_LIFT)
 	flight.tween_callback(func():
 		lifting_from_deck -= 1
 		draws_before_departure -= 1
 		_update_draw_counts())
-	flight.tween_method(sample, DRAW_LIFT, DRAW_DURATION, DRAW_DURATION - DRAW_LIFT)
+	flight.tween_method(_animate_draw.bind(index), DRAW_LIFT, DRAW_DURATION, DRAW_DURATION - DRAW_LIFT)
 	flight.tween_callback(func():
 		animating.erase(index)
-		back.queue_free()
-		button.scale = Vector2.ONE
-		button.self_modulate.a = 1.0
+		flight_table.discard(index)
+		card_dealt.emit("deal_land")
+		button.show()
 		fan_expansion = 0.0
 		for i in _resting_card_count():
 			_pose_card(i)
 		button.disabled = is_action_playing() or not battle.can_act()
 		_update_draw_counts())
 
-func _animate_draw(time: float, index: int, front: Control, back: TextureRect) -> void:
-	var button := hand_buttons[index]
-	var origin := hand.get_global_transform().affine_inverse() * deck_layers[0].global_position + DECK_CARD_SIZE * 0.5
+func _animate_draw(time: float, index: int) -> void:
+	var origin := deck_layers[0].get_global_rect().get_center()
 	var travel := smoothstep(DRAW_LIFT, DRAW_LAND, time)
 	var settle := smoothstep(DRAW_LAND, DRAW_DURATION, time)
-	var lift := lerpf(12.0 * smoothstep(0.0, DRAW_LIFT, time), 18.0, travel) * (1.0 - settle)
-	lift += 24.0 * sin(PI * travel)
-	var target := _fan_position(index, index + 1, false) + button.pivot_offset + Vector2(14.0 * (1.0 - settle), 0)
-	var flip := smoothstep(DRAW_REVEAL, DRAW_LAND, time)
-	var show_front := flip >= 0.5
-	var base_scale := lerpf(DECK_CARD_SIZE.x / HAND_CARD_WIDTH, 1.0, travel)
-	button.position = origin.lerp(target, travel) - button.pivot_offset - Vector2(0, lift)
-	button.scale = Vector2(maxf(0.04, absf(cos(PI * flip))) * base_scale, base_scale)
-	button.rotation = deg_to_rad(_fan_curve(index, index + 1) * 8.0) * settle
-	back.visible = not show_front
-	front.visible = show_front
-	button.self_modulate.a = 1.0 if show_front else 0.0
+	var arc := sin(PI * travel)
+	var lift := smoothstep(0.0,DRAW_LIFT,time)*13.0 + travel*36.0
+	var target := hand.global_position + _fan_position(index, index+1, false) + hand_buttons[index].pivot_offset
+	var p := origin.lerp(target,travel) - flight_table.global_position
+	p.y -= (lift + arc*minf(134.0,size.y*0.16))*(1.0-settle)
+	p.x -= 12.0*arc
+	var width := lerpf(DECK_CARD_SIZE.x,HAND_CARD_WIDTH,travel)+36.0*arc+18.0*travel*(1.0-settle)
+	var tilt := deg_to_rad(_fan_curve(index,index+1)*8.0)*settle
+	flight_table.pose(index,p,width,tilt,time/DRAW_DURATION)
 	if index == animating[0] and time >= DRAW_LAND:
 		fan_expansion = settle
 		for i in _resting_card_count():

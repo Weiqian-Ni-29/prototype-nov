@@ -46,6 +46,16 @@ var stride := 0.0
 var last_foot := 0
 var current_point := 0
 var weather: Node2D
+var roaming := false
+var afloat := false
+var goal := Vector2.ZERO
+var heading := Vector2.RIGHT
+var roam_from := Vector2.ZERO
+var roam_curve := -1
+var roam_start := 0.0
+var roam_end := 0.0
+var roam_length := 0.0
+var on_landing := true
 
 # Frame the buildings above the landing, using the same endpoints the courier visits.
 static func landmark(chapter: int, stage: int, branch: int) -> Vector2:
@@ -81,6 +91,7 @@ func setup(chapter: int, stage: int, branch: int, air: Node2D, quiet: bool) -> v
 			stops.append(_end(i))
 		current_point = [0, 1 + branch, 3, 4][stage]
 	walker = stops[current_point]
+	goal = walker
 	facing = -1 if chapter == 1 else 1
 	set_process(not quiet)
 
@@ -92,30 +103,86 @@ func next_path() -> int:
 
 func _process(delta: float) -> void:
 	time += delta
+	if roaming and not travelling:
+		roam_start = move_toward(roam_start,roam_end,delta*(417 if afloat else 310))
+		_roam_step(roam_start)
 	queue_redraw()
+
+func shown(index: int) -> bool:
+	if paths.size() == 1:
+		return true
+	if index == 5:
+		return local_step >= 3
+	return local_step == 0 or index >= 4 or index % 2 == chosen
+
+func _near(where: Vector2) -> int:
+	var best := 23.0
+	var found := -1
+	for i in paths.size():
+		if not shown(i):
+			continue
+		var d := paths[i].get_closest_point(where).distance_to(where)
+		if d < best:
+			best = d
+			found = i
+	return found
+
+func explore(where: Vector2) -> void:
+	# An uncommitted destination never touches the expedition or the RNG.
+	roam_from = walker
+	var near := _near(where)
+	on_landing = near >= 0
+	goal = paths[near].get_closest_point(where) if on_landing else where
+	roam_curve = -1
+	for i in paths.size():
+		if shown(i) and paths[i].get_closest_point(walker).distance_to(walker)<3.0 and paths[i].get_closest_point(goal).distance_to(goal)<3.0:
+			roam_curve = i
+			break
+	afloat = roam_curve < 0
+	roam_start = 0.0
+	roam_end = walker.distance_to(goal)
+	if roam_curve >= 0:
+		roam_start = paths[roam_curve].get_closest_offset(walker)
+		roam_end = paths[roam_curve].get_closest_offset(goal)
+	roam_length = absf(roam_end-roam_start)
+	roaming = true
+	if reduced or roam_length < 1:
+		_roam_step(roam_end)
+	queue_redraw()
+
+func _roam_step(distance: float) -> void:
+	var dest := goal
+	if not is_equal_approx(distance,roam_end):
+		dest = paths[roam_curve].sample_baked(distance,true) if roam_curve>=0 else roam_from.lerp(goal,distance/roam_length)
+	else:
+		roaming = false
+		afloat = not on_landing
+	_step_to(dest)
 
 func follow(fraction: float) -> void:
 	var curve := paths[travel_path]
 	travel_distance = curve.get_baked_length() * fraction
 	var next := curve.sample_baked(travel_distance, true)
+	_step_to(next)
+
+func _step_to(next: Vector2) -> void:
+	if walker.distance_squared_to(next)>0.001:
+		heading = walker.direction_to(next)
 	var dx := next.x - walker.x
 	if absf(dx) > 0.4:
 		facing = signf(dx)
 	stride += walker.distance_to(next)
 	walker = next
 	var foot := floori(stride / 82)
-	if last_foot != foot:
+	if last_foot != foot and not afloat and not reduced:
 		weather.cue("step", walker, -9.0, 0.94 if foot % 2 else 1.08)
 		last_foot = foot
 	queue_redraw()
 
 func _draw() -> void:
 	for i in paths.size():
-		if paths.size() > 1:
-			if i == 5 and local_step < 3:
-				continue
-			if local_step > 0 and i < 4 and i % 2 != chosen:
-				continue
+		if not shown(i):
+			continue
 		var from_step: int = 0 if paths.size() == 1 else [0,0,1,1,2,3][i]
 		var on_path := i == next_path() and (focus_branch != -1 or local_step > 0 or paths.size() == 1)
 		var visited := from_step < local_step
@@ -134,6 +201,10 @@ func _draw() -> void:
 		draw_circle(p, radius-4, Color("b84429") if i > current_point else Color("205359"), true, -1, true)
 		if live:
 			draw_arc(p, 21+3*sin(time*4), 0, TAU, 44, GOLD, 2, true)
+	if roaming:
+		draw_arc(goal,20+sin(time*6)*4,0,TAU,44,INK,5,true)
+		draw_arc(goal,20+sin(time*6)*4,0,TAU,44,GOLD,2.5,true)
+		draw_circle(goal,5,Color("a2ffde"),true,-1,true)
 
 func _ribbon(index: int, visited: bool, active: bool) -> void:
 	var curve := paths[index]

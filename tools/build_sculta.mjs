@@ -13,6 +13,7 @@ function part(shape,at,color,rotation) {
   const rot=rotation?' | rot'+vec(rotation):'';
   lines.push('p'+lines.length+' = '+shape+rot+' | move'+vec(at)+' | mat("'+finish+'_'+c+'",color='+vec(rgb)+')');
 }
+
 const box=(p,s,c,b=0,r)=>part('box'+vec(s)+(b?' | bevel(all,'+b+')':''),p,c,r);
 const cyl=(p,r,h,c,n=16,rot)=>part('cyl('+[r,h]+',segs='+n+')',p,c,rot);
 const taper=(p,r,t,h,c,n=12,rot)=>part('cone('+[r,t,h]+',segs='+n+')',p,c,rot);
@@ -417,4 +418,92 @@ for(const k of both){
   ball([k*.43,0,.136],[.133,.133,.133],gold,8);
   ball([k*.69,0,-.097],[.113,.113,.113],iron,8);
   await save(k<0?"limb_left":"limb_right");
+}
+
+// Card stock. The painted faces sit within the brass lips on opposite sides.
+box([0,0,0],[2,.072,2.8],night,.032);
+for (const s of both){
+  for(const k of both){
+    box([k*.967,.036*s,0],[.042,.025,2.674],gold,.011);
+    box([0,.036*s,k*1.355],[1.874,.025,.042],gold,.011);
+    for(const j of both) {
+      box([k*.934,.052*s,j*1.324],[.101,.023,.101],brass,.009,[0,45,0]);
+      ball([k*.934,.068*s,j*1.324],[.036,.018,.036],lamp,8);
+    }
+  }
+}
+await save("folio_body");
+
+// The spring-loaded dispensing tray and two bronze gear trains beside it.
+box([0,.14,0],[2.65,.28,3.12],dark,.121);
+box([0,-.01,0],[2.53,.055,3.01],brass,.026);
+box([0,-.052,0],[2.43,.076,2.91],night,.034);
+for(const k of both) {
+  box([1.218*k,-.014,0],[.174,.318,2.77],wood,.068);
+  for(const j of both){
+    box([1.206*k,-.118,j*1.26],[.272,.314,.358],copper,.056);
+    cyl([1.206*k,-.287,j*1.26],.087,.036,gold,10,vertical);
+    box([1.206*k,-.307,j*1.26],[.114,.011,.022],ink,.004,[0,j*26,0]);
+  }
+  for(let i=-3;i<=3;i++) box([1.218*k,-.175,i*.169],[.086,.039,.056],i===0?lamp:gold,.014);
+  box([0,-.138,1.439*k],[2.25,.141,.109],gold,.043);
+}
+await save("dispenser");
+part('gear(14,m=0.035,h=0.084,bore=0.091)',[0,0,0],brass,vertical);
+cyl([0,0,0],.083,.11,teal,14,vertical);
+box([0,-.064,0],[.094,.02,.094],lamp,.005,[0,45,0]);
+await save("ratchet_body");
+
+// Inlaid corner braces of the two armies' table.
+for (const k of both) {
+  rod([[0,0,.12],[k*.137,0,.145],[k*.36,0,.397],[k*.474,0,.418],[k*.559,0,.356]],.027,gold);
+  rod([[0,0,.25],[k*.216,0,.452],[k*.149,0,.526],[k*.103,0,.476]],.022,copper);
+}
+taper([0,0,.155],.126,.027,.31,brass,6);
+cyl([0,0,.309],.099,.076,lamp,10,vertical);
+await save("finial");
+
+// Folding ferry kite. Slender separate vanes lift the courier over open water.
+lathe([0,0,-.13],[[0,0],[.38,0],[.59,.058],[.64,.13],[0,.13]],teal,12);
+hoop([0,0,-.024],.625,.043,gold);
+cyl([0,0,-.179],.42,.087,lamp,16);
+await save("skiff_body");
+for(const k of both) {
+  for(let i=0;i<3;i++){
+    const angle=k*(i-1)*19;
+    box([k*.48,(i-1)*.27,0],[1.07,.265,.091],i===1?red:cream,.038,[0,0,angle]);
+    box([k*.76,(i-1)*.37,.051],[.074,.253,.026],brass,.009,[0,0,angle]);
+  }
+  cyl([0,0,0],.179,.206,copper,10);
+  cyl([0,0,.123],.11,.046,lamp,10);
+  await save(k<0?"port_body":"starboard_body");
+}
+
+// Side rails sit outside the playable grid. A visible drive chain runs
+// inside the slotted casing, with a raised spindle at each board corner.
+box([0,0,-.093],[.56,3.53,.43],dark,.089);
+box([0,0,.146],[.51,3.47,.132],copper,.048);
+box([0,0,.209],[.36,3.38,.054],ink,.022);
+for(const k of both) {
+  box([.217*k,0,.229],[.042,3.36,.062],gold,.018);
+  for (const b of both) {
+    box([k*.12,b*1.59,.241],[.149,.177,.12],brass,.041);
+    cyl([k*.12,b*1.59,.315],.052,.047,iron,8);
+  }
+}
+for(let j=-3;j<=3;j++){
+  hoop([0,.372*j,.264],.115,.026,j%2?brass:copper,null,12);
+  if(j<3) box([0,.372*j+.186,.267],[.058,.19,.051],gold,.018);
+}
+await save("chain_rail");
+for(const [id,hue] of [["warm",red],["cool",teal]]) {
+  cyl([0,0,.099],.42,.31,dark,10);
+  cyl([0,0,.258],.396,.105,gold,10);
+  cyl([0,0,.349],.32,.115,hue,10);
+  cyl([0,0,.562],.248,.34,lamp,10);
+  radial(6,(x,y)=>cyl([x*.239,y*.239,.572],.029,.365,dark,8));
+  taper([0,0,.804],.396,.103,.192,roof,8);
+  cyl([0,0,.713],.377,.051,gold,8);
+  ball([0,0,.904],[.079,.079,.096],gold,8);
+  await save("post_"+id);
 }
