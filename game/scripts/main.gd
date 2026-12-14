@@ -24,7 +24,7 @@ const ShopView = preload("res://scripts/presentation/shop_view.gd")
 const PackShelf = preload("res://scripts/presentation/shop_pack_shelf.gd")
 const PackView = preload("res://scripts/presentation/shop_pack_view.gd")
 const Packs = preload("res://scripts/domain/shop_packs.gd")
-const FontAsset = preload("res://assets/fonts/NotoSansSC.ttf")
+const Lettering = preload("res://scripts/presentation/lettering.gd")
 const Sound = preload("res://scripts/presentation/sound.gd")
 const SETTINGS_PATH = "user://settings.cfg"
 enum Screen { MENU, OPENING_STORY, EXPEDITION }
@@ -43,7 +43,7 @@ var combat: RefCounted
 var chess_view: Control
 var selected_id = "hero"
 var chosen_seed = ""
-var chosen_map := Journey.DEFAULT_MAP
+var stage_transition := false
 var opening_seed = 20261104
 var screen_state = Screen.MENU
 var battle_timer = 0.0
@@ -71,12 +71,7 @@ func _ready() -> void:
 	ui.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	ui.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var theme = Theme.new()
-	var font = FontVariation.new()
-	font.base_font = FontAsset
-	font.variation_opentype = {TextServerManager.get_primary_interface().name_to_tag("wght"): 500.0}
-	font.variation_embolden = 0.25
-	theme.default_font = font
-	theme.default_font_size = 19
+	Lettering.install(theme)
 	theme.set_color("font_color", "Label", ink)
 	theme.set_color("font_color", "Button", ink)
 	theme.set_stylebox("normal", "Button", _style(Color("2b3547"), Color("596577"), 6))
@@ -123,6 +118,8 @@ func _style(bg: Color, border: Color, radius: int) -> StyleBoxFlat:
 func _text(parent: Node, text: String, size: int = 17, color: Color = Color("e9e5dc")) -> Label:
 	var label = Label.new()
 	label.text = text
+	if size >= 25:
+		label.theme_type_variation = &"BrushHeading"
 	label.add_theme_font_size_override("font_size", size + 2 if size < 25 else size)
 	label.add_theme_color_override("font_color", color)
 	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -142,9 +139,12 @@ func _button(parent: Node, text: String, callback: Callable, disabled: bool = fa
 func _shortcut_input(event: InputEvent) -> void:
 	if not event.is_action_pressed("ui_cancel"):
 		return
+	if stage_transition:
+		get_viewport().set_input_as_handled()
+		return
 	if modal_layer.has_node("RouteMap"):
 		get_viewport().set_input_as_handled()
-		_close_modal()
+		modal_layer.get_node("RouteMap").back()
 		return
 	var codex = modal_layer.get_node_or_null("CharacterCodex")
 	if codex != null:
@@ -225,22 +225,31 @@ func _refresh() -> void:
 		_summary(screen)
 
 func _menu(screen: Vector2) -> void:
-	var cover = _opening_image(_story_texture("tavern"))
+	var cover = _opening_image(load("res://assets/atlas/cover.png"))
 	cover.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	cover.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var box = VBoxContainer.new()
-	box.position = Vector2(screen.x * 0.06, screen.y * 0.24)
-	box.size.x = minf(420, screen.x * 0.48)
-	box.add_theme_constant_override("separation", 12)
+	box.position = Vector2(screen.x * 0.066, screen.y * 0.205)
+	box.size.x = minf(464, screen.x * 0.33)
+	box.add_theme_constant_override("separation", 11)
 	ui.add_child(box)
-	_text(box, OpeningStory.TITLE, 54, ink)
+	var caption := _text(box, "砂 港 邮 政     ·     第 二 十 七 夜", 18, Color("ffdb91"))
+	caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	Lettering.title(box,OpeningStory.TITLE)
+	var gap := Control.new()
+	gap.custom_minimum_size.y = 8
+	box.add_child(gap)
 	var new_run = _button(box, "开始新远征  →", _route_map.bind(true))
-	new_run.custom_minimum_size.y = 52
-	new_run.add_theme_stylebox_override("normal", _style(Color("49515f"), gold.darkened(0.2), 6))
+	new_run.custom_minimum_size.y = 66
+	Lettering.stroke(new_run,Lettering.Paint.GOLD,30)
 	if FileAccess.file_exists(run.save_path):
 		_button(box, "继续上次远征", _continue_run)
 	_button(box, "旅途种子", _seed_dialog)
 	_button(box, "设置与操作指南", _settings_dialog)
+	for child in box.get_children():
+		if child is Button and child != new_run:
+			child.custom_minimum_size.y = 52
+			Lettering.stroke(child,Lettering.Paint.INK,24)
 
 func _opening_image(texture: Texture2D) -> TextureRect:
 	var illustration = TextureRect.new()
@@ -272,13 +281,12 @@ func _route_map(selecting_map: bool = false) -> void:
 	modal_layer.add_child(atlas)
 	atlas.setup(self, selecting_map)
 
-func _begin_opening_story(map_id: String = Journey.DEFAULT_MAP) -> void:
+func _begin_opening_story() -> void:
 	_close_modal()
-	chosen_map = map_id
 	story_history.clear()
 	_show_opening(Screen.OPENING_STORY)
 	opening_seed = randi() if chosen_seed.is_empty() else _seed_value()
-	_show_story(OpeningStory.TITLE, "阿墨", OpeningStory.DEPARTURE, "harvest_night", [_story_portrait("amo")],
+	_show_story(OpeningStory.TITLE, "阿墨", OpeningStory.DEPARTURE, Journey.scene_path(0), [_story_portrait("amo")],
 		[_node_option("depart", "出发")], func(_option: String): _start_new(), {"返回主菜单": _cancel_opening})
 
 func _cancel_opening() -> void:
@@ -297,7 +305,7 @@ func _start_new(use_journey: bool = true) -> void:
 	if not from_story:
 		story_history.clear()
 	var value = opening_seed if from_story else _seed_value()
-	run.new_run(value, "wayfarer", use_journey, chosen_map if from_story else Journey.DEFAULT_MAP)
+	run.new_run(value, "wayfarer", use_journey)
 	combat = null
 	selected_id = "hero"
 	screen_state = Screen.EXPEDITION
@@ -358,7 +366,7 @@ func _journey_history() -> void:
 	var box := _modal("旅途记录", 740, 610)
 	var list := _scroll_content(box)
 	var journey: Dictionary = run.data.journey
-	_text(list, "地图 · " + Journey.MAPS[Journey.map_id(journey)].title, 21, gold)
+	_text(list, "当前章节 · " + Journey.district(int(journey.step)).name, 21, gold)
 	for clue in Journey.evidence(run.data):
 		_text(list, clue[0], 20, gold)
 		_text(list, clue[1], 17)
@@ -945,7 +953,7 @@ func _deck_dialog(encounter: bool = false, back_to_rewards: Callable = Callable(
 func _show_chess_view() -> void:
 	chess_view = ChessView.new()
 	ui.add_child(chess_view)
-	var scene := "winch" if combat.final_battle else _story_scene_at(combat.position)
+	var scene := _story_scene_at(combat.position) if run.data.has("journey") else ("winch" if combat.final_battle else _story_scene_at(combat.position))
 	chess_view.setup(combat, _story_texture(scene), reduce_chess_movement)
 	chess_view.acted.connect(func():
 		sound.play("click")
@@ -1129,12 +1137,17 @@ func _story_fitted_end(text: String, label: Label) -> int:
 	var paragraph = TextParagraph.new()
 	paragraph.width = label.size.x
 	paragraph.break_flags = TextServer.BREAK_MANDATORY | TextServer.BREAK_WORD_BOUND | TextServer.BREAK_ADAPTIVE
-	paragraph.add_string(text, label.get_theme_font("font"), label.get_theme_font_size("font_size"))
-	var spacing = label.get_theme_constant("line_spacing")
+	var font := label.get_theme_font("font")
+	var points := label.get_theme_font_size("font_size")
+	paragraph.add_string(text, font, points)
+	# Label reserves the full line box, including taller fallback fonts, even for
+	# a line composed entirely of smaller WenKai glyphs.
+	var minimum_height := ceilf(font.get_height(points))
+	var spacing := label.get_theme_constant("line_spacing")
 	var height = 0.0
 	var end = 0
 	for line in paragraph.get_line_count():
-		var line_height = paragraph.get_line_size(line).y + (spacing if line > 0 else 0)
+		var line_height: float = maxf(minimum_height, ceilf(paragraph.get_line_size(line).y)) + (spacing if line > 0 else 0)
 		if line > 0 and height + line_height > label.size.y:
 			break
 		height += line_height
@@ -1258,6 +1271,8 @@ func _show_story(title: String, speaker: String, body: String, scene: String,
 	overlay.add_child(dialogue)
 	_story_region(dialogue, 0.05, 0.74, 0.60, 0.955)
 	var speaker_label = _text(dialogue, speaker, 22, gold)
+	speaker_label.theme_type_variation = &"BrushHeading"
+	speaker_label.add_theme_font_size_override("font_size",28)
 	speaker_label.name = "StorySpeaker"
 	_story_region(speaker_label, 0, 0, 1, 0)
 	var separator = HSeparator.new()
@@ -1268,6 +1283,7 @@ func _show_story(title: String, speaker: String, body: String, scene: String,
 	var heading_height = separator.position.y + separator.get_minimum_size().y + 8
 	var text_label = _text(dialogue, "", 20, ink)
 	text_label.name = "StoryText"
+	text_label.add_theme_constant_override("line_spacing",3)
 	text_label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	if speaker == "旁白":
 		speaker_label.hide()
@@ -1356,7 +1372,11 @@ func _show_story(title: String, speaker: String, body: String, scene: String,
 		var button = _button(choices, str(option.text), choose)
 		if button.text == "结束交谈" and not actions.has("结束交谈"):
 			button.name = "StoryCancel"
-		_style_story_reply(button)
+		if title == OpeningStory.TITLE and option.id == "depart":
+			button.custom_minimum_size.y = 61
+			Lettering.stroke(button,Lettering.Paint.GOLD,28)
+		else:
+			_style_story_reply(button)
 		if first_enabled == null:
 			first_enabled = button
 	if first_enabled != null:
@@ -1461,6 +1481,8 @@ func _show_story_history(story: Control) -> void:
 	close.grab_focus()
 
 func _story_texture(scene: String) -> Texture2D:
+	if scene.begins_with("res://assets/atlas/"):
+		return load(scene)
 	var path = "res://assets/story/" + scene
 	if scene.get_extension().is_empty():
 		path += ".png"
@@ -1545,7 +1567,7 @@ func _to_menu() -> void:
 func _guide() -> void:
 	var box := _modal("操作指南", 700, 500)
 	var content := _scroll_content(box)
-	_text(content, "出发前先选地图。第 1、5、9 段结算后，点「选择下一站」比较两条岔路。青色光环表示当前位置，金线是来路，虚线是前路。确认前往后不能折返。", 18)
+	_text(content, "从退潮船坞出发，逐章前往云上钟心。地图上拖动或按方向键看四周，滚轮缩放，空格回到角色。点站牌动身。第 1、5、9 段结算后可选岔路，出发后不能折返。", 18)
 	_text(content, "低、中、高赌注表示可能得失的量级。站点提示能帮你判断哪种遭遇更常见，选定动作后才揭晓结果。灯铢由全队共享。", 18)
 	_text(content, "出战至少需要 %d 张牌，卡组总张数无上限。对战开局抽 3 张，之后每回合抽 1 张。全队每回合可移动或普攻一次，法力足够时可连续出牌。点「结束回合」交给敌方。近战普攻会受到反伤，远程普攻免反伤。伤害先扣护甲再扣生命。击倒目标且存活才能占格。保护我方主战者并击倒对方主战者即可获胜。" % Cards.MIN_DECK_SIZE, 18)
 	_button(box, "返回设置", _settings_dialog)
@@ -1563,10 +1585,13 @@ func _settings_dialog() -> void:
 	slider.value_changed.connect(func(value: float): sound.set_volume(value))
 	box.add_child(slider)
 	var motion := CheckButton.new()
-	motion.text = "减少棋盘、卡组与开包动效"
+	motion.text = "减少地图、棋盘、卡组与开包动效"
 	motion.button_pressed = reduce_chess_movement
 	motion.toggled.connect(func(enabled: bool):
 		reduce_chess_movement = enabled
+		var journey := ui.get_node_or_null("JourneyScreen") as JourneyView
+		if journey != null and journey.weather != null:
+			journey.weather.set_reduced(enabled)
 		var settings := ConfigFile.new()
 		settings.load(SETTINGS_PATH)
 		settings.set_value("display", "reduce_chess_movement", enabled)
@@ -1596,7 +1621,9 @@ func _abandon_run() -> void:
 func _credits_dialog() -> void:
 	var box = _modal("制作与许可", 800, 650)
 	var content = _scroll_content(box)
-	_text(content, "明日欠收 · 试玩\n原创角色、怪物、场景适配与合成音效。场景与肖像使用图像生成工具制作。\n\n人形模型、动作与自然地景：Kay Lousberg，CC0。\n狼基础模型：crownjoshua，CC0；本项目修复绑定并制作动作。\n字体：Noto Sans SC，SIL Open Font License。\n引擎：Godot " + Engine.get_version_info().string + "\n完整来源、许可与适配说明随试玩包附带。", 18)
+	_text(content, "明日欠收 · 试玩\n原创角色、怪物、场景适配与合成音效。场景、题签与肖像使用图像生成工具制作。\n\n人形模型、动作与自然地景来自 Kay Lousberg，CC0。\n狼基础模型来自 crownjoshua，CC0。本项目修复绑定并制作动作。\n字体采用霞鹜文楷、Ma Shan Zheng 和 Noto Sans SC，SIL Open Font License。\n引擎为 Godot " + Engine.get_version_info().string, 18)
+	for file in ["LXGWWenKai-OFL.txt","MaShanZheng-OFL.txt","OFL.txt"]:
+		_text(content,FileAccess.get_file_as_string("res://assets/fonts/" + file),14,muted)
 	_text(content, Engine.get_license_text(), 14, muted)
 	_button(box, "返回设置", _settings_dialog)
 

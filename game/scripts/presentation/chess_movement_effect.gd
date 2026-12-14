@@ -81,7 +81,7 @@ func _plate(node_name: String, fill: Color, rim: Color) -> Panel:
 	return plate
 
 func _piece(unit: Dictionary) -> Panel:
-	var fill := Color("526f5b") if unit.side == 0 else Color("775943")
+	var fill := Color("164952") if unit.side == 0 else Color("653829")
 	var plate := _plate("Mover", fill, UI.GOLD)
 	plate.size = _tile_rect(target_tile if landed else source_tile).size
 	var style := plate.get_theme_stylebox("panel") as StyleBoxFlat

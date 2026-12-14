@@ -1,345 +1,427 @@
 extends Control
-## The same painted chart is used for departure, navigation and the three forks.
+## A pan-and-zoom viewport onto one district. HUD is in screen space, everything
+## else (including the positional sound sources) shares the chart transform.
 const Journey = preload("res://scripts/domain/journey.gd")
-const GOLD := Color("ffdb89")
-const PAPER := Color("fff1cf")
-const NIGHT := Color("0c1523")
-const HERE := Color("91f8e2")
-const DIM := Color("c1cdd6")
-const LANDMARKS := {0: "砂港", 2: "港闸", 6: "医院", 10: "议事厅", 13: "借光钟"}
-# Coordinates on the 1672 × 941 paintings. First 14 follow story order.
-# The last three are the lower alternatives at the first, fifth and ninth stops.
-const POINTS := {
-	"old_port": [
-		Vector2(160, 775), Vector2(175, 553), Vector2(378, 525), Vector2(477, 538),
-		Vector2(560, 507), Vector2(639, 335), Vector2(822, 423), Vector2(918, 452),
-		Vector2(998, 446), Vector2(1073, 240), Vector2(1245, 365), Vector2(1328, 349),
-		Vector2(1420, 291), Vector2(1487, 188),
-		Vector2(388, 725), Vector2(751, 608), Vector2(1168, 541)],
-	"tide": [
-		Vector2(137, 780), Vector2(175, 558), Vector2(440, 519), Vector2(518, 546),
-		Vector2(602, 516), Vector2(650, 322), Vector2(853, 428), Vector2(935, 495),
-		Vector2(1008, 471), Vector2(1072, 284), Vector2(1212, 493), Vector2(1316, 438),
-		Vector2(1414, 316), Vector2(1490, 191),
-		Vector2(396, 740), Vector2(781, 625), Vector2(1141, 646)],
-	"kiln": [
-		Vector2(170, 785), Vector2(168, 518), Vector2(416, 551), Vector2(506, 550),
-		Vector2(583, 516), Vector2(663, 323), Vector2(847, 476), Vector2(916, 529),
-		Vector2(994, 455), Vector2(1054, 255), Vector2(1210, 394), Vector2(1318, 369),
-		Vector2(1406, 298), Vector2(1501, 185),
-		Vector2(413, 733), Vector2(758, 655), Vector2(1182, 555)],
-}
+const Trail = preload("res://scripts/presentation/atlas_trail.gd")
+const Weather = preload("res://scripts/presentation/atlas_weather.gd")
+const Shutter = preload("res://scripts/presentation/stage_shutter.gd")
+const Edge = preload("res://scripts/presentation/atlas_edge.gdshader")
+const Lettering = preload("res://scripts/presentation/lettering.gd")
+const PAPER := Color("fff2d6")
+const GOLD := Color("ffcf79")
+const INK := Color("0b2130")
+const EXTENT := Vector2(1672,941)
+const MOODS := ["涨潮前，先穿过鲸口闸。", "沿着水声，向悬崖上的温室走。", "秤的一头是金子，另一头是整座城。", "云海之上，只剩最后一次投递。"]
 
 var game: Node
-var picking_map: bool
-var journey: Dictionary
-var step := -1
-var map_id: String
+var departure: bool
+var step := 0
+var chapter: int
+var local_step: int
+var district: Dictionary
+var following := false
+var can_go := false
+var next_chapter := false
 var options: Array = []
-var selected: String
-var buttons: Array[Button] = []
-var pins: Array[Button] = []
+var selected := ""
+var choosing := false
+var world: Node2D
+var margins: TextureRect
+var trail: Trail
+var weather: Weather
+var pins := {}
+var controls: Array[Button] = []
 var confirm: Button
-var artwork: Texture2D
-var shade: GradientTexture2D
+var detail: Label
+var overview: Button
+var zoom := 1.0
+var center := EXTENT*0.5
+var target_zoom := 1.0
+var target_center := EXTENT*0.5
+var dragging := false
+var down := Vector2.ZERO
+var moved := false
+var destination: String
 
-func setup(host: Node, departure: bool) -> void:
+func setup(host: Node, intro: bool) -> void:
 	game = host
+	departure = intro
 	name = "RouteMap"
+	clip_contents = true
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	picking_map = departure
-	if picking_map:
-		map_id = game.chosen_map
-		options = Journey.MAPS.keys()
-		selected = map_id
-	else:
-		var data: Dictionary = game.run.data
-		journey = data.journey
-		map_id = Journey.map_id(journey)
-		step = int(journey.step)
-		if Journey.at_fork(step) and Journey.can_advance(data, step):
-			options = Journey.roads(journey, Journey.chapter_index(step))
-			selected = journey.route[step + 1]
-	var gradient := Gradient.new()
-	gradient.offsets = PackedFloat32Array([0.0, 0.23, 0.68, 0.9, 1.0])
-	gradient.colors = PackedColorArray([Color("080f1de8"), Color("08101d38"), Color("08101d2a"), Color("09111e"), Color("080f1d")])
-	shade = GradientTexture2D.new()
-	shade.gradient = gradient
-	shade.fill_to = Vector2(0, 1)
+	mouse_default_cursor_shape = Control.CURSOR_DRAG
+	var journey: Dictionary = game.run.data.get("journey", {})
+	step = 0 if departure else int(journey.step)
+	chapter = Journey.chapter_index(step)
+	local_step = step % 4
+	district = Journey.district(step)
+	can_go = not departure and Journey.can_advance(game.run.data, step)
+	choosing = can_go and Journey.at_fork(step)
+	next_chapter = can_go and local_step == 3
+	var branch := 0
+	if chapter < 3:
+		options = district.roads if departure else Journey.roads(journey, chapter)
+		branch = 0 if departure else maxi(0, options.find(journey.route[chapter*4+1]))
+		selected = options[branch]
+	margins = TextureRect.new()
+	margins.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	margins.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	margins.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	margins.texture = load(Journey.scene_path(step))
+	var blur := ShaderMaterial.new()
+	blur.shader = Edge
+	margins.material = blur
+	add_child(margins)
+	margins.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	world = Node2D.new()
+	world.name = "District"
+	world.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	add_child(world)
+	var painting := Sprite2D.new()
+	painting.centered = false
+	painting.texture = margins.texture
+	world.add_child(painting)
+	weather = Weather.new()
+	world.add_child(weather)
+	weather.setup(chapter, game.reduce_chess_movement)
+	trail = Trail.new()
+	trail.z_index = 1
+	world.add_child(trail)
+	trail.setup(chapter, local_step, branch, weather, game.reduce_chess_movement)
+	_shade()
 	_header()
 	_footer()
-	if not picking_map and not options.is_empty():
-		for id in options:
-			var pin: Button = game._button(self, Journey.STATIONS[id][0], _select.bind(id))
-			pin.name = "Pin_" + id
-			pin.custom_minimum_size = Vector2(126, 44)
-			pin.tooltip_text = Journey.SIGNPOSTS[Journey.STATIONS[id][1]]
-			pins.append(pin)
-		resized.connect(_place_pins)
-		_place_pins()
-	_select(selected)
-	if not options.is_empty():
-		confirm.grab_focus()
+	_make_pins()
+	if choosing:
+		_preview(branch, false)
+	else:
+		destination = _stop_title(trail.current_point)
+		if can_go:
+			destination = Journey.district(step+1).name if next_chapter else _stop_title(trail.current_point+1 if local_step != 1 or chapter == 3 else 3)
+		var arriving: bool = local_step == 0 and step > 0 and Journey.current(game.run.data).is_empty() and game.run.data.status == "exploring"
+		if departure:
+			confirm.text = "出发  →"
+		elif can_go:
+			confirm.text = "前往" + destination + "  →"
+		elif arriving:
+			confirm.text = "进入" + destination + "  →"
+		else:
+			confirm.text = "回到现场  →"
+		detail.text = MOODS[chapter] if departure or can_go or arriving else "本站结算后才能前进。" if game.run.data.status == "exploring" else "旅途已经结束。"
+	confirm.grab_focus()
+	resized.connect(_resize_chart)
+	_resize_chart()
+	_locate()
+	zoom = target_zoom
+	center = target_center
+	_transform_chart()
+
+func _stop_title(index: int) -> String:
+	if chapter == 3:
+		return district.landmarks[index]
+	if index == 1 or index == 2:
+		return Journey.STATIONS[options[index-1]][0]
+	return district.landmarks[0 if index == 0 else index-2]
+
+func _shade() -> void:
+	var pane := TextureRect.new()
+	pane.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pane.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	var fade := GradientTexture2D.new()
+	fade.gradient = Gradient.new()
+	fade.gradient.offsets = PackedFloat32Array([0.0,0.20,0.68,0.91,1.0])
+	fade.gradient.colors = PackedColorArray([Color("081326d9"), Color("08132600"), Color("08132600"), Color("071320e9"), Color("071320")])
+	fade.fill_to = Vector2(0,1)
+	pane.texture = fade
+	add_child(pane)
+	pane.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
+func _label(owner: Control, text: String, size_pt: int, color: Color) -> Label:
+	var label: Label = game._text(owner,text,size_pt,color)
+	label.autowrap_mode = TextServer.AUTOWRAP_OFF
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	label.add_theme_color_override("font_shadow_color",Color("0a1424ba"))
+	label.add_theme_constant_override("shadow_offset_y",2)
+	return label
+
+func _button(parent: Node, text: String, action: Callable) -> Button:
+	var button: Button = game._button(parent, text, action)
+	button.custom_minimum_size = Vector2(96, 46)
+	button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	button.add_theme_stylebox_override("normal",game._style(Color("102539ed"),Color("c69756"),5))
+	button.add_theme_stylebox_override("hover",game._style(Color("21536a"),GOLD,5))
+	return button
 
 func _header() -> void:
-	var box := VBoxContainer.new()
-	box.position = Vector2(114, 32)
-	box.add_theme_constant_override("separation", 3)
-	add_child(box)
-	var title := "选择地图" if picking_map else ("选择下一站" if not options.is_empty() else "旅途地图")
-	_label(box, title, 39, PAPER)
-	var detail := "三章 · 十四段旅途 · 每章有一次岔路选择"
-	if not picking_map:
-		var guidance: String = Journey.ENCOUNTERS[journey.route[step]][0]
-		if not options.is_empty():
-			guidance = "两条路在%s会合，确认后不能折返" % LANDMARKS[step + 2]
-		detail = "%s   /   第 %d 段   ·   %s" % [Journey.MAPS[map_id].title, step + 1, guidance]
-	_label(box, detail, 17, GOLD)
-	var back: Button = game._button(self, "返回主菜单" if picking_map else "返回旅途", game._close_modal)
-	back.name = "MapBack"
-	back.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	back.offset_left = -190
-	back.offset_right = -45
-	back.offset_top = 42
-	back.offset_bottom = 90
-	_style_button(back, false)
-	if options.is_empty():
-		back.grab_focus()
+	var title := VBoxContainer.new()
+	title.z_index = 2
+	title.position = Vector2(54,30)
+	title.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(title)
+	var caption := "%s     /     %s     ·     %02d   —   %02d" % [district.chapter, district.sky, local_step+1, 2 if chapter == 3 else 4]
+	_label(title,caption,17,GOLD)
+	Lettering.title(title, district.name, chapter)
+	var tools := HBoxContainer.new()
+	tools.z_index = 2
+	add_child(tools)
+	tools.add_theme_constant_override("separation",10)
+	tools.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	tools.offset_left = -391
+	tools.offset_top = 41
+	tools.alignment = BoxContainer.ALIGNMENT_END
+	tools.offset_right = -45
+	_button(tools,"定位", _locate).name = "LocateCourier"
+	overview = _button(tools,"全景", _overview)
+	overview.name = "MapOverview"
+	_button(tools,"返回主菜单" if departure else "返回旅途",back).name = "MapBack"
 
 func _footer() -> void:
 	var bar := HBoxContainer.new()
+	bar.z_index = 2
 	add_child(bar)
+	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	bar.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
 	bar.offset_left = 49
 	bar.offset_right = -49
-	bar.offset_top = -134
-	bar.offset_bottom = -36
-	bar.add_theme_constant_override("separation", 18)
-	if options.is_empty():
-		var info := VBoxContainer.new()
-		info.alignment = BoxContainer.ALIGNMENT_CENTER
-		info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		bar.add_child(info)
-		var message := "本段结算后，选择下一站"
-		if game.run.data.status != "exploring":
-			message = "本次远征已结束"
-		elif step == Journey.STOPS - 1:
-			message = "已抵达借光钟"
-		elif not Journey.at_fork(step):
-			message = "下一站    " + Journey.ENCOUNTERS[journey.route[step + 1]][0]
-		_label(info, message, 26, PAPER)
-		_label(info, "青色光环标记当前位置，金色实线记录走过的路。", 17, DIM)
-		return
-	for id in options:
-		var button: Button = game._button(bar, "", _select.bind(id))
-		button.name = "MapOption_" + id
-		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-		var row := HBoxContainer.new()
-		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		button.add_child(row)
-		row.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 12)
-		row.add_theme_constant_override("separation", 18)
-		var title: String
-		var hint: String
-		if picking_map:
-			title = Journey.MAPS[id].title
-			hint = Journey.MAPS[id].hint
-			var thumb := TextureRect.new()
-			thumb.custom_minimum_size.x = 94
-			thumb.texture = game._story_texture("map_" + id)
-			thumb.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-			thumb.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-			thumb.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-			thumb.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			row.add_child(thumb)
-		else:
-			title = Journey.STATIONS[id][0]
-			hint = Journey.SIGNPOSTS[Journey.STATIONS[id][1]]
-			var index := _label(row, "  0%d" % (buttons.size() + 1), 29, GOLD)
-			index.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		var text := VBoxContainer.new()
-		text.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		text.alignment = BoxContainer.ALIGNMENT_CENTER
-		row.add_child(text)
-		_label(text, title, 24, PAPER)
-		_label(text, hint, 16, DIM)
-		button.accessibility_name = title + "，" + hint
-		buttons.append(button)
-	confirm = game._button(bar, "确认地图  →", _confirm)
-	confirm.name = "MapConfirm"
-	confirm.custom_minimum_size.x = 245
-	confirm.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	confirm.add_theme_font_size_override("font_size", 23)
-	for state in ["normal", "hover", "pressed"]:
-		var color := Color("e9c58b") if state == "normal" else PAPER
-		confirm.add_theme_stylebox_override(state, game._style(color, PAPER, 6))
-		confirm.add_theme_color_override("font_color" if state == "normal" else "font_" + state + "_color", NIGHT)
-	confirm.add_theme_color_override("font_focus_color", NIGHT)
-	confirm.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	bar.offset_top = -136
+	bar.offset_bottom = -43
+	bar.add_theme_constant_override("separation",16)
+	var status := VBoxContainer.new()
+	bar.add_child(status)
+	status.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	status.alignment = BoxContainer.ALIGNMENT_CENTER
+	detail = _label(status,"",20,PAPER)
+	_label(status,"拖动查看四周   ·   滚轮缩放   ·   空格定位",15,Color("c3d6dd"))
+	if choosing:
+		for i in options.size():
+			var button := _button(bar, Journey.STATIONS[options[i]][0], _preview.bind(i))
+			button.name = "MapOption_" + options[i]
+			button.custom_minimum_size.x = 168
+			button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			button.custom_minimum_size.y = 62
+			controls.append(button)
+	confirm = _button(bar,"",_travel)
+	confirm.name = "MapConfirm" if can_go or departure else "ReturnToStop"
+	confirm.custom_minimum_size = Vector2(260,64)
+	confirm.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	Lettering.stroke(confirm,Lettering.Paint.GOLD,26)
+	confirm.add_theme_stylebox_override("focus",StyleBoxEmpty.new())
 
-func _input(event: InputEvent) -> void:
-	if options.is_empty():
+func _make_pins() -> void:
+	for i in trail.stops.size():
+		if chapter < 3 and local_step > 0 and i in [1,2] and i != trail.chosen+1:
+			continue
+		var enabled := choosing and i in [1,2]
+		var next_index := 3 if local_step == 1 and chapter != 3 else trail.current_point+1
+		var next := can_go and not choosing and not next_chapter and i == next_index
+		var current := i == trail.current_point
+		var lead := "●  " if current else "◆  " if enabled or next else ""
+		var pin := _button(self,lead + _stop_title(i),_pin_clicked.bind(i))
+		pin.z_index = 2
+		pin.name = "Pin_" + (str(options[i-1]) if enabled else str(i))
+		pin.theme_type_variation = &"BrushButton"
+		pin.add_theme_font_size_override("font_size",22 if enabled or current or next else 19)
+		pin.custom_minimum_size = Vector2(111,41)
+		if current or next:
+			pin.add_theme_stylebox_override("normal",game._style(Color("104649") if current else INK,GOLD,6))
+			pin.add_theme_color_override("font_color",Color("a6fbe7") if current else GOLD)
+		if not (enabled or next or current):
+			pin.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			pin.focus_mode = Control.FOCUS_NONE
+			pin.modulate.a = 0.85
+		if enabled:
+			pin.tooltip_text = Journey.SIGNPOSTS[Journey.STATIONS[options[i-1]][1]] + " · 点击动身"
+		pin.size = pin.get_combined_minimum_size()
+		pins[i] = pin
+
+func _pin_clicked(index: int) -> void:
+	if following or game.stage_transition:
 		return
-	var direction := int(event.is_action_pressed("ui_right")) - int(event.is_action_pressed("ui_left"))
-	if direction != 0:
-		get_viewport().set_input_as_handled()
-		_select(options[posmod(options.find(selected) + direction, options.size())])
+	if choosing and index in [1,2]:
+		_preview(index - 1, false)
+	elif index == trail.current_point and can_go:
+		_locate()
+		return
+	_travel()
+
+func _preview(index: int, move_focus: bool = true) -> void:
+	if following:
+		return
+	selected = options[index]
+	destination = Journey.STATIONS[selected][0]
+	detail.text = Journey.SIGNPOSTS[Journey.STATIONS[selected][1]] + "   ·   确认后不可折返"
+	confirm.text = "前往" + destination + "  →"
+	trail.focus_branch = index
+	trail.queue_redraw()
+	for i in options.size():
+		var active := i == index
+		Lettering.stroke(controls[i], Lettering.Paint.RED if active else Lettering.Paint.INK, 23)
+		var style: StyleBoxFlat = game._style(Color("8c3d24") if active else Color("102539ee"), GOLD if active else Color("b59261"), 5)
+		style.set_border_width_all(2 if active else 1)
+		pins[i+1].add_theme_stylebox_override("normal",style)
+		pins[i+1].add_theme_color_override("font_color",PAPER)
+	if move_focus:
+		target_center = trail.stops[index+1]
 		confirm.grab_focus()
 
-func _label(parent: Node, text: String, font_size: int, color: Color) -> Label:
-	var label: Label = game._text(parent, text, font_size, color)
-	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	label.autowrap_mode = TextServer.AUTOWRAP_OFF
-	label.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	return label
+func _min_zoom() -> float:
+	return minf(size.x / EXTENT.x, (size.y - 108.0) / EXTENT.y)
 
-func _style_button(button: Button, active: bool) -> void:
-	var fill := Color("3d3940f8") if active else Color("101c2bf5")
-	var style: StyleBoxFlat = game._style(fill, GOLD if active else Color("677282"), 6)
-	style.set_border_width_all(2 if active else 1)
-	button.add_theme_stylebox_override("normal", style)
-	button.add_theme_stylebox_override("hover", game._style(Color("314357"), GOLD, 6))
-	var focus: StyleBoxFlat = game._style(Color.TRANSPARENT, Color(HERE, 0.8), 6)
-	focus.set_expand_margin_all(3)
-	button.add_theme_stylebox_override("focus", focus)
-	button.add_theme_color_override("font_color", GOLD if active else PAPER)
+func _normal_zoom() -> float:
+	return minf(_min_zoom()*2.55,maxf(size.x / EXTENT.x, size.y / EXTENT.y)*1.38)
 
-func _select(id: String) -> void:
-	selected = id
-	if picking_map:
-		map_id = selected
-	elif not options.is_empty():
-		confirm.text = "前往%s  →" % Journey.STATIONS[id][0]
-	for index in options.size():
-		var active: bool = options[index] == selected
-		_style_button(buttons[index], active)
-		if not pins.is_empty():
-			_style_button(pins[index], active)
-	if artwork == null or picking_map:
-		artwork = game._story_texture("map_" + map_id)
-	queue_redraw()
-
-func _confirm() -> void:
-	if picking_map:
-		game._begin_opening_story(selected)
-	else:
-		game._advance_journey(step, selected)
-
-func _place_pins() -> void:
-	for index in pins.size():
-		var pin := pins[index]
-		pin.size = pin.get_combined_minimum_size()
-		pin.position = _point(_branch_point(step, index)) - pin.size * 0.5
-
-func _branch_point(fork: int, branch: int) -> int:
-	return fork + 1 if branch == 0 else Journey.STOPS + Journey.chapter_index(fork)
-
-func _picture() -> Rect2:
-	# Keep the clock face and the pier visible above the controls on wide screens.
-	var canvas := Vector2(minf(size.x, size.y * 1.95), size.y * 0.9)
-	return Rect2(Vector2((size.x - canvas.x) * 0.5, 0), canvas)
-
-func _point(index: int) -> Vector2:
-	var frame := _picture()
-	return frame.position + frame.size * (POINTS[map_id][index] / Vector2(1672, 941))
-
-func _draw() -> void:
-	if artwork == null:
+func _resize_chart() -> void:
+	if trail == null:
 		return
-	draw_rect(Rect2(Vector2.ZERO, size), NIGHT)
-	draw_texture_rect(artwork, _picture(), false)
-	draw_texture_rect(shade, Rect2(Vector2.ZERO, size), false)
-	_compass(Vector2(72, 78))
-	var visited := {}
-	var current_pin := step
-	for i in Journey.STOPS - 1:
-		if Journey.at_fork(i - 1):
-			continue
-		if Journey.at_fork(i):
-			var chapter := Journey.chapter_index(i)
-			var forks: Array = Journey.MAPS[map_id].roads[chapter] if picking_map else Journey.roads(journey, chapter)
-			for branch in 2:
-				var point := _branch_point(i, branch)
-				if step > i and journey.route[i + 1] != forks[branch]:
-					continue
-				var active: bool = (i == step and selected == forks[branch])
-				_segment(i, point, step > i, active)
-				_segment(point, i + 2, step > i + 1, active)
-				if i != step or pins.is_empty():
-					_marker(point, step == i + 1, step > i + 1)
-				if step >= i + 1:
-					visited[point] = forks[branch]
-					if step == i + 1:
-						current_pin = point
-		else:
-			_segment(i, i + 1, i < step, false)
-	for i in Journey.STOPS:
-		if Journey.at_fork(i - 1):
-			continue
-		_marker(i, step == i or (picking_map and i == 0), i < step)
-		if LANDMARKS.has(i):
-			_caption(_point(i), LANDMARKS[i], i != 0, i == step)
-	for point in visited:
-		_caption(_point(point), Journey.STATIONS[visited[point]][0], point >= Journey.STOPS, point == current_pin)
-	if step >= 0 and not LANDMARKS.has(step) and not visited.has(current_pin):
-		_caption(_point(step), "当前位置", false, true)
+	target_zoom = clampf(target_zoom,_min_zoom(),_min_zoom()*2.75)
+	_transform_chart()
 
-func _segment(start: int, end: int, travelled: bool, preview: bool) -> void:
-	var a := _point(start)
-	var b := _point(end)
-	var direction := a.direction_to(b)
-	var distance := a.distance_to(b)
-	var color := GOLD if travelled or preview else Color("ffedc8d9")
-	draw_line(a, b, Color("090f1dd9"), 7.0, true)
-	if travelled or preview:
-		draw_line(a, b, color, 3.5, true)
+func _locate() -> void:
+	target_center = trail.walker
+	target_zoom = _normal_zoom()
+	if choosing:
+		target_center = (trail.walker + trail.stops[1]+trail.stops[2])/3.0
+		target_zoom *= 0.93
+
+func _overview() -> void:
+	if is_equal_approx(target_zoom,_min_zoom()):
+		_locate()
 	else:
-		var count := maxi(2, roundi(distance / 16))
-		for i in count:
-			draw_line(a.lerp(b, float(i) / count), a.lerp(b, (i + 0.52) / count), color, 2.5, true)
-	if distance > 100:
-		var center := a.lerp(b, 0.5)
-		var wing := direction.orthogonal() * 5.0
-		var arrow := PackedVector2Array([center + wing - direction * 4.0, center + direction * 4.0, center - wing - direction * 4.0])
-		draw_polyline(arrow, NIGHT, 6.0, true)
-		draw_polyline(arrow, color, 3.0, true)
+		target_center = EXTENT * 0.5
+		target_zoom = _min_zoom()
 
-func _marker(index: int, current: bool, travelled: bool) -> void:
-	var p := _point(index)
-	var large := LANDMARKS.has(index) or current
-	var color := HERE if current else GOLD if travelled else PAPER
-	var radius := 13.0 if large else 7.0
-	if current:
-		for i in 6:
-			draw_circle(p, 36.0 - i * 3, Color(HERE, 0.08), true, -1, true)
-		draw_arc(p, 21, 0, TAU, 48, HERE, 2, true)
-	draw_circle(p, radius + 2, NIGHT, true, -1, true)
-	draw_arc(p, radius, 0, TAU, 42, color, 2.5, true)
-	if large or travelled:
-		_diamond(p, 7.5 if large else 4.0, color)
+func _zoom_at(point: Vector2, factor: float) -> void:
+	var anchor := (point - world.position) / zoom
+	target_zoom = clampf(target_zoom * factor,_min_zoom(),_min_zoom()*2.75)
+	target_center = anchor - (point - size * 0.5) / target_zoom
 
-func _caption(point: Vector2, text: String, below: bool, active: bool) -> void:
-	var font := get_theme_default_font()
-	var width := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x + 30
-	var center := point + Vector2(0.0, 43.0 if below else -43.0)
-	var rect := Rect2(center - Vector2(width * 0.5, 17), Vector2(width, 34))
-	draw_rect(rect, Color("101a29f5"))
-	draw_rect(rect, HERE if active else Color("ac996c"), false, 1)
-	draw_string(font, rect.position + Vector2(0, 24), text, HORIZONTAL_ALIGNMENT_CENTER, width, 18, HERE if active else PAPER)
+func _transform_chart() -> void:
+	var half := (size * 0.5 / zoom).min(EXTENT*0.5)
+	center = center.clamp(half, EXTENT - half)
+	world.scale = Vector2.ONE * zoom
+	world.position = size * 0.5 - center * zoom
+	margins.visible = size.x > EXTENT.x*zoom or size.y > EXTENT.y*zoom
+	overview.text = "近看" if is_equal_approx(target_zoom,_min_zoom()) else "全景"
+	for i in pins:
+		var pin: Button = pins[i]
+		var point := world.position + trail.stops[i]*zoom
+		var y := 31.0 if i == trail.current_point else -64.0
+		if point.y + y > size.y-162:
+			y = -(Trail.HEIGHT * zoom + 55.0) if i == trail.current_point else -66.0
+		if point.y+y < 105:
+			y = 31
+		pin.position = Vector2(clampf(point.x - pin.size.x*0.5,12,size.x-pin.size.x-12), point.y+y)
+		pin.visible = not following and Rect2(Vector2(0,75),size-Vector2(0,194)).has_point(point)
 
-func _compass(center: Vector2) -> void:
-	draw_arc(center, 26.0, 0, TAU, 56, Color(GOLD, 0.7), 1.4, true)
-	for i in 8:
-		var axis := Vector2.UP.rotated(i * PI / 4)
-		var length := 36.0 if i % 2 == 0 else 21.0
-		var tip := center + axis * length
-		var wing := axis.orthogonal() * 6
-		draw_colored_polygon(PackedVector2Array([center, tip, center + wing]), GOLD)
-		draw_colored_polygon(PackedVector2Array([center, tip, center - wing]), Color("a37c4d"))
-	_diamond(center, 6, NIGHT)
+func _process(delta: float) -> void:
+	if not following:
+		var pan := Vector2(Input.get_axis("ui_left","ui_right"), Input.get_axis("ui_up","ui_down"))
+		pan += Vector2(int(Input.is_key_pressed(KEY_D))-int(Input.is_key_pressed(KEY_A)),int(Input.is_key_pressed(KEY_S))-int(Input.is_key_pressed(KEY_W)))
+		if not pan.is_zero_approx():
+			target_center = center + pan.normalized()*640*delta/zoom
+			center = target_center
+	var weight := 1.0 if dragging or game.reduce_chess_movement else 1.0 - exp(-12*delta)
+	zoom = lerpf(zoom,target_zoom,weight)
+	var bounds := (size*0.5/target_zoom).min(EXTENT*0.5)
+	target_center = target_center.clamp(bounds,EXTENT-bounds)
+	center = center.lerp(target_center,weight)
+	_transform_chart()
 
-func _diamond(center: Vector2, radius: float, color: Color) -> void:
-	var dx := Vector2.RIGHT * radius
-	var dy := Vector2.DOWN * radius
-	draw_colored_polygon(PackedVector2Array([center - dx, center - dy, center + dx, center + dy]), color)
+func _input(event: InputEvent) -> void:
+	if game.stage_transition or following:
+		return
+	if event is InputEventMouseButton and event.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
+		_zoom_at(event.position,1.18 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 1.0/1.18)
+		get_viewport().set_input_as_handled()
+	if event is InputEventKey and event.pressed:
+		match event.keycode:
+			KEY_SPACE, KEY_HOME: _locate()
+			KEY_EQUAL, KEY_KP_ADD: _zoom_at(size*0.5,1.22)
+			KEY_MINUS, KEY_KP_SUBTRACT: _zoom_at(size*0.5,1.0/1.22)
+			KEY_1, KEY_2:
+				if choosing:
+					_preview(0 if event.keycode == KEY_1 else 1)
+			KEY_RIGHT, KEY_LEFT, KEY_DOWN, KEY_UP: pass
+			_: return
+		get_viewport().set_input_as_handled()
+
+func _gui_input(event: InputEvent) -> void:
+	if following or game.stage_transition:
+		return
+	if event is InputEventMouseButton and event.button_index in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_MIDDLE]:
+		dragging = event.pressed
+		if dragging:
+			down = event.position
+			moved = false
+		elif not moved and event.button_index == MOUSE_BUTTON_LEFT:
+			for i in pins:
+				var pin: Button = pins[i]
+				var point := world.position + trail.stops[i]*zoom
+				if pin.visible and pin.mouse_filter != Control.MOUSE_FILTER_IGNORE and point.distance_to(event.position) < maxf(25, 21*zoom):
+					_pin_clicked(i)
+					return
+			weather.tap((event.position-world.position)/zoom)
+	elif event is InputEventMouseMotion and dragging:
+		moved = moved or event.position.distance_to(down) > 4.0
+		target_center -= event.relative / zoom
+		center = target_center
+		_transform_chart()
+	elif event is InputEventMagnifyGesture:
+		_zoom_at(event.position,event.factor)
+	elif event is InputEventPanGesture:
+		target_center += event.delta*24.0 / zoom
+
+func back() -> void:
+	if not following and not game.stage_transition:
+		game._close_modal()
+
+func _travel() -> void:
+	if following or game.stage_transition:
+		return
+	if not departure and not can_go:
+		back()
+		return
+	if game.reduce_chess_movement:
+		_arrive()
+		return
+	following = true
+	dragging = false
+	confirm.disabled = true
+	confirm.text = "行进中"
+	game.stage_transition = true
+	for button in controls:
+		button.disabled = true
+	if departure:
+		_close_gate()
+		return
+	trail.travelling = true
+	trail.travel_path = trail.next_path()
+	weather.release_steam()
+	target_zoom = _normal_zoom()*1.1
+	target_center = trail.walker
+	detail.text = "去往  ·  " + destination
+	var walk := create_tween()
+	walk.tween_interval(0.16)
+	var duration := clampf(trail.paths[trail.travel_path].get_baked_length()/350.0,1.18,3.05)
+	walk.tween_method(_stride,0.0,1.0,duration).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	walk.tween_callback(_close_gate)
+
+func _stride(progress: float) -> void:
+	trail.follow(progress)
+	target_center = trail.walker - Vector2(0,60)
+
+func _close_gate() -> void:
+	trail.travelling = false
+	weather.chime()
+	var door := Shutter.new()
+	game.modal_layer.get_parent().add_child(door)
+	door.play(game,_arrive,destination)
+
+func _arrive() -> void:
+	if departure:
+		game._begin_opening_story()
+		return
+	game._advance_journey(step,selected if choosing else "")
+	if next_chapter and int(game.run.data.journey.step) == step+1:
+		game._route_map()

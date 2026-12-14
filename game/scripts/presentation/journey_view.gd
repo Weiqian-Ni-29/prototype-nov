@@ -1,7 +1,12 @@
 extends Control
 
 const Journey = preload("res://scripts/domain/journey.gd")
-const STAKE_COLORS = [Color("a9c7a7"), Color("e3c58e"), Color("efab94")]
+const Weather = preload("res://scripts/presentation/atlas_weather.gd")
+const Trail = preload("res://scripts/presentation/atlas_trail.gd")
+const Lettering = preload("res://scripts/presentation/lettering.gd")
+const Portrait = preload("res://scripts/presentation/story_portrait.gdshader")
+const STAKE_COLORS = [Color("96e4ca"), Color("ffce7b"), Color("ff9476")]
+var weather: Weather
 
 func setup(game: Node) -> void:
 	name = "JourneyScreen"
@@ -21,12 +26,28 @@ func setup(game: Node) -> void:
 	illustration.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	illustration.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(illustration)
-	illustration.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	if finished:
+		illustration.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	else:
+		var chapter := Journey.chapter_index(step)
+		var branch := 0 if chapter == 3 else Journey.roads(journey,chapter).find(journey.route[chapter*4+1])
+		var focus := Trail.landmark(chapter, step % 4, branch)
+		var zoom: float = [1.0, 1.48, 1.30, 1.54][step % 4]
+		if chapter == 3:
+			zoom = 1.28 if step == 12 else 1.58
+		illustration.size = illustration.texture.get_size()
+		var frame := _frame_landmark.bind(illustration, focus, zoom)
+		resized.connect(frame)
+		frame.call()
+		weather = Weather.new()
+		illustration.add_child(weather)
+		weather.setup(chapter,game.reduce_chess_movement)
 
 	var shade := TextureRect.new()
 	var gradient := Gradient.new()
-	gradient.offsets = PackedFloat32Array([0.0, 0.28, 0.54, 1.0])
-	gradient.colors = PackedColorArray([Color("0e1420b0"), Color("0e142012"), Color("0e142033"), Color("0e1420ed")])
+	gradient.offsets = PackedFloat32Array([0.0, 0.22, 0.47, 0.70, 0.90, 1.0])
+	gradient.colors = PackedColorArray([Color("071226ee"), Color("101a2811"), Color("081c2a00"),
+		Color("091729bf"), Color("081327fa"), Color("081221")])
 	var texture := GradientTexture2D.new()
 	texture.gradient = gradient
 	texture.fill_to = Vector2(0, 1)
@@ -44,8 +65,13 @@ func setup(game: Node) -> void:
 		avatar.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		avatar.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		avatar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var paint := ShaderMaterial.new()
+		paint.shader = Portrait
+		avatar.material = paint
+		avatar.resized.connect(func(): paint.set_shader_parameter("portrait_height",avatar.size.y))
 		add_child(avatar)
-		game._story_region(avatar, 0.06, 0.17, 0.36, 0.64)
+		var left := 0.58 if step in [6,7,12] else 0.035
+		game._story_region(avatar, left, 0.115, left + 0.381, 0.72)
 
 	var layout := VBoxContainer.new()
 	layout.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -56,11 +82,13 @@ func setup(game: Node) -> void:
 	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	top.add_theme_constant_override("separation", 16)
 	layout.add_child(top)
-	var status := _panel(game, top, Color("171e2bed"))
+	var status := _panel(game, top)
 	var progress_text := "远征记录" if finished else "第 %d / %d 段" % [step + 1, Journey.STOPS]
-	progress_text = Journey.MAPS[Journey.map_id(journey)].title + "  ·  " + progress_text
-	var progress: Label = _line(game, status, progress_text, 21, game.gold)
+	progress_text = Journey.district(step).name + "  ·  " + progress_text
+	var progress: Label = _line(game, status, progress_text, 23, Color("ffe1a0"))
 	progress.name = "JourneyProgress"
+	progress.theme_type_variation = &"BrushHeading"
+	progress.add_theme_font_size_override("font_size",28)
 	progress.autowrap_mode = TextServer.AUTOWRAP_OFF
 	var resources: Label = _line(game, status, "生命 %d / %d     灯铢 %d" % [hero.hp, hero.hp_max, run.data.lamp_coins], 16, game.ink)
 	resources.name = "JourneyResources"
@@ -78,6 +106,8 @@ func setup(game: Node) -> void:
 	game._button(navigation, "旅途记录", game._journey_history)
 	game._button(navigation, "设置", game._settings_dialog)
 	game._button(navigation, "主菜单", game._to_menu)
+	for button in navigation.get_children():
+		button.add_theme_stylebox_override("normal",game._style(Color("0c1e32d9"),Color("d4af725c"),4))
 
 	var gap := Control.new()
 	gap.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -87,18 +117,21 @@ func setup(game: Node) -> void:
 	bottom.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	bottom.add_theme_constant_override("separation", 22)
 	layout.add_child(bottom)
-	var story := _panel(game, bottom, Color("1b2433ed"))
+	var story := _panel(game, bottom)
+	story.alignment = BoxContainer.ALIGNMENT_CENTER
 	story.get_parent().size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	story.get_parent().size_flags_stretch_ratio = 1.3
 	if not passage.speaker.is_empty():
-		_line(game, story, passage.speaker, 18, game.muted)
+		_line(game, story, passage.speaker, 26, Color("9ae6d4"))
 	elif not finished and Journey.STATIONS.has(Journey.node_id(run.data)):
 		var station: Array = Journey.STATIONS[Journey.node_id(run.data)]
 		_line(game, story, station[0] + "  ·  " + Journey.SIGNPOSTS[station[1]], 18, game.muted)
-	_line(game, story, passage.title, 32, game.gold).name = "JourneyStoryTitle"
-	_line(game, story, passage.summary if finished else passage.text, 20, game.ink).name = "JourneyStoryBody"
+	_line(game, story, passage.title, 44, Color("ffda8a")).name = "JourneyStoryTitle"
+	var words := _line(game, story, passage.summary if finished else passage.text, 22, Color("fff3d9"))
+	words.name = "JourneyStoryBody"
+	words.add_theme_constant_override("line_spacing",4)
 
-	var actions := _panel(game, bottom, Color("1b2433f5"))
+	var actions := _panel(game, bottom, true)
 	actions.name = "JourneyActions"
 	actions.get_parent().size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	if finished:
@@ -110,7 +143,7 @@ func setup(game: Node) -> void:
 			_line(game, actions, settlement(entry), 16, game.gold)
 		game._button(actions, "查看结局", game._ending_story)
 	elif entry.is_empty():
-		_line(game, actions, "作出选择", 24, game.gold)
+		_line(game, actions, "作出选择", 28, game.gold)
 		for index in passage.choices.size():
 			var choice: Dictionary = passage.choices[index]
 			var stake: int = choice.stakes
@@ -123,6 +156,13 @@ func setup(game: Node) -> void:
 				_line(game, actions, choice.reason, 14, game.muted)
 			button.alignment = HORIZONTAL_ALIGNMENT_LEFT
 			button.custom_minimum_size.y = 46
+			button.add_theme_font_size_override("font_size",21)
+			var ink: Color = STAKE_COLORS[stake]
+			var border: StyleBoxFlat = game._style(Color("16334bb8"), Color(ink,0.4),3)
+			border.border_width_left = 4
+			border.content_margin_left = 18
+			button.add_theme_stylebox_override("normal",border)
+			button.add_theme_stylebox_override("hover",game._style(Color("25495c"),ink,3))
 			button.add_theme_color_override("font_color", STAKE_COLORS[stake])
 			button.add_theme_color_override("font_hover_color", STAKE_COLORS[stake].lightened(0.2))
 	else:
@@ -131,16 +171,23 @@ func setup(game: Node) -> void:
 		if entry.settled:
 			_line(game, actions, entry.text, 19, game.ink)
 			_line(game, actions, settlement(entry), 16, game.gold)
-			if Journey.at_fork(step):
-				game._button(actions, "选择下一站  →", game._route_map).name = "JourneyAdvance"
-			else:
-				game._button(actions, "继续前进", game._advance_journey.bind(step)).name = "JourneyAdvance"
+			var way := "选择下一站" if Journey.at_fork(step) else "前往下一章" if step % 4 == 3 else "继续前进"
+			var advance: Button = game._button(actions, way + "  →", game._route_map)
+			advance.name = "JourneyAdvance"
+			advance.custom_minimum_size.y = 54
+			Lettering.stroke(advance,Lettering.Paint.GOLD,26)
 		elif entry.kind == "shop":
 			_line(game, actions, "商贩打开货箱。", 19, game.ink)
 			game._button(actions, "进入商店", game._shop_dialog).name = "JourneyEnter"
 		else:
 			_line(game, actions, "关口仍被守着。" if entry.kind == "boss" else "前路被拦住了。", 19, game.ink)
 			game._button(actions, "准备战斗", game._show_encounter_intro).name = "JourneyEnter"
+
+func _frame_landmark(image: TextureRect, focus: Vector2, zoom: float) -> void:
+	var fit := maxf(size.x/image.size.x, size.y/image.size.y)
+	image.scale = Vector2.ONE * fit * zoom
+	var offset := size * Vector2(0.56, 0.42) - focus * image.scale
+	image.position = offset.clamp((size - image.size*image.scale).min(Vector2.ZERO), Vector2.ZERO)
 
 static func settlement(entry: Dictionary) -> String:
 	var changes := PackedStringArray()
@@ -150,11 +197,14 @@ static func settlement(entry: Dictionary) -> String:
 		changes.append("灯铢 %+d" % int(entry.coins_change))
 	return "  ·  ".join(changes) if not changes.is_empty() else "生命和灯铢无变化"
 
-func _panel(game: Node, parent: Container, color: Color) -> VBoxContainer:
+func _panel(game: Node, parent: Container, choices: bool = false) -> VBoxContainer:
 	var panel := PanelContainer.new()
 	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var frame: StyleBoxFlat = game._style(color, Color("827653"), 9)
-	frame.set_content_margin_all(21)
+	var frame: StyleBoxFlat = game._style(Color("0b1b30b8") if choices else Color.TRANSPARENT, Color.TRANSPARENT, 4)
+	frame.set_content_margin_all(19 if choices else 0)
+	if choices:
+		frame.border_color = Color("e5b964")
+		frame.border_width_top = 2
 	panel.add_theme_stylebox_override("panel", frame)
 	parent.add_child(panel)
 	var content := VBoxContainer.new()
@@ -166,4 +216,6 @@ func _panel(game: Node, parent: Container, color: Color) -> VBoxContainer:
 func _line(game: Node, parent: Container, text: String, size: int, color: Color) -> Label:
 	var label: Label = game._text(parent, text, size, color)
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	label.add_theme_color_override("font_shadow_color",Color("040d19ef"))
+	label.add_theme_constant_override("shadow_offset_y",2)
 	return label

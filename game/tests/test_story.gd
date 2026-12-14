@@ -61,7 +61,7 @@ func check_saved_story_migration(run: RefCounted) -> void:
 	expect(continued.actor("hero").name == "无名客" and not continued.data.flags.has("hero_identity_revealed")
 		and not continued.data.story.seasons.has("personal_choice") and continued.data.pending_story_rewards.source == "阿墨",
 		"Old identity and story choices are no longer surfaced")
-	expect(Journey.encounter(continued.data).scene == "harvest_night", "Resuming opens the harbor ruins")
+	expect(Journey.encounter(continued.data).scene == Journey.scene_path(0), "Resuming opens the first district")
 
 # Resolve real battle state deterministically; these are story-flow tests, not balance tests.
 func reach_stop(side_choices: Array, beacon_result: String = "victory", stop: int = 13,
@@ -99,11 +99,11 @@ func reach_stop(side_choices: Array, beacon_result: String = "victory", stop: in
 	return run
 
 func check_all_map_routes() -> void:
-	for map_id in Journey.MAPS:
+	for map_id in Journey.MAPS.keys() + [Journey.DEFAULT_MAP]:
 		for branch in 2:
 			var run := reach_stop([0, 0, 0], "victory", 13, map_id, branch)
 			for chapter in Journey.CHAPTERS.size():
-				var expected: String = Journey.MAPS[map_id].roads[chapter][branch]
+				var expected: String = Journey.roads(run.data.journey, chapter)[branch]
 				expect(run.data.journey.route[chapter * 4 + 1] == expected, "Recorded stop " + expected)
 			expect(Journey.choose(run, 13, 2).ok and run.load_game().ok and run.data.journey.ending == "dawn",
 				"All maps preserve the full beacon thread and dawn ending: " + map_id)

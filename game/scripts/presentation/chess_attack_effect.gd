@@ -77,7 +77,7 @@ func _plate(node_name: String, unit: Dictionary) -> Panel:
 	var plate := Panel.new()
 	plate.name = node_name
 	plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var color := Color("526f5b") if unit.side == 0 else Color("775943")
+	var color := Color("164952") if unit.side == 0 else Color("653829")
 	var style := UI.box(color, UI.GOLD, 0, 5)
 	style.shadow_color = Color(0.07, 0.09, 0.06, 0.7)
 	style.shadow_size = 5

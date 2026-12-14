@@ -22,7 +22,24 @@ const CHAPTERS = [
 	["ridge", "belltower", "quarry", "reedbed"],
 	["camp", "aqueduct", "breach", "burial_road"],
 ]
-const DEFAULT_MAP = "old_port"
+const DEFAULT_MAP = "chapters"
+const DISTRICTS = [
+	{"name": "退潮船坞", "art": "mud", "landmarks": ["旧邮埠", "鲸口闸", "守潮灯塔"],
+		"roads": ["market", "woods"], "chapter": "第一章", "sky": "晚潮"},
+	{"name": "悬瀑疗城", "art": "canopy", "landmarks": ["缆车站", "双肺温室", "崖边电台"],
+		"roads": ["reedbed", "salvage"], "chapter": "第二章", "sky": "山雨"},
+	{"name": "悬秤矿都", "art": "scale", "landmarks": ["运煤天桥", "天平议堂", "烽灯台"],
+		"roads": ["breach", "foundry"], "chapter": "第三章", "sky": "灰烬"},
+	{"name": "云上钟心", "art": "clock", "landmarks": ["盖章台", "借光钟"],
+		"roads": [], "chapter": "终章", "sky": "星风"},
+]
+static func district(step: int) -> Dictionary:
+	return DISTRICTS[chapter_index(step)]
+
+static func scene_path(step: int) -> String:
+	return "res://assets/atlas/%s.png" % district(step).art
+
+# Retain the three single-map layouts solely for save compatibility.
 # Each pair sits between a witness and a gate. The other eleven stops are shared.
 const MAPS = {
 	"old_port": {"title": "砂港旧街", "hint": "穿过夜市，沿途多商店",
@@ -109,7 +126,7 @@ static func evidence(data: Dictionary) -> Array:
 	return found
 
 static func map_id(journey: Dictionary) -> String:
-	return journey.get("map_id", DEFAULT_MAP)
+	return journey.get("map_id", "old_port")
 
 static func at_fork(step: int) -> bool:
 	return step in [0, 4, 8]
@@ -122,6 +139,8 @@ static func can_advance(data: Dictionary, step: int) -> bool:
 		and current(data).get("settled", false) and not data.has("pending_victory") and not data.has("pending_story_rewards")
 
 static func roads(journey: Dictionary, chapter: int) -> Array:
+	if map_id(journey) == DEFAULT_MAP:
+		return DISTRICTS[chapter].roads
 	var pair: Array = MAPS[map_id(journey)].roads[chapter]
 	if not journey.has("map_id"):
 		# Replace the new stop with the legacy one without swapping the two pins.
@@ -131,7 +150,7 @@ static func roads(journey: Dictionary, chapter: int) -> Array:
 	return pair
 
 static func begin(run: RefCounted, selected_map: String = DEFAULT_MAP) -> void:
-	assert(MAPS.has(selected_map))
+	assert(selected_map == DEFAULT_MAP or MAPS.has(selected_map))
 	var seed_key := str(int(run.data.seed))
 	var roller := _roller(seed_key, "route")
 	var route := []
@@ -139,7 +158,7 @@ static func begin(run: RefCounted, selected_map: String = DEFAULT_MAP) -> void:
 		var chapter: Array = CHAPTERS[index]
 		# The seed marks a suggested road until the player confirms a destination.
 		route.append(chapter[0])
-		route.append(MAPS[selected_map].roads[index][roller.randi_range(0, 1)])
+		route.append(roads({"map_id": selected_map}, index)[roller.randi_range(0, 1)])
 		route.append(["gate", "hospital", "council"][index])
 		route.append(INTERLUDES[index])
 	route.append(FINAL)
@@ -176,7 +195,7 @@ static func encounter(data: Dictionary) -> Dictionary:
 	elif id == "girl_reply" and not data.journey.side.berth:
 		text = "小满望着海。灯与船还没备齐，零星闪光无法核成回信。桥下有人在剪断灯线。"
 	var speaker: Array = SPEAKERS.get(id, ["", ""])
-	var scene: String = "map_" + map_id(data.journey) if STATIONS.has(id) else story[1]
+	var scene := scene_path(int(data.journey.step))
 	return {"title": story[0], "scene": scene, "text": text, "choices": choices,
 		"speaker": speaker[0], "portrait": speaker[1]}
 
@@ -335,7 +354,7 @@ static func _resolve_story(run: RefCounted, id: String, choice: int) -> void:
 static func valid(data: Dictionary) -> bool:
 	var journey: Variant = data.get("journey")
 	if not journey is Dictionary or not journey.get("seed") is String or not journey.seed.is_valid_int() \
-			or not MAPS.has(journey.get("map_id", DEFAULT_MAP)) \
+			or (journey.get("map_id", "old_port") != DEFAULT_MAP and not MAPS.has(journey.get("map_id", "old_port"))) \
 			or not journey.get("route") is Array or journey.route.size() != STOPS \
 			or not _integer(journey.get("step"), 0, STOPS - 1) or not journey.get("history") is Array \
 			or not journey.get("side") is Dictionary or journey.get("ending") not in ["", "renew", "silence", "dawn"]:
@@ -344,7 +363,7 @@ static func valid(data: Dictionary) -> bool:
 		if not journey.side.get(key) is bool:
 			return false
 	for i in CHAPTERS.size():
-		var allowed: Array = MAPS[map_id(journey)].roads[i]
+		var allowed: Array = DISTRICTS[i].roads if map_id(journey) == DEFAULT_MAP else MAPS[map_id(journey)].roads[i]
 		if not journey.has("map_id"):
 			allowed = allowed + CHAPTERS[i].slice(1)
 		if journey.route[i * 4] != CHAPTERS[i][0] or journey.route[i * 4 + 1] not in allowed \

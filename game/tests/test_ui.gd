@@ -746,7 +746,7 @@ func check_story_skip() -> void:
 	expect(game.screen_state == game.Screen.MENU and not game.modal_layer.has_node("StoryScreen")
 		and find_button(game.ui, "开始新远征") != null, "The house returns from the prologue to the main menu")
 	await click("开始新远征")
-	await click("确认地图")
+	await click("出发")
 	expect(story_page() == Vector2i(1, 1) and dialogue_contains("砂港二十七天") and story_speaker() == "阿墨",
 		"New runs show only one illustrated opening page")
 	await click("出发")
@@ -763,6 +763,7 @@ func execute() -> void:
 	game.set_process(false)
 	var test_save = "user://whale-tavern-ui-%d.json" % OS.get_process_id()
 	game.run.save_path = test_save
+	game.reduce_chess_movement = true
 	game.chosen_seed = "20261104"
 	game._refresh()
 	expect(find_button(game.ui, "继续上次远征") == null, "A main menu with no save does not show a resume button")
@@ -771,11 +772,9 @@ func execute() -> void:
 	await story_key(KEY_ESCAPE)
 	expect(game.modal_layer.get_child_count() == 0 and game.ui.visible, "Escape cancels map selection")
 	await click("开始新远征")
-	var water := game.modal_layer.find_child("MapOption_tide", true, false) as Button
-	expect(water != null, "The tidal route is available at departure")
-	if water:
-		await click_button(water)
-	await click("确认地图")
+	var atlas = game.modal_layer.get_node("RouteMap")
+	expect(atlas.chapter == 0 and atlas.controls.is_empty(), "The opening begins on the pier without a map selector.")
+	await click("出发")
 	expect(story_page() == Vector2i(1, 1) and story_speaker() == "阿墨" and dialogue_contains("钟心"),
 		"The opening gives the goal on one page")
 	expect(story_owns_focus(), "Opening retains the story interface and focus")
@@ -786,7 +785,7 @@ func execute() -> void:
 		"The optional history shows the opening dialogue")
 	await click("关闭")
 	await click("出发")
-	expect(game.run.data.journey.map_id == "tide" and saved_run().journey.map_id == "tide", "Departure saves the selected map")
+	expect(game.run.data.journey.map_id == "chapters" and saved_run().journey.map_id == "chapters", "Departure saves the chapter route")
 	var deck: Array = game.run.card_deck()
 	var quantities := {}
 	for id in deck:

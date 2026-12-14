@@ -332,6 +332,8 @@ func _button(parent: Node, text: String, action: Callable) -> Button:
 
 func _label(parent: Node, text: String, size: int, color: Color, wrap: bool = false) -> Label:
 	var label := Label.new()
+	if size >= 22:
+		label.theme_type_variation = &"BrushHeading"
 	label.text = text
 	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART if wrap else TextServer.AUTOWRAP_OFF
 	label.add_theme_font_size_override("font_size", size)

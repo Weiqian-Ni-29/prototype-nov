@@ -2,6 +2,7 @@ extends RefCounted
 
 const Cards = preload("res://scripts/domain/card_catalog.gd")
 const InventoryPage = preload("res://scripts/presentation/inventory_page.gd")
+const PieceMotion = preload("res://scripts/presentation/piece_motion.gd")
 const SHIELD = preload("res://assets/ui/shield-badge.svg")
 const BOW = preload("res://assets/ui/chess-bow.svg")
 const CARD_FRAME = preload("res://assets/ui/card-art/frame.png")
@@ -22,6 +23,8 @@ static func box(bg: Color, border: Color, margin: int = 6, radius: int = 6) -> S
 
 static func label(parent: Node, text: String, size: int = 16, color: Color = INK, wrap: bool = false) -> Label:
 	var value := Label.new()
+	if size >= 21:
+		value.theme_type_variation = &"BrushHeading"
 	value.text = text
 	value.add_theme_font_size_override("font_size", size)
 	value.add_theme_color_override("font_color", color)
@@ -75,7 +78,7 @@ static func scroll(parent: Container) -> ScrollContainer:
 	parent.add_child(result)
 	return result
 
-static func art(parent: Node, entry: Dictionary, minimum: Vector2, full_portrait: bool = false) -> Control:
+static func art(parent: Node, entry: Dictionary, minimum: Vector2, full_portrait: bool = false) -> TextureRect:
 	var texture: Texture2D
 	var story_portrait: String = entry.get("story_portrait", "")
 	if not story_portrait.is_empty():
@@ -83,7 +86,9 @@ static func art(parent: Node, entry: Dictionary, minimum: Vector2, full_portrait
 		if ResourceLoader.exists(path, "Texture2D"):
 			texture = load(path) as Texture2D
 	var portrait: String = entry.get("portrait", "")
-	if not portrait.is_empty():
+	if portrait == "hero" and not full_portrait:
+		texture = PieceMotion.courier_pose(0)
+	elif not portrait.is_empty():
 		var path := "res://assets/portraits/%s.png" % portrait
 		if ResourceLoader.exists(path, "Texture2D"):
 			var original := load(path) as Texture2D

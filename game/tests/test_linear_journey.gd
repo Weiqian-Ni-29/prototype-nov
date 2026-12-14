@@ -54,7 +54,7 @@ func check_pools() -> void:
 func check_maps() -> void:
 	var seed_value := seed_for("chest", 2)
 	var run := new_run(seed_value)
-	for map_id in Journey.MAPS:
+	for map_id in Journey.MAPS.keys() + [Journey.DEFAULT_MAP]:
 		run.new_run(seed_value, "wayfarer", true, map_id)
 		var planned: Array = run.data.journey.route.duplicate()
 		run.new_run(seed_value, "wayfarer", true, map_id)
@@ -278,6 +278,7 @@ func check_victory_card_choice(game: Node, claim_card: bool, finale: bool) -> vo
 		"After resolving cards the receipt continues to the correct destination.")
 
 func check_playable_route(game: Node) -> void:
+	game.reduce_chess_movement = true
 	game._start_new()
 	var run: RefCounted = game.run
 	var battle_count := 0
@@ -344,9 +345,18 @@ func check_playable_route(game: Node) -> void:
 			expect(run.data.journey.route == original and run.data.journey.step == i and run.data.transaction == transaction,
 				"Preview and cancel leave the current run untouched.")
 			press_named(game.ui, "JourneyMap")
-			if not press_named(game.modal_layer, "Pin_" + destination) or not press_named(game.modal_layer, "MapConfirm"):
+			if not press_named(game.modal_layer, "Pin_" + destination):
 				return
 			expect(Journey.node_id(run.data) == destination, "The selected branch becomes the next encounter.")
+		elif i < Journey.STOPS - 1:
+			if not press_named(game.modal_layer, "MapConfirm"):
+				return
+			if i % 4 == 3:
+				var next_map = game.modal_layer.get_node("RouteMap")
+				expect(next_map.chapter == Journey.chapter_index(i+1) and next_map.local_step == 0, "Next district opens in order.")
+				press_named(game.modal_layer, "ReturnToStop")
+		if i < Journey.STOPS-1:
+			expect(Journey.encounter(run.data).scene == Journey.scene_path(i+1), "Encounter scene follows the active chapter.")
 	expect(battle_count > 0 and boss_count == 4 and run.data.status == "won" and run.data.journey.history.size() == Journey.STOPS,
 		"All fourteen stops can complete through the game's normal entry points.")
 

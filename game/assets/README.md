@@ -23,7 +23,11 @@ Source pages: [Adventurers](https://kaylousberg.itch.io/kaykit-adventurers), [An
 
 ## Card and story art refresh
 
-The three [travel maps](story/map-prompts.json) were generated with the built-in ImageGen tool. Each painting is a separate unmarked district. The game draws the route, progress, station names and fork controls over the image at runtime.
+The four chapter paintings, cover, shutters, compass board, six walking frames, four battle poses, painted titles and ink swatches are original ImageGen artwork. [Generation prompts](atlas/prompts.json) accompany the PNGs. Godot draws paths, the moving courier and the weather over each district. The earlier [single-map paintings](story/map-prompts.json) remain in the source tree.
+
+The menu title uses `atlas/lettering.png`, with chapter lettering in `atlas/districts.png` and three brush strokes in `atlas/ink.png`. Live text uses [LXGW WenKai Medium](https://github.com/lxgw/LxgwWenKai) for dialogue and controls, [Ma Shan Zheng](https://github.com/google/fonts/tree/main/ofl/mashanzheng) for calligraphic headings and Noto Sans SC for compact combat numbers and additional glyphs. The unmodified fonts ship with [LXGW's license](fonts/LXGWWenKai-OFL.txt), [Ma Shan Zheng's license](fonts/MaShanZheng-OFL.txt) and [Noto's license](fonts/OFL.txt).
+
+The nine `audio/atlas_*.wav` files use locally synthesized PCM audio. Run `python tools/build_atlas_audio.py` with NumPy installed to rebuild them. Godot loops the water, wind, rain and forge recordings. The other cues play on footsteps, valve releases, bells, ticks and gate closures.
 
 The new card faces in `ui/card-art/` and the repainted story scenes, portraits, expression sheets and card back were made with the built-in ImageGen tool. The original [Mend illustration](ui/item-icons/spell_mend.png) was the paint reference. The shared prompt asked for broad angular value masses, opaque gouache strokes, dry-brush grain, colored shadows, and concentrated accent light. Repaints used the existing assets to retain character identity, scene framing, alpha cutouts, and sprite positions. New spell and defense illustrations use each card's action as the subject and prioritize readability at thumbnail size.
 

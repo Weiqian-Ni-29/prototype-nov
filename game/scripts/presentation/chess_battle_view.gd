@@ -8,6 +8,7 @@ signal menu_requested
 const Battle = preload("res://scripts/domain/chess_battle.gd")
 const AttackEffect = preload("res://scripts/presentation/chess_attack_effect.gd")
 const MovementEffect = preload("res://scripts/presentation/chess_movement_effect.gd")
+const PieceMotion = preload("res://scripts/presentation/piece_motion.gd")
 const EquipmentEffect = preload("res://scripts/presentation/chess_equipment_effect.gd")
 const StatGainEffect = preload("res://scripts/presentation/chess_stat_gain_effect.gd")
 const TargetArrow = preload("res://scripts/presentation/chess_target_arrow.gd")
@@ -23,7 +24,7 @@ const ARMOR_ICON = preload("res://assets/ui/chess-armor.png")
 const RETREAT_ICON = preload("res://assets/ui/chess-retreat.svg")
 const MENU_ICON = preload("res://assets/ui/story-main-menu.svg")
 const CARD_BACK = preload("res://assets/ui/lantern-card-back-slate.png")
-const BOARD_SURFACE = preload("res://assets/ui/battle-board-slate.webp")
+const BOARD_SURFACE = preload("res://assets/atlas/board.png")
 const HAND_SURFACE = preload("res://assets/ui/battle-hand-cloth-slate.png")
 const MANA_CRYSTAL = preload("res://assets/ui/mana-crystal.png")
 const MANA_LIT = Color("8deaff")
@@ -67,6 +68,9 @@ var enemy_cards: Label
 var enemy_mana_ratio: Label
 var mana_ratio: Label
 var mana_row: VBoxContainer
+var battlefield: HBoxContainer
+var rail: VBoxContainer
+var hand_dock: PanelContainer
 var mana_crystals: Array[TextureRect] = []
 var hand: Control
 var pile: Label
@@ -129,16 +133,15 @@ func setup(model: RefCounted, scene: Texture2D, reduced_motion: bool = false) ->
 	frame.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	for side in ["left", "right", "top", "bottom"]:
 		frame.add_theme_constant_override("margin_" + side, 15)
-	var layout := VBoxContainer.new()
-	layout.add_theme_constant_override("separation", 9)
+	var layout := Control.new()
 	frame.add_child(layout)
-	var battlefield := HBoxContainer.new()
-	battlefield.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	battlefield = HBoxContainer.new()
 	battlefield.add_theme_constant_override("separation", 10)
 	layout.add_child(battlefield)
+	battlefield.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	card_history = CardHistory.new()
 	battlefield.add_child(card_history)
-	var board_panel := UI.panel(battlefield, Color("232b38"))
+	var board_panel := UI.panel(battlefield, Color("10252a"), Color("9e7e4c"))
 	var board_frame := board_panel.get_parent() as Control
 	board_frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var grid_frame := PanelContainer.new()
@@ -169,8 +172,12 @@ func setup(model: RefCounted, scene: Texture2D, reduced_motion: bool = false) ->
 	_build_battle_controls(battlefield)
 	card_history.setup(self, cells)
 
-	var footer := UI.panel(layout, Color("232934"), Color("796d50"))
-	_add_surface(footer.get_parent() as PanelContainer, HAND_SURFACE)
+	var footer := UI.panel(layout, Color("152632"), Color("ad8753"))
+	hand_dock = footer.get_parent()
+	hand_dock.name = "HandDock"
+	hand_dock.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	hand_dock.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_add_surface(hand_dock, HAND_SURFACE)
 	var hand_header := HBoxContainer.new()
 	footer.add_child(hand_header)
 	hand_label = UI.label(hand_header, "", 18, UI.GOLD)
@@ -183,14 +190,12 @@ func setup(model: RefCounted, scene: Texture2D, reduced_motion: bool = false) ->
 	hand = Control.new()
 	hand.name = "ChessHand"
 	hand.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	hand.custom_minimum_size.y = 177
 	hand.resized.connect(_queue_fan)
 	hand_table.add_child(hand)
 	_build_deck(hand_table)
 	var center := CenterContainer.new()
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(center)
-	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	grid_frame.add_child(center)
 	turn_banner = PanelContainer.new()
 	turn_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	turn_banner.custom_minimum_size = Vector2(300, 68)
@@ -216,10 +221,27 @@ func setup(model: RefCounted, scene: Texture2D, reduced_motion: bool = false) ->
 	aim_pointer = get_viewport().get_mouse_position()
 	get_window().mouse_exited.connect(_clear_aim_pointer)
 	card_history.popover.visibility_changed.connect(_history_visibility_changed)
+	resized.connect(_fit_battle_layout)
+	hand_dock.minimum_size_changed.connect(_dock_hand)
+	_fit_battle_layout()
 	render()
 	var opening_armor: Array[Dictionary] = battle.take_armor_gains()
 	if not opening_armor.is_empty():
 		_present_stat_gain({"armor_gains": opening_armor}, Vector2.INF)
+
+func _fit_battle_layout() -> void:
+	rail.custom_minimum_size.x = clampf(roundf(size.x * 0.071), 100, 152)
+	hand.custom_minimum_size.y = clampf(roundf(size.y * 0.197), 177, 202)
+	_dock_hand()
+	if hover_detail.visible:
+		_hide_detail()
+	_refresh_aim_after_layout()
+
+func _dock_hand() -> void:
+	var depth := ceilf(hand_dock.get_combined_minimum_size().y)
+	hand_dock.offset_top = -depth
+	hand_dock.offset_bottom = 0
+	battlefield.offset_bottom = -depth - 9
 
 func _add_surface(frame: PanelContainer, texture: Texture2D) -> void:
 	var image := TextureRect.new()
@@ -734,8 +756,8 @@ func _render_tile(tile: Button, square: int, action: String, hide_face: bool = f
 	var col := square % Battle.COLS
 	var square_label := ("敌方" if row < 2 else "己方") + Battle.square_name(square)
 	var light := (row + col) % 2 == 0
-	var tint := (Color("5b493b") if light else Color("483a31")) if row < 2 else (Color("3b4352") if light else Color("2c3442"))
-	var border := Color("a48a69") if row < 2 else Color("7e899c")
+	var tint := (Color("8b4a2f") if light else Color("5f3026")) if row < 2 else (Color("126969") if light else Color("0e414d"))
+	var border := Color("ad8355") if row < 2 else Color("608d88")
 	var enemy_action: Dictionary = battle.last_enemy_action
 	var showcased: bool = pending_reveal and battle.played_cards[-1].effects.any(func(result): return result.square == square)
 	var enemy_target: bool = showcased or not hide_face and square == enemy_action.get("target", -1)
@@ -743,12 +765,13 @@ func _render_tile(tile: Button, square: int, action: String, hide_face: bool = f
 		tint = tint.lightened(0.05)
 		border = UI.GOLD
 	if square == selected_square:
-		tint = Color("4d5563")
+		tint = Color("206e76")
+		border = Color("ffdc73")
 	elif action in ["attack", "spell_hit"]:
 		tint = Color("76513c")
 		border = UI.ORANGE
 	elif not action.is_empty():
-		tint = Color("485468")
+		tint = Color("20626b")
 		border = UI.GREEN
 	elif enemy_target:
 		tint = tint.lightened(0.14)
@@ -756,7 +779,7 @@ func _render_tile(tile: Button, square: int, action: String, hide_face: bool = f
 	elif not hide_face and square == enemy_action.get("from", -1):
 		border = Color("c99264")
 	var highlighted := square == selected_square or not action.is_empty() or enemy_target
-	var opacity := 0.80 if highlighted else 0.53 if empty else 0.72
+	var opacity := 0.79 if highlighted else 0.36 if empty else 0.62
 	var style := UI.box(Color(tint, opacity), border, 0, 0)
 	# An occupied square owns its edge against an empty one. For matching neighbors,
 	# only the square on the left or above draws the shared edge.
@@ -822,13 +845,17 @@ func _build_piece_face(tile: Control, unit: Dictionary, action: String) -> void:
 		crown_space.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		crown_space.custom_minimum_size.x = 23
 		heading.add_child(crown_space)
-	var title := UI.label(heading, unit.name, 17)
+	var title := UI.label(heading, unit.name, 20)
+	title.theme_type_variation = &"BrushHeading"
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	var portrait := UI.art(identity, unit, Vector2.ZERO)
 	portrait.name = "Portrait"
 	portrait.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	if selected_square >= 0 and tile == cells[selected_square]:
+	var active := selected_square >= 0 and tile == cells[selected_square]
+	var motion := PieceMotion.new()
+	motion.setup(portrait, tile, unit, active, reduce_movement)
+	if active:
 		portrait.resized.connect(_refresh_aim_after_layout)
 	if action == "attack":
 		var damage := UI.label(identity, "可攻击 · %d" % battle.attack_power(battle.board[selected_square]), 12, UI.ORANGE)
@@ -847,7 +874,7 @@ func _build_piece_face(tile: Control, unit: Dictionary, action: String) -> void:
 	for slot in Gear.SLOTS:
 		_build_equipment_slot(rack, slot, battle.equipment_at(unit, slot), _slot_icon(unit, slot), targeted_slot == slot)
 	var size_identity := func():
-		identity.custom_minimum_size.x = clampf(tile.size.x * 0.26, 54.0, 144.0)
+		identity.custom_minimum_size.x = clampf(tile.size.x * 0.32, 54.0, 154.0)
 	content.resized.connect(size_identity)
 	size_identity.call()
 	if unit.leader:
@@ -918,6 +945,7 @@ func _stat_badge(tile: Control, badge_name: String, icon: Texture2D, value: int,
 	badge.set_anchors_and_offsets_preset(corner, Control.PRESET_MODE_KEEP_SIZE, STAT_INSET)
 	var digits := str(value)
 	var number := UI.label(badge, digits, clampi(22 - digits.length() * 3, 10, 19), Color("fff0cf"))
+	number.theme_type_variation = &"CombatDigits"
 	number.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	number.offset_top = text_y
 	number.offset_bottom = text_y
@@ -941,11 +969,12 @@ func _mark_commander(tile: Control) -> void:
 	plate.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT, Control.PRESET_MODE_MINSIZE, STAT_INSET)
 
 func _build_battle_controls(parent: HBoxContainer) -> void:
-	var rail := VBoxContainer.new()
+	rail = VBoxContainer.new()
 	rail.name = "ChessMana"
 	rail.add_theme_constant_override("separation", 5)
 	parent.add_child(rail)
 	var navigation := HBoxContainer.new()
+	navigation.alignment = BoxContainer.ALIGNMENT_END
 	navigation.add_theme_constant_override("separation", 4)
 	rail.add_child(navigation)
 	retreat = _icon_button(navigation, "ChessRetreat", "撤退", RETREAT_ICON, func():
@@ -995,6 +1024,7 @@ func _build_battle_controls(parent: HBoxContainer) -> void:
 	ratio_plate.add_theme_stylebox_override("panel", UI.box(Color("262d39"), Color("83856b"), 3, 5))
 	rail.add_child(ratio_plate)
 	mana_ratio = UI.label(ratio_plate, "", 21, UI.INK)
+	mana_ratio.theme_type_variation = &"CombatDigits"
 	mana_ratio.name = "ManaRatio"
 	mana_ratio.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	end_turn_button = UI.button(rail, "结束回合", func():
@@ -1002,7 +1032,8 @@ func _build_battle_controls(parent: HBoxContainer) -> void:
 			_notify_action())
 	end_turn_button.name = "ChessEndTurn"
 	end_turn_button.custom_minimum_size.y = 42
-	end_turn_button.add_theme_font_size_override("font_size", 16)
+	end_turn_button.theme_type_variation = &"BrushButton"
+	end_turn_button.add_theme_font_size_override("font_size", 19)
 	UI.accent(end_turn_button)
 
 func _update_enemy_resources() -> void:
@@ -1156,7 +1187,8 @@ func _build_card_face(parent: Control, entry: Dictionary, header: String = "") -
 		heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	UI.art(content, entry, Vector2.ZERO).size_flags_vertical = Control.SIZE_EXPAND_FILL
 	var short_name: String = entry.name.get_slice(" · ", 0)
-	var title := UI.label(content, short_name, 16)
+	var title := UI.label(content, short_name, 18)
+	title.theme_type_variation = &"BrushHeading"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	var kind_text: String = Cards.KINDS[entry.kind]
@@ -1176,6 +1208,7 @@ func _build_card_face(parent: Control, entry: Dictionary, header: String = "") -
 	face.add_child(cost_badge)
 	cost_badge.position = Vector2(4, 4)
 	var cost := UI.label(cost_badge, str(entry.cost), 19, Color("fff8e8"))
+	cost.theme_type_variation = &"CombatDigits"
 	cost.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	cost.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	cost.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
