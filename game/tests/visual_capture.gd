@@ -294,6 +294,108 @@ func capture_journey_reveal() -> void:
 		expect(game.ui.find_child("JourneyChoice2", true, false) == null, "Revealing the result closes all choices.")
 		await capture("journey-revealed")
 
+func hover_at(point: Vector2) -> void:
+	var motion := InputEventMouseMotion.new()
+	motion.position = point
+	root.push_input(motion, true)
+
+func capture_choices() -> void:
+	var original: bool = game.reduce_chess_movement
+	game.reduce_chess_movement = false
+	game._start_new(true, {"coat": 0})
+	var route: Dictionary = game.run.data.journey
+	route.route[1] = "woods"
+	route.step = 1
+	route.history.append({"settled": true})
+	game._refresh()
+	await process_frame
+	var screen = game.ui.get_node("JourneyScreen")
+	var scene = screen.vignette
+	var first := screen.find_child("JourneyChoice0", true, false) as Button
+	var door := screen.find_child("JourneyChoice1", true, false) as Button
+	var wall := screen.find_child("JourneyChoice2", true, false) as Button
+	var before: Dictionary = game.run.data.duplicate(true)
+	hover_at(root.get_visible_rect().get_center())
+	if "--motion-sample" in OS.get_cmdline_user_args():
+		await sample_choices([first, door, wall])
+		game.reduce_chess_movement = original
+		game._show_opening(game.Screen.MENU)
+		await create_timer(0.5).timeout
+		return
+	await create_timer(0.9).timeout
+	expect(scene.actor == "courier" and scene.avatar.texture == game._story_portrait("courier")
+		and scene.house != null and scene.time > 0, "Unvoiced encounter stages the courier and the house")
+	var threshold: Vector2 = scene.house.to_global(Vector2(607, 696))
+	expect(threshold.x > scene.avatar.get_global_rect().end.x and threshold.y < first.get_global_rect().position.y,
+		"The lit door is visible between the courier and the action panel")
+	await capture("choice-woods")
+	first.grab_focus()
+	await create_timer(0.28).timeout
+	expect(scene.house.bread > 0.8, "Keyboard focus previews the sesame cake")
+	hover_at(door.get_global_rect().get_center())
+	await create_timer(0.32).timeout
+	expect(scene.house.door > 0.8 and scene.ribbons[1].heat > 0.8, "Hovering lights the correct doorway and choice")
+	await capture("choice-door")
+	hover_at(root.get_visible_rect().get_center())
+	await process_frame
+	expect(scene.selected == 0, "Leaving a hovered button restores the keyboard selection")
+	screen.set_reduced(true)
+	hover_at(wall.get_global_rect().get_center())
+	await process_frame
+	expect(not scene.is_processing() and not screen.weather.is_processing() and scene.house.wall == 1.0
+		and scene.look == Vector2.ZERO, "Reduced motion stops both layers and retains instant feedback")
+	expect(before == game.run.data, "Motion, focus and previews do not reveal or roll a result")
+	screen.set_reduced(false)
+	await click_at(first.get_global_rect().get_center())
+	await create_timer(0.42).timeout
+	var stamp := game.ui.find_child("ChoiceStamp", true, false) as Label
+	expect(game.ui.get_node("JourneyScreen").vignette == scene and scene.house.bread == 1.0,
+		"The same animated scene holds the selected prop while the result is read")
+	expect(route.history.size() == 2 and route.history[1].choice == 0 and stamp != null and stamp.modulate.a == 1.0,
+		"The selection settles once and leaves a visible seal")
+	await capture("choice-receipt")
+	for step in [15, 17, 24, 29]:
+		route.step = step
+		game.run.data.traveler.coat = step % 3 if step != 24 else 1
+		game._refresh()
+		await create_timer(0.9).timeout
+		screen = game.ui.get_node("JourneyScreen")
+		var passage := Journey.encounter(game.run.data)
+		var portrait: String = passage.portrait if not passage.portrait.is_empty() else "courier"
+		expect(screen.vignette.avatar.texture == game._story_portrait(portrait), "Portrait matches encounter " + portrait)
+		if portrait == "courier":
+			expect(screen.vignette.lighting.get_shader_parameter("coat") == game.run.data.traveler.coat, "Traveler coat is preserved")
+		for index in passage.choices.size():
+			var button := screen.find_child("JourneyChoice%d" % index, true, false) as Button
+			expect(button.disabled == passage.choices[index].disabled and button.tooltip_text == passage.choices[index].reason
+				and root.get_visible_rect().encloses(button.get_global_rect()), "Choice and restriction fit the viewport")
+			if button.disabled:
+				hover_at(button.get_global_rect().get_center())
+				await process_frame
+				expect(screen.vignette.selected != index, "A locked choice cannot light the scene")
+		await capture("choice-" + Journey.node_id(game.run.data))
+	game.reduce_chess_movement = original
+	game.run.new_run(41, "wayfarer", true)
+	game._show_opening(game.Screen.MENU)
+	# Let the audio mixer finish releasing the clock district before a
+	# stand-alone capture quits, even on a fast GPU.
+	await create_timer(0.25).timeout
+
+func sample_choices(buttons: Array) -> void:
+	# Optional frame sequence for reviewing motion with --fixed-fps 24.
+	var directory: String = destination.get_base_dir().path_join("choice-frames")
+	DirAccess.make_dir_recursive_absolute(directory)
+	var cues := {30: 0, 66: 1, 108: 2, 142: 0}
+	for frame in 216:
+		if cues.has(frame):
+			hover_at(buttons[cues[frame]].get_global_rect().get_center())
+		if frame == 168:
+			await click_at(buttons[0].get_global_rect().get_center())
+		await process_frame
+		RenderingServer.force_draw()
+		var pixels := root.get_texture().get_image()
+		expect(pixels.save_jpg(directory.path_join("scene-%03d.jpg" % frame), 0.95) == OK, "Rendered decision frame")
+
 func execute() -> void:
 	DirAccess.make_dir_recursive_absolute(destination)
 	game = Main.instantiate()
@@ -302,6 +404,10 @@ func execute() -> void:
 	var test_save = "user://visual-test-run-%d.json" % OS.get_process_id()
 	game.run.save_path = test_save
 	game.chosen_seed = "20261104"
+	if "--choices-only" in OS.get_cmdline_user_args():
+		await capture_choices()
+		finish(test_save)
+		return
 	if "--cards-only" in OS.get_cmdline_user_args():
 		game.reduce_chess_movement = true
 		game._prepare()
@@ -347,6 +453,7 @@ func execute() -> void:
 	await create_timer(1.0).timeout
 	await capture("01-menu")
 	await capture_maps()
+	await capture_choices()
 	game._prepare()
 	await capture("story-opening")
 	await click_story_button("调整卡组")

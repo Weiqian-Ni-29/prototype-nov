@@ -409,7 +409,11 @@ func _choose_journey(step: int, index: int) -> void:
 	if not result.ok:
 		_notice(result.message)
 		return
-	_refresh()
+	var screen := ui.get_node_or_null("JourneyScreen") as JourneyView
+	if screen != null and run.data.status == "exploring":
+		screen.show_passage(self)
+	else:
+		_refresh()
 
 func _advance_journey(step: int, destination: String = "") -> void:
 	var result := Journey.advance(run, step, destination)
@@ -1660,13 +1664,13 @@ func _settings_dialog() -> void:
 	slider.value_changed.connect(func(value: float): sound.set_volume(value))
 	box.add_child(slider)
 	var motion := CheckButton.new()
-	motion.text = "减少地图、棋盘、卡组与开包动效"
+	motion.text = "减少旅途事件、地图、棋盘、卡组与开包动效"
 	motion.button_pressed = reduce_chess_movement
 	motion.toggled.connect(func(enabled: bool):
 		reduce_chess_movement = enabled
 		var journey := ui.get_node_or_null("JourneyScreen") as JourneyView
-		if journey != null and journey.weather != null:
-			journey.weather.set_reduced(enabled)
+		if journey != null:
+			journey.set_reduced(enabled)
 		var settings := ConfigFile.new()
 		settings.load(SETTINGS_PATH)
 		settings.set_value("display", "reduce_chess_movement", enabled)
