@@ -51,6 +51,9 @@ func check_pools() -> void:
 		expect(passage[2].length() <= 90 and passage[3].all(func(label): return label.length() <= 12),
 			id + " keeps the story to a single sentence and uses short actions.")
 
+const LEGACY := ["valley", "market", "gate", "girl_lamp", "ridge", "reedbed", "hospital", "girl_berth",
+	"camp", "foundry", "council", "girl_reply", "war_camp", "clock_core"]
+
 func check_maps() -> void:
 	var seed_value := seed_for("chest", 2)
 	var run := new_run(seed_value)
@@ -58,6 +61,15 @@ func check_maps() -> void:
 		run.new_run(seed_value, "wayfarer", true, map_id)
 		var planned: Array = run.data.journey.route.duplicate()
 		run.new_run(seed_value, "wayfarer", true, map_id)
+		expect(planned.size() == 22 and planned[3] == "gate" and planned[9] == "hospital"
+			and planned[15] == "council" and planned[20] == Journey.FINAL, "All four bosses follow the new approaches")
+		for pair_of_stops in Journey.EXTRA:
+			for station in pair_of_stops:
+				expect(planned.count(station) == 1 and Journey.ENCOUNTERS[station][3].size() == 3,
+					"Each new stop has a unique encounter and three choices: " + station)
+				var corrupt: Dictionary = run.data.duplicate(true)
+				corrupt.journey.route[planned.find(station)] = "clock_core"
+				expect(not Journey.valid(corrupt), "New stations cannot be forged or skipped")
 		expect(run.data.journey.route == planned, "Suggested stops are reproducible on " + map_id)
 		var pair := Journey.roads(run.data.journey, 0)
 		var other: String = pair[0] if pair[0] != planned[1] else pair[1]
@@ -80,6 +92,7 @@ func check_maps() -> void:
 		expect(not Journey.valid(bad), "Unknown map identifiers cannot be loaded.")
 
 	run = new_run(seed_value)
+	run.data.journey.route = LEGACY.duplicate()
 	run.data.journey.erase("map_id")
 	run.data.journey.route[1] = "ford"
 	run.data.journey.route[5] = "quarry"
@@ -277,13 +290,18 @@ func check_victory_card_choice(game: Node, claim_card: bool, finale: bool) -> vo
 	expect(press_text(game.modal_layer, "查看结局" if finale else "返回旅途"),
 		"After resolving cards the receipt continues to the correct destination.")
 
-func check_playable_route(game: Node) -> void:
+func check_playable_route(game: Node, legacy: bool = false) -> void:
 	game.reduce_chess_movement = true
 	game._start_new()
 	var run: RefCounted = game.run
+	if legacy:
+		run.data.journey.route = LEGACY.duplicate()
+		game._refresh()
+	var total := Journey.LEGACY_STOPS if legacy else Journey.STOPS
+	expect(run.data.journey.route.size() == total, "Correct route length")
 	var battle_count := 0
 	var boss_count := 0
-	for i in Journey.STOPS:
+	for i in total:
 		var screen: Node = game.ui.get_node_or_null("JourneyScreen")
 		expect(screen != null, "The journey is the default expedition screen.")
 		if screen == null:
@@ -291,7 +309,7 @@ func check_playable_route(game: Node) -> void:
 		expect(screen.find_children("JourneyChoice*", "Button", true, false).size() == Journey.encounter(run.data).choices.size(),
 			"Only actions and stake labels appear before reveal.")
 		var id := Journey.node_id(run.data)
-		if Journey.at_fork(i):
+		if Journey.at_fork(i, run.data.journey):
 			press_named(screen, "JourneyMap")
 			expect(game.modal_layer.has_node("RouteMap") and game.modal_layer.find_child("MapConfirm", true, false) == null,
 				"Unsettled stops have a read-only overview.")
@@ -334,10 +352,25 @@ func check_playable_route(game: Node) -> void:
 				return
 		var settled := Journey.current(run.data)
 		expect(settled.get("settled", false), "The revealed node records its settlement.")
-		if i < Journey.STOPS - 1 and not press_named(game.ui, "JourneyAdvance"):
+		if i < total - 1 and not press_named(game.ui, "JourneyAdvance"):
 			return
-		if Journey.at_fork(i):
-			var destination: String = Journey.roads(run.data.journey, Journey.chapter_index(i))[1]
+		if i < total - 1:
+			var atlas = game.modal_layer.get_node("RouteMap")
+			var trail = atlas.trail
+			var road: Curve2D = trail.paths[trail.next_path()]
+			expect(road.get_point_position(0) == trail.walker, "Travel starts at the current landing")
+			expect(atlas.chapter_size == Journey.span(run.data.journey) - (2 if atlas.chapter == 3 else 0),
+				"Chapter counter matches the active save")
+			if Journey.STATIONS.has(id):
+				expect(atlas._stop_title(trail.current_point) == Journey.STATIONS[id][0], "The active pin names " + id)
+			if not atlas.next_chapter:
+				expect(road.get_point_position(road.point_count - 1) == trail.stops[trail.next_stop()],
+					"Movement ends at the next pin without a jump")
+				var next_id: String = run.data.journey.route[i+1]
+				if Journey.STATIONS.has(next_id):
+					expect(atlas.destination == Journey.STATIONS[next_id][0], "Confirm describes the next stop " + next_id)
+		if Journey.at_fork(i, run.data.journey):
+			var destination: String = Journey.roads(run.data.journey, Journey.chapter_index(i, run.data.journey))[1]
 			var original: Array = run.data.journey.route.duplicate()
 			var transaction: int = run.data.transaction
 			press_named(game.modal_layer, "MapOption_" + destination)
@@ -348,17 +381,17 @@ func check_playable_route(game: Node) -> void:
 			if not press_named(game.modal_layer, "Pin_" + destination):
 				return
 			expect(Journey.node_id(run.data) == destination, "The selected branch becomes the next encounter.")
-		elif i < Journey.STOPS - 1:
+		elif i < total - 1:
 			if not press_named(game.modal_layer, "MapConfirm"):
 				return
-			if i % 4 == 3:
+			if Journey.crosses_chapter(i, run.data.journey):
 				var next_map = game.modal_layer.get_node("RouteMap")
-				expect(next_map.chapter == Journey.chapter_index(i+1) and next_map.local_step == 0, "Next district opens in order.")
+				expect(next_map.chapter == Journey.chapter_index(i+1, run.data.journey) and next_map.local_step == 0, "Next district opens in order.")
 				press_named(game.modal_layer, "ReturnToStop")
-		if i < Journey.STOPS-1:
-			expect(Journey.encounter(run.data).scene == Journey.scene_path(i+1), "Encounter scene follows the active chapter.")
-	expect(battle_count > 0 and boss_count == 4 and run.data.status == "won" and run.data.journey.history.size() == Journey.STOPS,
-		"All fourteen stops can complete through the game's normal entry points.")
+		if i < total-1:
+			expect(Journey.encounter(run.data).scene == Journey.scene_path(i+1, run.data.journey), "Encounter scene follows the active chapter.")
+	expect(battle_count > 0 and boss_count == 4 and run.data.status == "won" and run.data.journey.history.size() == total,
+		"All %d stops can complete through the game's normal entry points." % total)
 
 func check_good_ending(run: RefCounted) -> void:
 	expect(run.data.journey.ending == "dawn" and Journey.good_ending_ready(run.data) and Journey.evidence(run.data).size() == 3,
@@ -381,6 +414,8 @@ func execute() -> void:
 	game.run.save_path = save_path
 	game.chosen_seed = str(seed_for("elite", 2))
 	check_playable_route(game)
+	check_good_ending(game.run)
+	check_playable_route(game, true)
 	check_good_ending(game.run)
 	game.queue_free()
 	await process_frame

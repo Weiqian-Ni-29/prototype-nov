@@ -64,7 +64,7 @@ func check_saved_story_migration(run: RefCounted) -> void:
 	expect(Journey.encounter(continued.data).scene == Journey.scene_path(0), "Resuming opens the first district")
 
 # Resolve real battle state deterministically; these are story-flow tests, not balance tests.
-func reach_stop(side_choices: Array, beacon_result: String = "victory", stop: int = 13,
+func reach_stop(side_choices: Array, beacon_result: String = "victory", stop: int = Journey.STOPS - 1,
 		map_id: String = Journey.DEFAULT_MAP, branch: int = -1) -> RefCounted:
 	var run := Run.new()
 	run.save_path = "user://harvest-route-test-%d.json" % OS.get_process_id()
@@ -101,11 +101,11 @@ func reach_stop(side_choices: Array, beacon_result: String = "victory", stop: in
 func check_all_map_routes() -> void:
 	for map_id in Journey.MAPS.keys() + [Journey.DEFAULT_MAP]:
 		for branch in 2:
-			var run := reach_stop([0, 0, 0], "victory", 13, map_id, branch)
+			var run := reach_stop([0, 0, 0], "victory", Journey.STOPS - 1, map_id, branch)
 			for chapter in Journey.CHAPTERS.size():
 				var expected: String = Journey.roads(run.data.journey, chapter)[branch]
-				expect(run.data.journey.route[chapter * 4 + 1] == expected, "Recorded stop " + expected)
-			expect(Journey.choose(run, 13, 2).ok and run.load_game().ok and run.data.journey.ending == "dawn",
+				expect(run.data.journey.route[chapter * Journey.CHAPTER_LENGTH + 1] == expected, "Recorded stop " + expected)
+			expect(Journey.choose(run, Journey.STOPS - 1, 2).ok and run.load_game().ok and run.data.journey.ending == "dawn",
 				"All maps preserve the full beacon thread and dawn ending: " + map_id)
 
 func check_endings_and_gates() -> void:
@@ -113,18 +113,18 @@ func check_endings_and_gates() -> void:
 		var run := reach_stop([1, 1, 1])
 		expect(not Journey.good_ending_ready(run.data) and Journey.encounter(run.data).choices[2].disabled,
 			"Skipping the girl leaves the beacon ending visibly unavailable")
-		expect(not Journey.choose(run, 13, 2).ok and Journey.current(run.data).is_empty(), "The model also rejects a locked ending")
+		expect(not Journey.choose(run, Journey.STOPS - 1, 2).ok and Journey.current(run.data).is_empty(), "The model also rejects a locked ending")
 		var file: String = run.save_path
 		run.save_path += "/missing"
-		expect(not Journey.choose(run, 13, ending).ok and run.data.status == "exploring" and run.data.journey.ending == "",
+		expect(not Journey.choose(run, Journey.STOPS - 1, ending).ok and run.data.status == "exploring" and run.data.journey.ending == "",
 			"Failed ending save rolls back both the choice and won status")
 		run.save_path = file
-		expect(Journey.choose(run, 13, ending).ok and run.data.status == "won" and Journey.valid(run.data), "Both ordinary endings are reachable")
+		expect(Journey.choose(run, Journey.STOPS - 1, ending).ok and run.data.status == "won" and Journey.valid(run.data), "Both ordinary endings are reachable")
 		expect(run.load_game().ok and Story.new(run).main_ending().title == ["明天照常", "余夜"][ending], "Ordinary ending survives reload")
 		remove_test_save(file)
 	var retreat := reach_stop([0, 0, 0], "retreat")
 	expect(retreat.data.journey.side.lamp and retreat.data.journey.side.berth and not retreat.data.journey.side.reply
-		and not Journey.choose(retreat, 13, 2).ok, "Retreat preserves earlier keepsakes but earns no reply")
+		and not Journey.choose(retreat, Journey.STOPS - 1, 2).ok, "Retreat preserves earlier keepsakes but earns no reply")
 	retreat.data.journey.side.reply = true
 	expect(not Journey.valid(retreat.data), "A forged reply without beacon victory is rejected")
 	remove_test_save(retreat.save_path)
@@ -143,7 +143,7 @@ func check_chosen_endings_with_full_side_route() -> void:
 	var scenes: Array[String] = []
 	for choice in [0, 1, 2]:
 		run.data = before.duplicate(true)
-		expect(Journey.choose(run, 13, choice).ok and run.load_game().ok,
+		expect(Journey.choose(run, Journey.STOPS - 1, choice).ok and run.load_game().ok,
 			"Every final choice remains available with all three keepsakes")
 		var ending := Story.new(run).main_ending()
 		expect(ending.title == ["明天照常", "余夜", "天亮以后"][choice],
@@ -157,8 +157,8 @@ func check_chosen_endings_with_full_side_route() -> void:
 	remove_test_save(run.save_path)
 
 func check_failed_journey_endings() -> void:
-	var run := reach_stop([1, 1, 1], "victory", 2)
-	expect(Journey.choose(run, 2, 0).ok, "The defeat test enters the first chapter boss")
+	var run := reach_stop([1, 1, 1], "victory", 3)
+	expect(Journey.choose(run, 3, 0).ok, "The defeat test enters the first chapter boss")
 	var battle = preload("res://scripts/domain/chess_battle.gd").new()
 	expect(battle.begin(run, run.data.pending_battle, run.card_deck()).ok, "The actual boss battle starts")
 	battle.commanders[0].hp = 0

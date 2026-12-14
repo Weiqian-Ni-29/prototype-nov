@@ -23,7 +23,9 @@ Source pages: [Adventurers](https://kaylousberg.itch.io/kaykit-adventurers), [An
 
 ## Card and story art refresh
 
-The four chapter paintings, cover, shutters, compass board, six walking frames, four battle poses, painted titles and ink swatches are original ImageGen artwork. [Generation prompts](atlas/prompts.json) accompany the PNGs. The chapter paintings illustrate encounters. The earlier [single-map paintings](story/map-prompts.json) remain in the source tree.
+The four chapter paintings, cover, shutters, compass board, six walking frames, four battle poses, painted titles and ink swatches are original ImageGen artwork. [Generation prompts](atlas/prompts.json) accompany the PNGs. The chapter paintings illustrate encounters and provide the distant scenery and local palette for the 3D maps. The earlier [single-map paintings](story/map-prompts.json) remain in the source tree.
+
+The 33 new Sculta meshes for the four extended districts are original geometry. [atlas_sculta.mjs](../../tools/atlas_sculta.mjs) defines the buildings, mechanical parts, vehicles and bridges. [atlas_diorama.gd](../scripts/presentation/atlas_diorama.gd) assembles and animates each district.
 
 The interactive maps and battle boards use original meshes in [sculta](sculta/). The [build scripts and asset notes](../../docs/sculta.md) describe how Sculta 0.4.6 generates meshes and instance transforms, how the animation tracks are packed into GLB, and how the game projects route controls and tiles. The game loads those assets directly.
 

@@ -70,10 +70,10 @@ func cue(kind: String, at: Vector2, db: float, pitch: float = 1.0) -> void:
 	voice.play()
 
 func vent_point() -> Vector2:
-	return Vector2(765,524) if diorama and chapter == 1 else VENTS[chapter]
+	return VENTS[chapter]
 
 func bell_point() -> Vector2:
-	return Vector2(1339,202) if diorama and chapter == 3 else BELLS[chapter]
+	return BELLS[chapter]
 
 func release_steam() -> void:
 	steam = 1.65
@@ -142,7 +142,7 @@ func _draw() -> void:
 		draw_circle(vent + up, (4 + phase * 19) * (1 + steam * 0.36), Color("f2ecda", opacity), true, -1, true)
 
 func _tide() -> void:
-	for i in (0 if diorama else 42):
+	for i in 42:
 		var p := fposmod(time * 0.45 + i * 0.157, 1.0)
 		var at := Vector2(622 + 83 * sin(i * 99.0), 864 + 33 * cos(i * 87.0))
 		if i % 2 == 0:

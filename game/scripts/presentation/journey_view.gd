@@ -29,12 +29,13 @@ func setup(game: Node) -> void:
 	if finished:
 		illustration.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	else:
-		var chapter := Journey.chapter_index(step)
-		var branch := 0 if chapter == 3 else Journey.roads(journey,chapter).find(journey.route[chapter*4+1])
-		var focus := Trail.landmark(chapter, step % 4, branch)
-		var zoom: float = [1.0, 1.48, 1.30, 1.54][step % 4]
-		if chapter == 3:
-			zoom = 1.28 if step == 12 else 1.58
+		var chapter := Journey.chapter_index(step, journey)
+		var width := Journey.span(journey)
+		var stage := step % width
+		var branch := 0 if chapter == 3 else Journey.roads(journey, chapter).find(journey.route[chapter * width + 1])
+		var focus := Trail.landmark(chapter, stage, branch, width == Journey.CHAPTER_LENGTH)
+		var zoom := 1.0 if stage == 0 else 1.30 if Journey.BOSSES.has(Journey.node_id(run.data)) else 1.54
+
 		illustration.size = illustration.texture.get_size()
 		var frame := _frame_landmark.bind(illustration, focus, zoom)
 		resized.connect(frame)
@@ -70,7 +71,7 @@ func setup(game: Node) -> void:
 		avatar.material = paint
 		avatar.resized.connect(func(): paint.set_shader_parameter("portrait_height",avatar.size.y))
 		add_child(avatar)
-		var left := 0.58 if step in [6,7,12] else 0.035
+		var left := 0.58 if Journey.node_id(run.data) in ["hospital", "girl_berth", Journey.FINAL] else 0.035
 		game._story_region(avatar, left, 0.115, left + 0.381, 0.72)
 
 	var layout := VBoxContainer.new()
@@ -83,8 +84,8 @@ func setup(game: Node) -> void:
 	top.add_theme_constant_override("separation", 16)
 	layout.add_child(top)
 	var status := _panel(game, top)
-	var progress_text := "远征记录" if finished else "第 %d / %d 段" % [step + 1, Journey.STOPS]
-	progress_text = Journey.district(step).name + "  ·  " + progress_text
+	var progress_text := "远征记录" if finished else "第 %d / %d 段" % [step + 1, journey.route.size()]
+	progress_text = Journey.district(step, journey).name + "  ·  " + progress_text
 	var progress: Label = _line(game, status, progress_text, 23, Color("ffe1a0"))
 	progress.name = "JourneyProgress"
 	progress.theme_type_variation = &"BrushHeading"
@@ -171,7 +172,7 @@ func setup(game: Node) -> void:
 		if entry.settled:
 			_line(game, actions, entry.text, 19, game.ink)
 			_line(game, actions, settlement(entry), 16, game.gold)
-			var way := "选择下一站" if Journey.at_fork(step) else "前往下一章" if step % 4 == 3 else "继续前进"
+			var way := "选择下一站" if Journey.at_fork(step, journey) else "前往下一章" if Journey.crosses_chapter(step, journey) else "继续前进"
 			var advance: Button = game._button(actions, way + "  →", game._route_map)
 			advance.name = "JourneyAdvance"
 			advance.custom_minimum_size.y = 54

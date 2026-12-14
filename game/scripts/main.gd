@@ -427,7 +427,7 @@ func _journey_history() -> void:
 	var box := _modal("旅途记录", 740, 610)
 	var list := _scroll_content(box)
 	var journey: Dictionary = run.data.journey
-	_text(list, "当前章节 · " + Journey.district(int(journey.step)).name, 21, gold)
+	_text(list, "当前章节 · " + Journey.district(int(journey.step), journey).name, 21, gold)
 	for clue in Journey.evidence(run.data):
 		_text(list, clue[0], 20, gold)
 		_text(list, clue[1], 17)

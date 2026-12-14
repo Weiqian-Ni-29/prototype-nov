@@ -615,13 +615,17 @@ func capture_maps() -> void:
 	for chapter in 4:
 		game.run.new_run(41, "wayfarer", true)
 		var journey: Dictionary = game.run.data.journey
-		journey.step = chapter*4
+		journey.step = chapter * Journey.CHAPTER_LENGTH
 		journey.history.resize(journey.step+1)
 		journey.history[journey.step] = {"settled":true}
 		game._route_map()
 		var atlas = game.modal_layer.get_node("RouteMap")
 		await process_frame
 		expect(atlas.chapter == chapter, "Atlas matches journey chapter")
+		expect(atlas.trail.stops.size() == (4 if chapter == 3 else 7), "Two more modeled landings in each district")
+		var monument: String = ["whale_lock", "lung_garden", "city_weighbeam", "astral_calendar"][chapter]
+		expect(atlas.diorama.space.has_node(monument) and atlas.diorama.painting.resource_path == Journey.scene_path(journey.step),
+			"Landmark and painted scenery agree with the story at " + monument)
 		var caption := atlas.find_child("PaintedTitle",true,false) as TextureRect
 		expect(caption != null and caption.accessibility_name == atlas.district.name and caption.texture.region == Lettering.CHAPTER_ROWS[chapter],
 			"Each chapter displays its own painted wordmark")
@@ -673,9 +677,9 @@ func capture_maps() -> void:
 				"Story headings and live dialogue use their respective brush and writing fonts")
 		game._close_modal()
 	var route: Dictionary = game.run.data.journey
-	route.step = 11
-	route.history.resize(12)
-	route.history[11] = {"settled":true}
+	route.step = 3 * Journey.CHAPTER_LENGTH - 1
+	route.history.resize(route.step + 1)
+	route.history[route.step] = {"settled":true}
 	game._route_map()
 	var exit_map = game.modal_layer.get_node("RouteMap")
 	await process_frame
@@ -684,7 +688,7 @@ func capture_maps() -> void:
 	while game.stage_transition and Time.get_ticks_msec() < deadline:
 		await process_frame
 	var arrival = game.modal_layer.get_node_or_null("RouteMap")
-	expect(arrival != null and arrival.chapter == 3 and route.step == 12 and not game.stage_transition,
+	expect(arrival != null and arrival.chapter == 3 and route.step == 3 * Journey.CHAPTER_LENGTH and not game.stage_transition,
 		"The shutters reopen on the next district and release the input lock")
 	if arrival != null:
 		await capture("atlas-next-chapter")
@@ -704,7 +708,7 @@ func capture_harvest() -> void:
 	game._start_new()
 	game.set_process(false)
 	var run = game.run
-	for id in ["gate", "hospital", "council", Journey.FINAL, "valley", "ridge", "camp", "girl_lamp", "girl_berth", "girl_reply", "clock_core"]:
+	for id in run.data.journey.route:
 		run.data.journey.step = run.data.journey.route.find(id)
 		game._refresh()
 		await capture("harvest-" + id)

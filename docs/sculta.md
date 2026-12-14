@@ -1,6 +1,6 @@
 # 《明日欠收》的立体场景
 
-交互地图采用 37° 正交斜俯视。点「全景」可以看整章，拖动或用方向键平移，滚轮缩放，空格回到邮差身边。点击冒汽的齿轮或发光的钟塔会触发局部声效。剧情按原有十四段旅途推进，到站后仍用手绘插画讲故事。
+交互地图采用 37° 正交斜俯视。点「全景」可以看整章，拖动或用方向键平移，滚轮缩放，空格回到邮差身边。点击冒汽的齿轮或发光的钟塔会触发局部声效。新远征有 22 关，已有 14 关存档继续原路线。两条路线共用四幅场景原画和地标模型。
 
 ## 重建模型
 
@@ -15,6 +15,7 @@ git -C .local-tools/sculta checkout --detach ad920b892b0e4db71b7876c4367418a1d02
 
 ```powershell
 node tools/build_sculta.mjs
+node tools/atlas_sculta.mjs
 node tools/animate_sculta.mjs
 godot_console --headless --path game --import
 ```
@@ -23,7 +24,21 @@ godot_console --headless --path game --import
 - [sculta_mesh.mjs](../tools/sculta_mesh.mjs) 通过上游 `exportMesh` 编译模型，逐件核对封闭性，再把同种表面合并。颜色保存在顶点上，漆面、金属和灯光共用三种材质。中间部件及可单独查看的 `.sculta` 文件保存在 `test-results/sculta/`。
 - [animate_sculta.mjs](../tools/animate_sculta.mjs) 用 Sculta 的 `inst` 生成每个关节在 17 个采样时刻的局部姿势。根据[上游格式说明](https://github.com/wrong-nebula/sculta/blob/ad920b892b0e4db71b7876c4367418a1d02ffeca/docs/reference/language-and-formats.md#L198)，Sculta 不会直接导出动画时间轴。脚本读取实例位移与四元数，组装父子关系、共享网格和 glTF 动画轨道。改动刚体铰链时要同时检查部件原点和关节偏移。
 - 九类角色各有 `idle`、`walk`、`strike`、`hurt` 四段动作。帆船、齿轮、天平、钟针和盖章机各有一段循环动作。海水、瀑布、熔岩、云层和降水由 Godot 材质和天气层驱动。
-- 行旅版增加八个模型。滑翼 `skiff` 用 `glide` 控制左右翼。牌匣由 `dispenser` 和带 `feed` 动作的棘轮组成。铜边牌 `folio` 有 `deal`、`spread` 和 `unseal` 三段翻转。其余四件是角饰、链条与冷暖两款灯柱。生成时先构建所有零件，随后打包动画，共得到 49 个 GLB。
+- 行旅版增加八个模型。滑翼 `skiff` 用 `glide` 控制左右翼。牌匣由 `dispenser` 和带 `feed` 动作的棘轮组成。铜边牌 `folio` 有 `deal`、`spread` 和 `unseal` 三段翻转。其余四件是角饰、链条与冷暖两款灯柱。连同初版模型共 49 个 GLB。
+- [atlas_sculta.mjs](../tools/atlas_sculta.mjs) 与主脚本共用 [sculta_shapes.mjs](../tools/sculta_shapes.mjs) 里的基础形体，另建 33 个 GLB，合计 82 个。可在脚本后加模型名做局部重建，如 `node tools/atlas_sculta.mjs whale_lock hull_market`。模型原点与朝向应与地图中的落脚点、转轴或缆索对齐。
+
+## 从原画到场景
+
+四幅 [章节原画](../game/assets/atlas/) 用于对话和地图远景。地图的坐标范围为 1672 × 941，每米 48 像素。地面材质和 [atlas_wash.gdshader](../game/scripts/presentation/atlas_wash.gdshader) 使用同一正交投影。地标从画里取局部色调，前景主体和道路使用实体网格。滚轮缩放、拖动时，模型、插画和站牌随同一台相机移动。
+
+| 章节 | 实体结构 | 运动 |
+| --- | --- | --- |
+| 退潮船坞 | 铆钉鲸口闸、配重与齿列、船壳夜市、泵房、绞盘、锚链 | 水面反光、转轮、帆船 |
+| 悬瀑疗城 | 两座穹顶、肋架与铜管、棕榈藤蔓、山亭和悬索桥 | 两辆缆车沿不同缆索往返，瀑布水雾叠在远崖前 |
+| 悬秤矿都 | 环形柱廊、房屋与金锭秤盘、天车、拱顶炉房、钢轨 | 天平摆动，矿车沿可见的轨道行驶 |
+| 云上钟心 | 红印、铆接支架、星纹黄铜环、金属栏杆和云桥 | 压印机构、星盘和长短针分别运动 |
+
+模型由 Sculta 生成，缆车、列车、秤梁、盖章和星盘的运动由 Godot 按场景时间或路线弧长更新。开启「减少动效」会固定这些机关的姿态。
 
 ## 对齐、播放与验证
 

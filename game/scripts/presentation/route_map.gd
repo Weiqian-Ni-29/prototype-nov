@@ -18,6 +18,7 @@ var departure: bool
 var step := 0
 var chapter: int
 var local_step: int
+var chapter_size: int
 var district: Dictionary
 var following := false
 var can_go := false
@@ -50,18 +51,20 @@ func setup(host: Node, intro: bool) -> void:
 	clip_contents = true
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_default_cursor_shape = Control.CURSOR_DRAG
-	var journey: Dictionary = game.run.data.get("journey", {})
+	var journey: Dictionary = {} if departure else game.run.data.journey
+	var width := Journey.span(journey)
 	step = 0 if departure else int(journey.step)
-	chapter = Journey.chapter_index(step)
-	local_step = step % 4
-	district = Journey.district(step)
+	chapter = Journey.chapter_index(step, journey)
+	local_step = step % width
+	chapter_size = width - 2 if chapter == 3 else width
+	district = Journey.district(step, journey)
 	can_go = not departure and Journey.can_advance(game.run.data, step)
-	choosing = can_go and Journey.at_fork(step)
-	next_chapter = can_go and local_step == 3
+	choosing = can_go and Journey.at_fork(step, journey)
+	next_chapter = can_go and Journey.crosses_chapter(step, journey)
 	var branch := 0
 	if chapter < 3:
 		options = district.roads if departure else Journey.roads(journey, chapter)
-		branch = 0 if departure else maxi(0, options.find(journey.route[chapter*4+1]))
+		branch = 0 if departure else maxi(0, options.find(journey.route[chapter*width+1]))
 		selected = options[branch]
 	diorama = Diorama.new()
 	add_child(diorama)
@@ -77,7 +80,7 @@ func setup(host: Node, intro: bool) -> void:
 	trail = Trail.new()
 	trail.z_index = 1
 	world.add_child(trail)
-	trail.setup(chapter, local_step, branch, weather, game.reduce_chess_movement)
+	trail.setup(chapter, local_step, branch, weather, game.reduce_chess_movement, width == Journey.CHAPTER_LENGTH)
 	diorama.setup(chapter, trail, weather, game.reduce_chess_movement)
 	var profile: Dictionary = game.departure_draft if departure else game.run.data.get("traveler",{})
 	diorama.dress(diorama.walker,int(profile.get("coat",0)))
@@ -90,7 +93,7 @@ func setup(host: Node, intro: bool) -> void:
 	else:
 		destination = _stop_title(trail.current_point)
 		if can_go:
-			destination = Journey.district(step+1).name if next_chapter else _stop_title(trail.current_point+1 if local_step != 1 or chapter == 3 else 3)
+			destination = Journey.district(step + 1, journey).name if next_chapter else _stop_title(trail.next_stop())
 		var arriving: bool = local_step == 0 and step > 0 and Journey.current(game.run.data).is_empty() and game.run.data.status == "exploring"
 		if departure:
 			confirm.text = "出发  →"
@@ -111,10 +114,16 @@ func setup(host: Node, intro: bool) -> void:
 
 func _stop_title(index: int) -> String:
 	if chapter == 3:
-		return district.landmarks[index]
+		if trail.extended and index < 2:
+			return Journey.STATIONS[Journey.EXTRA[3][index]][0]
+		return district.landmarks[index - 2 if trail.extended else index]
 	if index == 1 or index == 2:
-		return Journey.STATIONS[options[index-1]][0]
-	return district.landmarks[0 if index == 0 else index-2]
+		return Journey.STATIONS[options[index - 1]][0]
+	if trail.extended and index in [3, 5]:
+		return Journey.STATIONS[Journey.EXTRA[chapter][0 if index == 3 else 1]][0]
+	if index == 0:
+		return district.landmarks[0]
+	return district.landmarks[2 if index == trail.stops.size() - 1 else 1]
 
 func _shade() -> void:
 	var pane := TextureRect.new()
@@ -151,7 +160,7 @@ func _header() -> void:
 	title.position = Vector2(54,30)
 	title.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(title)
-	var caption := "%s     /     %s     ·     %02d   —   %02d" % [district.chapter, district.sky, local_step+1, 2 if chapter == 3 else 4]
+	var caption := "%s     /     %s     ·     %02d   —   %02d" % [district.chapter, district.sky, local_step+1, chapter_size]
 	_label(title,caption,17,GOLD)
 	Lettering.title(title, district.name, chapter)
 	var tools := HBoxContainer.new()
@@ -206,7 +215,7 @@ func _make_pins() -> void:
 		if chapter < 3 and local_step > 0 and i in [1,2] and i != trail.chosen+1:
 			continue
 		var enabled := choosing and i in [1,2]
-		var next_index := 3 if local_step == 1 and chapter != 3 else trail.current_point+1
+		var next_index := trail.next_stop()
 		var next := can_go and not choosing and not next_chapter and i == next_index
 		var current := i == trail.current_point
 		var lead := "●  " if current else "◆  " if enabled or next else ""
@@ -222,7 +231,7 @@ func _make_pins() -> void:
 		if not (enabled or next or current):
 			pin.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			pin.focus_mode = Control.FOCUS_NONE
-			pin.modulate.a = 0.85
+			pin.modulate.a = 0.94
 		if enabled:
 			pin.tooltip_text = Journey.SIGNPOSTS[Journey.STATIONS[options[i-1]][1]] + " · 点击动身"
 		pin.size = pin.get_combined_minimum_size()
@@ -299,7 +308,8 @@ func _transform_chart() -> void:
 	for i in pins:
 		var pin: Button = pins[i]
 		var point := world.position + trail.stops[i]*zoom
-		var y := 31.0 if i == trail.current_point else -64.0
+		var bottom_label: bool = i == trail.current_point or (chapter == 3 and i == trail.stops.size() - 1)
+		var y := 31.0 if bottom_label else -64.0
 		if point.y + y > size.y-162:
 			y = -(Trail.HEIGHT * zoom + 55.0) if i == trail.current_point else -66.0
 		if point.y+y < 105:

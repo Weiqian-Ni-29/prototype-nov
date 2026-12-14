@@ -601,7 +601,7 @@ func boss_known() -> bool:
 
 func exploration_percent() -> int:
 	if data.has("journey"):
-		return 100 if data.status == "won" else floori(100.0 * int(data.journey.step) / (Journey.STOPS - 1))
+		return 100 if data.status == "won" else floori(100.0 * int(data.journey.step) / (data.journey.route.size() - 1))
 	return floori(100.0 * data.explored.size() / maxi(1, data.tiles.size()))
 
 func _map_action(id: String) -> Dictionary:

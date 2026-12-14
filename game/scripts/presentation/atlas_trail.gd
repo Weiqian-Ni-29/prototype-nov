@@ -30,6 +30,38 @@ const ROUTES := [
 	],
 	[[346,684, 528,668, 678,649, 811,615, 970,530, 1171,480, 1273,458, 1329,417, 1339,374]]
 ]
+# The four original maps retain their exact approach and exit curves on old saves.
+# On longer journeys each fork meets at a working station before the gate.
+const JUNCTIONS := [
+	[
+		[470,448, 611,442, 678,417, 725,443, 765,544, 865,604],
+		[702,708, 785,695, 815,652, 865,604],
+		[865,604, 961,625, 1042,646, 1116,623, 1202,605],
+		[1202,605, 1291,594, 1328,645, 1394,664],
+		[1394,664, 1483,653, 1508,594, 1560,555],
+	],
+	[
+		[1186,279, 1070,306, 991,364, 904,393, 777,425],
+		[984,680, 890,648, 836,586, 782,552, 750,500, 777,425],
+		[777,425, 692,410, 633,409, 575,418, 524,404],
+		[524,404, 434,429, 347,476, 365,521, 318,571],
+		[318,571, 268,586, 244,652, 192,710],
+	],
+	[
+		[561,364, 704,345, 760,369, 788,464, 856,506],
+		[671,740, 759,696, 818,631, 793,563, 856,506],
+		[856,506, 951,479, 1027,506, 1110,518, 1199,518],
+		[1199,518, 1270,529, 1411,489, 1351,564, 1434,611, 1376,703],
+		[1376,703, 1446,732, 1510,673, 1559,612],
+	],
+	[
+		[117,820, 182,806, 210,743, 270,701, 346,684],
+		[346,684, 461,680, 555,662, 629,646, 719,635, 811,615],
+		[811,615, 890,575, 970,530, 1054,501, 1171,480, 1273,458, 1329,417, 1339,374],
+	],
+]
+var extended: bool
+var forked: bool
 var paths: Array[Curve2D] = []
 var stops: Array[Vector2] = []
 var local_step: int
@@ -57,20 +89,35 @@ var roam_end := 0.0
 var roam_length := 0.0
 var on_landing := true
 
-# Frame the buildings above the landing, using the same endpoints the courier visits.
-static func landmark(chapter: int, stage: int, branch: int) -> Vector2:
-	var roads: Array = ROUTES[chapter]
-	if stage == 0:
-		return Vector2(roads[0][0], roads[0][1] - 136)
-	var path: Array = roads[0 if chapter == 3 else [0, branch, 2 + branch, 4][stage]]
-	return Vector2(path[-2], path[-1] - (180 if stage == 2 else 116))
+static func roads(chapter: int, longer: bool) -> Array:
+	if not longer:
+		return ROUTES[chapter]
+	if chapter == 3:
+		return JUNCTIONS[3]
+	return ROUTES[chapter].slice(0, 2) + JUNCTIONS[chapter] + [ROUTES[chapter].back()]
 
-func setup(chapter: int, stage: int, branch: int, air: Node2D, quiet: bool) -> void:
+# Frame the actual illustration above each landing in the conversation view.
+static func landmark(chapter: int, stage: int, branch: int, longer: bool) -> Vector2:
+	var chart := roads(chapter, longer)
+	if stage == 0:
+		return Vector2(chart[0][0], chart[0][1] - 136)
+	if chapter == 3 and longer and stage == 2:
+		return Vector2(424, 389)
+	var index := stage - 1
+	if chapter < 3:
+		index = branch if stage == 1 else stage + 1
+	var path: Array = chart[index]
+	var gate := chapter < 3 and stage == (3 if longer else 2)
+	return Vector2(path[-2], path[-1] - (180 if gate else 116))
+
+func setup(chapter: int, stage: int, branch: int, air: Node2D, quiet: bool, longer: bool = true) -> void:
 	local_step = stage
 	chosen = branch
 	weather = air
 	reduced = quiet
-	for coords in ROUTES[chapter]:
+	forked = chapter < 3
+	extended = longer
+	for coords in roads(chapter, extended):
 		var points := PackedVector2Array()
 		for p in range(0, coords.size(), 2):
 			points.append(Vector2(coords[p], coords[p + 1]))
@@ -83,13 +130,17 @@ func setup(chapter: int, stage: int, branch: int, air: Node2D, quiet: bool) -> v
 			curve.add_point(points[i], -tangent * points[i].distance_to(before), tangent * points[i].distance_to(after))
 		paths.append(curve)
 	stops.append(paths[0].get_point_position(0))
-	if chapter == 3:
+	if forked:
 		stops.append(_end(0))
-		current_point = stage
-	else:
-		for i in [0, 1, 2, 4]:
+		stops.append(_end(1))
+		for i in range(3, paths.size() - 1):
 			stops.append(_end(i))
-		current_point = [0, 1 + branch, 3, 4][stage]
+		current_point = stage + 1 if stage >= 2 else stage * (1 + branch)
+	else:
+		for i in paths.size():
+			stops.append(_end(i))
+		current_point = stage
+
 	walker = stops[current_point]
 	goal = walker
 	facing = -1 if chapter == 1 else 1
@@ -99,7 +150,16 @@ func _end(path: int) -> Vector2:
 	return paths[path].get_point_position(paths[path].point_count - 1)
 
 func next_path() -> int:
-	return 0 if paths.size() == 1 else [maxi(0,focus_branch), 2+chosen, 4, 5][local_step]
+	if not forked:
+		return local_step
+	if local_step < 2:
+		return maxi(0, focus_branch) if local_step == 0 else 2 + chosen
+	return local_step + 2
+
+func next_stop() -> int:
+	if forked and local_step < 2:
+		return 1 + maxi(0, focus_branch) if local_step == 0 else 3
+	return current_point + 1
 
 func _process(delta: float) -> void:
 	time += delta
@@ -109,10 +169,10 @@ func _process(delta: float) -> void:
 	queue_redraw()
 
 func shown(index: int) -> bool:
-	if paths.size() == 1:
+	if not forked:
 		return true
-	if index == 5:
-		return local_step >= 3
+	if index == paths.size() - 1:
+		return current_point == stops.size() - 1
 	return local_step == 0 or index >= 4 or index % 2 == chosen
 
 func _near(where: Vector2) -> int:
@@ -183,12 +243,14 @@ func _draw() -> void:
 	for i in paths.size():
 		if not shown(i):
 			continue
-		var from_step: int = 0 if paths.size() == 1 else [0,0,1,1,2,3][i]
-		var on_path := i == next_path() and (focus_branch != -1 or local_step > 0 or paths.size() == 1)
+		var from_step := i
+		if forked:
+			from_step = floori(i / 2.0) if i < 4 else i - 2
+		var on_path := i == next_path() and (focus_branch != -1 or local_step > 0 or not forked)
 		var visited := from_step < local_step
 		_ribbon(i, visited, on_path and not visited)
 	for i in stops.size():
-		if paths.size() > 1 and local_step > 0 and i in [1,2] and i != chosen + 1:
+		if forked and local_step > 0 and i in [1,2] and i != chosen + 1:
 			continue
 		var p := stops[i]
 		var active := i == current_point
