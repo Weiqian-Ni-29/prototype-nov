@@ -23,6 +23,8 @@ Source pages: [Adventurers](https://kaylousberg.itch.io/kaykit-adventurers), [An
 
 ## Card and story art refresh
 
+The three [travel maps](story/map-prompts.json) were generated with the built-in ImageGen tool. Each painting is a separate unmarked district. The game draws the route, progress, station names and fork controls over the image at runtime.
+
 The new card faces in `ui/card-art/` and the repainted story scenes, portraits, expression sheets and card back were made with the built-in ImageGen tool. The original [Mend illustration](ui/item-icons/spell_mend.png) was the paint reference. The shared prompt asked for broad angular value masses, opaque gouache strokes, dry-brush grain, colored shadows, and concentrated accent light. Repaints used the existing assets to retain character identity, scene framing, alpha cutouts, and sprite positions. New spell and defense illustrations use each card's action as the subject and prioritize readability at thumbnail size.
 
 Godot and its components retain their notices in `licenses/`. Standard export templates are used. No editor, Blender, original download archive, access token or paid source pack is shipped.

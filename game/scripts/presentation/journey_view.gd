@@ -58,6 +58,7 @@ func setup(game: Node) -> void:
 	layout.add_child(top)
 	var status := _panel(game, top, Color("171e2bed"))
 	var progress_text := "远征记录" if finished else "第 %d / %d 段" % [step + 1, Journey.STOPS]
+	progress_text = Journey.MAPS[Journey.map_id(journey)].title + "  ·  " + progress_text
 	var progress: Label = _line(game, status, progress_text, 21, game.gold)
 	progress.name = "JourneyProgress"
 	progress.autowrap_mode = TextServer.AUTOWRAP_OFF
@@ -73,6 +74,7 @@ func setup(game: Node) -> void:
 		game._button(navigation, "卡组", game._deck_dialog)
 		game._button(navigation, "背包", game._inventory_dialog.bind("hero"))
 	game._button(navigation, "角色", game._show_character_codex)
+	game._button(navigation, "地图", game._route_map).name = "JourneyMap"
 	game._button(navigation, "旅途记录", game._journey_history)
 	game._button(navigation, "设置", game._settings_dialog)
 	game._button(navigation, "主菜单", game._to_menu)
@@ -90,6 +92,9 @@ func setup(game: Node) -> void:
 	story.get_parent().size_flags_stretch_ratio = 1.3
 	if not passage.speaker.is_empty():
 		_line(game, story, passage.speaker, 18, game.muted)
+	elif not finished and Journey.STATIONS.has(Journey.node_id(run.data)):
+		var station: Array = Journey.STATIONS[Journey.node_id(run.data)]
+		_line(game, story, station[0] + "  ·  " + Journey.SIGNPOSTS[station[1]], 18, game.muted)
 	_line(game, story, passage.title, 32, game.gold).name = "JourneyStoryTitle"
 	_line(game, story, passage.summary if finished else passage.text, 20, game.ink).name = "JourneyStoryBody"
 
@@ -126,7 +131,10 @@ func setup(game: Node) -> void:
 		if entry.settled:
 			_line(game, actions, entry.text, 19, game.ink)
 			_line(game, actions, settlement(entry), 16, game.gold)
-			game._button(actions, "继续前进", game._advance_journey.bind(step)).name = "JourneyAdvance"
+			if Journey.at_fork(step):
+				game._button(actions, "选择下一站  →", game._route_map).name = "JourneyAdvance"
+			else:
+				game._button(actions, "继续前进", game._advance_journey.bind(step)).name = "JourneyAdvance"
 		elif entry.kind == "shop":
 			_line(game, actions, "商贩打开货箱。", 19, game.ink)
 			game._button(actions, "进入商店", game._shop_dialog).name = "JourneyEnter"

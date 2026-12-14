@@ -22,6 +22,33 @@ const CHAPTERS = [
 	["ridge", "belltower", "quarry", "reedbed"],
 	["camp", "aqueduct", "breach", "burial_road"],
 ]
+const DEFAULT_MAP = "old_port"
+# Each pair sits between a witness and a gate. The other eleven stops are shared.
+const MAPS = {
+	"old_port": {"title": "砂港旧街", "hint": "穿过夜市，沿途多商店",
+		"roads": [["woods", "market"], ["dispensary", "belltower"], ["burial_road", "pawnshop"]]},
+	"tide": {"title": "潮汐水道", "hint": "随潮入港，沿途多休整",
+		"roads": [["ford", "boathouse"], ["reedbed", "salvage"], ["aqueduct", "moorings"]]},
+	"kiln": {"title": "赤炉高架", "hint": "翻越炉区，沿途多宝箱",
+		"roads": [["kiln", "coal_lift"], ["tram", "quarry"], ["breach", "foundry"]]},
+}
+# Map labels are place names; the story title and actual result stay hidden until arrival.
+const STATIONS = {
+	"woods": ["门牌巷", "event"], "market": ["夜灯市", "shop"],
+	"dispensary": ["旧药铺", "shop"], "belltower": ["听钟楼", "rest"],
+	"burial_road": ["退件路", "chest"], "pawnshop": ["过期当铺", "shop"],
+	"ford": ["无名渡口", "event"], "boathouse": ["船篷下", "rest"],
+	"reedbed": ["盐水走廊", "rest"], "salvage": ["打捞台", "chest"],
+	"aqueduct": ["告示渠", "shop"], "moorings": ["避风锚地", "rest"],
+	"kiln": ["封存窑", "chest"], "coal_lift": ["运煤梯", "elite"],
+	"tram": ["运矿车站", "shop"], "quarry": ["药箱库", "chest"],
+	"breach": ["欠条内库", "chest"], "foundry": ["铸印厂", "elite"],
+}
+const SIGNPOSTS = {
+	"event": "低、中赌注更易触发事件", "shop": "低、中赌注更易遇见商店",
+	"rest": "低赌注更易找到休整处", "chest": "各档赌注更易找到宝箱",
+	"elite": "高赌注更易遭遇精英",
+}
 const BOSSES = {"gate": "laoguan", "hospital": "doctor_su", "council": "councillor_wen", FINAL: "war_god"}
 const INTERLUDES = ["girl_lamp", "girl_berth", "girl_reply"]
 const SPEAKERS = {
@@ -36,6 +63,15 @@ const EVIDENCE = {
 	"reply": ["东岸回信", "三短，一长。那边问的不是姓名，是这里还有多少人。"],
 }
 const ENCOUNTERS = {
+	"market": ["赊一盏灯", "harvest_night", "摊主收下半张欠条，剪成一对灯花。‘一朵照路，一朵留给回来的人。’", ["替他剪灯花", "问一问灯价", "挑走最亮的灯"]],
+	"dispensary": ["迟到的药", "harvest_night", "药柜最底下一格标着‘昨日’。抽屉里，几张处方还带着病人的体温。", ["把抽屉推回去", "照方抓药", "取下整只药柜"]],
+	"pawnshop": ["取赎无期", "harvest_night", "有人当掉了明早第一缕光。掌柜每夜都把窗擦一遍，怕交货时落下灰。", ["递上抹布", "翻看当票", "撬开锁窗的钉子"]],
+	"boathouse": ["轮到你睡", "harvest_night", "船篷下吊着一排空网。守夜人打了个哈欠，把最干的那张让给你。", ["躺一会儿", "替他值一班", "查看水下的网"]],
+	"salvage": ["沉底的病历", "harvest_night", "吊钩拉起一箱浸透的病历。海水只洗掉了欠款，名字还在。", ["晾干纸页", "核对床号", "再放一次钩"]],
+	"moorings": ["逆风的锚", "harvest_night", "船都朝着岸，只有一条缆绳向海面绷紧。那头有人轻轻拉了两下。", ["在背风处等", "回拉两下", "解开缆绳"]],
+	"coal_lift": ["空车上行", "harvest_night", "升降梯里只有一双黑脚印。楼顶的巡查员还在清点人数。", ["等下一趟", "跟着脚印走", "直上巡查台"]],
+	"tram": ["末班之后", "harvest_night", "车站的小窗还开着。售票人把找零的钱一枚枚叠起来，数自己错过的日出。", ["扶住钱摞", "买一张站票", "跳上运矿车"]],
+	"foundry": ["还热的名字", "harvest_night", "每一枚新印都得先在水里冷透。有人把手伸进水里，捞自己的名字。", ["递上一把钳子", "翻查印模", "拉下停炉闸"]],
 	"valley": ["账上没有你", "harvest_night", "阿墨把账簿翻到空白页。你的手指却沾上了墨。‘别问他们把名字收去了哪里。’", ["沿墙根走", "跟着旧墨迹", "翻进封存室"]],
 	"kiln": ["明日的炉灰", "harvest_night", "炉子熄了二十七天，灰却还是热的。领炭的队伍没有尽头。", ["等队伍散去", "拾起封条", "打开炉门"]],
 	"ford": ["无名渡口", "harvest_night", "检票口挂着半只铃。没有名字的人，走过去时它也会响。", ["绕过检票口", "摸一摸铃", "涉水过闸"]],
@@ -72,20 +108,43 @@ static func evidence(data: Dictionary) -> Array:
 			found.append(EVIDENCE[key])
 	return found
 
-static func begin(run: RefCounted) -> void:
+static func map_id(journey: Dictionary) -> String:
+	return journey.get("map_id", DEFAULT_MAP)
+
+static func at_fork(step: int) -> bool:
+	return step in [0, 4, 8]
+
+static func chapter_index(step: int) -> int:
+	return floori(step / 4.0)
+
+static func can_advance(data: Dictionary, step: int) -> bool:
+	return data.status == "exploring" and step == int(data.journey.step) and step < STOPS - 1 \
+		and current(data).get("settled", false) and not data.has("pending_victory") and not data.has("pending_story_rewards")
+
+static func roads(journey: Dictionary, chapter: int) -> Array:
+	var pair: Array = MAPS[map_id(journey)].roads[chapter]
+	if not journey.has("map_id"):
+		# Replace the new stop with the legacy one without swapping the two pins.
+		var original: String = journey.route[chapter * 4 + 1]
+		if original not in pair:
+			return [pair[0], original] if pair[0] in CHAPTERS[chapter] else [original, pair[1]]
+	return pair
+
+static func begin(run: RefCounted, selected_map: String = DEFAULT_MAP) -> void:
+	assert(MAPS.has(selected_map))
 	var seed_key := str(int(run.data.seed))
 	var roller := _roller(seed_key, "route")
 	var route := []
 	for index in CHAPTERS.size():
 		var chapter: Array = CHAPTERS[index]
-		# Each act guarantees its witness; the second road still varies by seed.
+		# The seed marks a suggested road until the player confirms a destination.
 		route.append(chapter[0])
-		route.append(chapter[roller.randi_range(1, chapter.size() - 1)])
+		route.append(MAPS[selected_map].roads[index][roller.randi_range(0, 1)])
 		route.append(["gate", "hospital", "council"][index])
 		route.append(INTERLUDES[index])
 	route.append(FINAL)
 	route.append("clock_core")
-	run.data.journey = {"seed": seed_key, "route": route, "step": 0, "history": [],
+	run.data.journey = {"seed": seed_key, "map_id": selected_map, "route": route, "step": 0, "history": [],
 		"side": {"lamp": false, "berth": false, "reply": false}, "ending": ""}
 	run.data.pending_battle = {}
 	run.data.erase("pending_arrival")
@@ -117,7 +176,8 @@ static func encounter(data: Dictionary) -> Dictionary:
 	elif id == "girl_reply" and not data.journey.side.berth:
 		text = "小满望着海。灯与船还没备齐，零星闪光无法核成回信。桥下有人在剪断灯线。"
 	var speaker: Array = SPEAKERS.get(id, ["", ""])
-	return {"title": story[0], "scene": story[1], "text": text, "choices": choices,
+	var scene: String = "map_" + map_id(data.journey) if STATIONS.has(id) else story[1]
+	return {"title": story[0], "scene": scene, "text": text, "choices": choices,
 		"speaker": speaker[0], "portrait": speaker[1]}
 
 static func current(data: Dictionary) -> Dictionary:
@@ -138,7 +198,8 @@ static func choose(run: RefCounted, step: int, index: int) -> Dictionary:
 	var stakes: int = choice.stakes
 	var roller := _roller(data.journey.seed, "result:%d:%d" % [step, index])
 	var id := node_id(data)
-	var kind := "boss" if BOSSES.has(id) else "ending" if id == "clock_core" else "story" if id in INTERLUDES else _draw(stakes, roller)
+	var bias: String = STATIONS[id][1] if STATIONS.has(id) else ""
+	var kind := "boss" if BOSSES.has(id) else "ending" if id == "clock_core" else "story" if id in INTERLUDES else _draw(stakes, roller, bias)
 	if id == "girl_reply" and index == 0:
 		kind = "elite"
 	var entry := {"choice": index, "kind": kind, "settled": false, "text": "",
@@ -156,11 +217,18 @@ static func choose(run: RefCounted, step: int, index: int) -> Dictionary:
 			_resolve(run, kind, roller, stakes)
 	return _checkpoint(run, previous)
 
-static func advance(run: RefCounted, step: int) -> Dictionary:
+static func advance(run: RefCounted, step: int, destination: String = "") -> Dictionary:
 	var data: Dictionary = run.data
-	if data.status != "exploring" or step != int(data.journey.step) or step >= STOPS - 1 			or not current(data).get("settled", false) or data.has("pending_victory") or data.has("pending_story_rewards"):
+	if not can_advance(data, step):
 		return run.fail("请先结算这一段旅途。")
+	if at_fork(step):
+		if destination not in roads(data.journey, chapter_index(step)):
+			return run.fail("请在地图上选择一处可达的下一站。")
+	elif not destination.is_empty():
+		return run.fail("这里没有岔路。")
 	var previous := data.duplicate(true)
+	if not destination.is_empty():
+		data.journey.route[step + 1] = destination
 	data.journey.step = step + 1
 	return _checkpoint(run, previous)
 
@@ -267,6 +335,7 @@ static func _resolve_story(run: RefCounted, id: String, choice: int) -> void:
 static func valid(data: Dictionary) -> bool:
 	var journey: Variant = data.get("journey")
 	if not journey is Dictionary or not journey.get("seed") is String or not journey.seed.is_valid_int() \
+			or not MAPS.has(journey.get("map_id", DEFAULT_MAP)) \
 			or not journey.get("route") is Array or journey.route.size() != STOPS \
 			or not _integer(journey.get("step"), 0, STOPS - 1) or not journey.get("history") is Array \
 			or not journey.get("side") is Dictionary or journey.get("ending") not in ["", "renew", "silence", "dawn"]:
@@ -275,7 +344,10 @@ static func valid(data: Dictionary) -> bool:
 		if not journey.side.get(key) is bool:
 			return false
 	for i in CHAPTERS.size():
-		if journey.route[i * 4] != CHAPTERS[i][0] or journey.route[i * 4 + 1] not in CHAPTERS[i].slice(1) \
+		var allowed: Array = MAPS[map_id(journey)].roads[i]
+		if not journey.has("map_id"):
+			allowed = allowed + CHAPTERS[i].slice(1)
+		if journey.route[i * 4] != CHAPTERS[i][0] or journey.route[i * 4 + 1] not in allowed \
 				or journey.route[i * 4 + 2] != ["gate", "hospital", "council"][i] or journey.route[i * 4 + 3] != INTERLUDES[i]:
 			return false
 	if journey.route[12] != FINAL or journey.route[13] != "clock_core":
@@ -400,9 +472,12 @@ static func _grant_relic(run: RefCounted, source: String, offer: String) -> Stri
 static func _dismiss_intro(data: Dictionary, id: String) -> void:
 	data.relic_intros = data.relic_intros.filter(func(entry): return entry.id != id)
 
-static func _draw(stakes: int, roller: RandomNumberGenerator) -> String:
+static func _draw(stakes: int, roller: RandomNumberGenerator, bias: String = "") -> String:
 	var pool: Dictionary = POOLS[stakes]
-	var roll := roller.randi_range(1, 100)
+	# Extra weight only when that encounter is possible at the chosen stake.
+	var roll := roller.randi_range(1, 150 if pool.has(bias) else 100)
+	if roll > 100:
+		return bias
 	for kind in pool:
 		roll -= int(pool[kind])
 		if roll <= 0:

@@ -5,7 +5,7 @@ const Catalog = preload("res://scripts/domain/catalog.gd")
 const Journey = preload("res://scripts/domain/journey.gd")
 const Chess = preload("res://scripts/domain/chess_battle.gd")
 var game: Node
-var destination = "res://../test-results/harvest-visuals"
+var destination = ProjectSettings.globalize_path("res://../test-results/harvest-visuals").simplify_path()
 var checks = 0
 var failed = false
 
@@ -300,6 +300,10 @@ func execute() -> void:
 	var test_save = "user://visual-test-run-%d.json" % OS.get_process_id()
 	game.run.save_path = test_save
 	game.chosen_seed = "20261104"
+	if "--maps-only" in OS.get_cmdline_user_args():
+		await capture_maps()
+		finish(test_save)
+		return
 	if "--harvest-only" in OS.get_cmdline_user_args():
 		await capture_harvest()
 		finish(test_save)
@@ -322,6 +326,7 @@ func execute() -> void:
 	game._refresh()
 	await create_timer(1.0).timeout
 	await capture("01-menu")
+	await capture_maps()
 	game._begin_opening_story()
 	await capture("story-opening")
 	expect(story_page() == Vector2i(1, 1), "The opening fits on one screen")
@@ -459,6 +464,42 @@ func finish(test_save: String) -> void:
 			DirAccess.remove_absolute(test_save + suffix)
 	print("VISUAL FIXTURES: %d checks; failed=%s; captures=%s" % [checks, failed, ProjectSettings.globalize_path(destination)])
 	quit(1 if failed else 0)
+
+func capture_maps() -> void:
+	game._route_map(true)
+	var atlas = game.modal_layer.get_node("RouteMap")
+	for id in Journey.MAPS:
+		await process_frame
+		var choice = atlas.find_child("MapOption_" + id, true, false)
+		await click_at(choice.get_global_rect().get_center())
+		expect(atlas.selected == id, "Clicking a map previews " + id)
+		await capture("map-" + id)
+	game._close_modal()
+	game._start_new()
+	for chapter in 3:
+		var id: String = Journey.MAPS.keys()[chapter]
+		game.run.new_run(41, "wayfarer", true, id)
+		var journey: Dictionary = game.run.data.journey
+		journey.step = chapter * 4
+		journey.history.resize(journey.step + 1)
+		journey.history[journey.step] = {"settled": true}
+		game._route_map()
+		atlas = game.modal_layer.get_node("RouteMap")
+		for road in Journey.roads(journey, chapter):
+			var pin = atlas.find_child("Pin_" + road, true, false)
+			await click_at(pin.get_global_rect().get_center())
+			expect(atlas.selected == road, "Clicking a fork previews " + road)
+		await capture("fork-" + id)
+		for control in atlas.find_children("*", "Control", true, false):
+			if control is Label or control is Button:
+				expect(root.get_visible_rect().encloses(control.get_global_rect()), "Map control fits " + str(control.name))
+		game._close_modal()
+	game.run.new_run(41, "wayfarer", true, "kiln")
+	game.run.data.journey.step = 11
+	game._route_map()
+	await capture("map-progress")
+	game._close_modal()
+	game._show_opening(game.Screen.MENU)
 
 func capture_harvest() -> void:
 	game._close_modal()

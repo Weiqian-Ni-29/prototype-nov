@@ -25,7 +25,7 @@ const SPELL_RELICS = {"banked_ember_box": "ember_spell", "rime_thimble": "ice_sp
 	"herbal_case": "mend_spell"}
 var location_names: Dictionary = {}
 
-func new_run(seed_value: int, profession: String, use_journey: bool = false) -> void:
+func new_run(seed_value: int, profession: String, use_journey: bool = false, map_id: String = Journey.DEFAULT_MAP) -> void:
 	assert(Catalog.PROFESSIONS.has(profession))
 	prepared_relic = ""
 	var generated = Hex.generate(seed_value)
@@ -59,7 +59,7 @@ func new_run(seed_value: int, profession: String, use_journey: bool = false) -> 
 	Items.stock(data, false)
 	reveal(generated.start)
 	if use_journey:
-		Journey.begin(self)
+		Journey.begin(self, map_id)
 	note("砂港没有天亮。你背起拒收回执，沿灯路去钟心。")
 
 func migrate_to_journey() -> Dictionary:

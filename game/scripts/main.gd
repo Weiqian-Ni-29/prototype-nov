@@ -2,6 +2,7 @@ extends Node
 const Run = preload("res://scripts/domain/expedition.gd")
 const Journey = preload("res://scripts/domain/journey.gd")
 const JourneyView = preload("res://scripts/presentation/journey_view.gd")
+const RouteMap = preload("res://scripts/presentation/route_map.gd")
 const Catalog = preload("res://scripts/domain/catalog.gd")
 const Chess = preload("res://scripts/domain/chess_battle.gd")
 const Cards = preload("res://scripts/domain/card_catalog.gd")
@@ -42,6 +43,7 @@ var combat: RefCounted
 var chess_view: Control
 var selected_id = "hero"
 var chosen_seed = ""
+var chosen_map := Journey.DEFAULT_MAP
 var opening_seed = 20261104
 var screen_state = Screen.MENU
 var battle_timer = 0.0
@@ -140,6 +142,10 @@ func _button(parent: Node, text: String, callback: Callable, disabled: bool = fa
 func _shortcut_input(event: InputEvent) -> void:
 	if not event.is_action_pressed("ui_cancel"):
 		return
+	if modal_layer.has_node("RouteMap"):
+		get_viewport().set_input_as_handled()
+		_close_modal()
+		return
 	var codex = modal_layer.get_node_or_null("CharacterCodex")
 	if codex != null:
 		get_viewport().set_input_as_handled()
@@ -228,7 +234,7 @@ func _menu(screen: Vector2) -> void:
 	box.add_theme_constant_override("separation", 12)
 	ui.add_child(box)
 	_text(box, OpeningStory.TITLE, 54, ink)
-	var new_run = _button(box, "开始新远征  →", _begin_opening_story)
+	var new_run = _button(box, "开始新远征  →", _route_map.bind(true))
 	new_run.custom_minimum_size.y = 52
 	new_run.add_theme_stylebox_override("normal", _style(Color("49515f"), gold.darkened(0.2), 6))
 	if FileAccess.file_exists(run.save_path):
@@ -259,7 +265,16 @@ func _seed_dialog() -> void:
 		chosen_seed = field.text.strip_edges()
 		_close_modal())
 
-func _begin_opening_story() -> void:
+func _route_map(selecting_map: bool = false) -> void:
+	_close_modal()
+	ui.hide()
+	var atlas := RouteMap.new()
+	modal_layer.add_child(atlas)
+	atlas.setup(self, selecting_map)
+
+func _begin_opening_story(map_id: String = Journey.DEFAULT_MAP) -> void:
+	_close_modal()
+	chosen_map = map_id
 	story_history.clear()
 	_show_opening(Screen.OPENING_STORY)
 	opening_seed = randi() if chosen_seed.is_empty() else _seed_value()
@@ -282,7 +297,7 @@ func _start_new(use_journey: bool = true) -> void:
 	if not from_story:
 		story_history.clear()
 	var value = opening_seed if from_story else _seed_value()
-	run.new_run(value, "wayfarer", use_journey)
+	run.new_run(value, "wayfarer", use_journey, chosen_map if from_story else Journey.DEFAULT_MAP)
 	combat = null
 	selected_id = "hero"
 	screen_state = Screen.EXPEDITION
@@ -331,17 +346,19 @@ func _choose_journey(step: int, index: int) -> void:
 		return
 	_refresh()
 
-func _advance_journey(step: int) -> void:
-	var result := Journey.advance(run, step)
+func _advance_journey(step: int, destination: String = "") -> void:
+	var result := Journey.advance(run, step, destination)
 	if not result.ok:
 		_notice(result.message)
 		return
+	_close_modal()
 	_refresh()
 
 func _journey_history() -> void:
 	var box := _modal("旅途记录", 740, 610)
 	var list := _scroll_content(box)
 	var journey: Dictionary = run.data.journey
+	_text(list, "地图 · " + Journey.MAPS[Journey.map_id(journey)].title, 21, gold)
 	for clue in Journey.evidence(run.data):
 		_text(list, clue[0], 20, gold)
 		_text(list, clue[1], 17)
@@ -350,7 +367,9 @@ func _journey_history() -> void:
 	for index in journey.history.size():
 		var entry: Dictionary = journey.history[index]
 		var passage: Array = Journey.ENCOUNTERS[journey.route[index]]
-		_text(list, "第 %d 段 · %s" % [index + 1, passage[0]], 20, gold)
+		var station: Array = Journey.STATIONS.get(journey.route[index], [])
+		var place: String = station[0] + " · " if not station.is_empty() else ""
+		_text(list, "第 %d 段 · %s%s" % [index + 1, place, passage[0]], 20, gold)
 		_text(list, "%s · %s" % [passage[3][int(entry.choice)], Journey.LABELS[entry.kind]], 18)
 		if entry.settled:
 			_text(list, entry.text, 17)
@@ -1524,7 +1543,12 @@ func _to_menu() -> void:
 		_show_opening(Screen.MENU)
 
 func _guide() -> void:
-	_notice("旅途只有一个方向。每段选一个动作，低、中、高赌注表示可能得失的量级。选定后才揭晓遭遇，结算后继续前进。灯铢由全队共享。\n\n出战至少需要 %d 张牌，卡组总张数无上限。对战开局抽 3 张，之后每回合抽 1 张。全队每回合可移动或普攻一次，法力足够时可连续出牌。点「结束回合」交给敌方。近战普攻会受到反伤，远程普攻免反伤。伤害先扣护甲再扣生命。击倒目标且存活才能占格。保护我方主战者并击倒对方主战者即可获胜。" % Cards.MIN_DECK_SIZE)
+	var box := _modal("操作指南", 700, 500)
+	var content := _scroll_content(box)
+	_text(content, "出发前先选地图。第 1、5、9 段结算后，点「选择下一站」比较两条岔路。青色光环表示当前位置，金线是来路，虚线是前路。确认前往后不能折返。", 18)
+	_text(content, "低、中、高赌注表示可能得失的量级。站点提示能帮你判断哪种遭遇更常见，选定动作后才揭晓结果。灯铢由全队共享。", 18)
+	_text(content, "出战至少需要 %d 张牌，卡组总张数无上限。对战开局抽 3 张，之后每回合抽 1 张。全队每回合可移动或普攻一次，法力足够时可连续出牌。点「结束回合」交给敌方。近战普攻会受到反伤，远程普攻免反伤。伤害先扣护甲再扣生命。击倒目标且存活才能占格。保护我方主战者并击倒对方主战者即可获胜。" % Cards.MIN_DECK_SIZE, 18)
+	_button(box, "返回设置", _settings_dialog)
 
 func _settings_dialog() -> void:
 	var box = _modal("设置与操作", 650, 485)

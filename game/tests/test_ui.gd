@@ -746,6 +746,7 @@ func check_story_skip() -> void:
 	expect(game.screen_state == game.Screen.MENU and not game.modal_layer.has_node("StoryScreen")
 		and find_button(game.ui, "开始新远征") != null, "The house returns from the prologue to the main menu")
 	await click("开始新远征")
+	await click("确认地图")
 	expect(story_page() == Vector2i(1, 1) and dialogue_contains("砂港二十七天") and story_speaker() == "阿墨",
 		"New runs show only one illustrated opening page")
 	await click("出发")
@@ -766,6 +767,15 @@ func execute() -> void:
 	game._refresh()
 	expect(find_button(game.ui, "继续上次远征") == null, "A main menu with no save does not show a resume button")
 	await press("开始新远征")
+	expect(game.modal_layer.has_node("RouteMap") and not FileAccess.file_exists(test_save), "Viewing charts does not start or save a run")
+	await story_key(KEY_ESCAPE)
+	expect(game.modal_layer.get_child_count() == 0 and game.ui.visible, "Escape cancels map selection")
+	await click("开始新远征")
+	var water := game.modal_layer.find_child("MapOption_tide", true, false) as Button
+	expect(water != null, "The tidal route is available at departure")
+	if water:
+		await click_button(water)
+	await click("确认地图")
 	expect(story_page() == Vector2i(1, 1) and story_speaker() == "阿墨" and dialogue_contains("钟心"),
 		"The opening gives the goal on one page")
 	expect(story_owns_focus(), "Opening retains the story interface and focus")
@@ -776,6 +786,7 @@ func execute() -> void:
 		"The optional history shows the opening dialogue")
 	await click("关闭")
 	await click("出发")
+	expect(game.run.data.journey.map_id == "tide" and saved_run().journey.map_id == "tide", "Departure saves the selected map")
 	var deck: Array = game.run.card_deck()
 	var quantities := {}
 	for id in deck:

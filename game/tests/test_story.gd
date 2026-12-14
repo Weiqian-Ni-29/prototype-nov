@@ -34,6 +34,7 @@ func execute() -> void:
 	expect(narrative.main_ending().title == "余夜", "An archived victory without a chosen ending uses the quiet epilogue")
 	run.data.status = "exploring"
 	check_saved_story_migration(run)
+	check_all_map_routes()
 	check_endings_and_gates()
 	check_chosen_endings_with_full_side_route()
 	check_failed_journey_endings()
@@ -63,10 +64,11 @@ func check_saved_story_migration(run: RefCounted) -> void:
 	expect(Journey.encounter(continued.data).scene == "harvest_night", "Resuming opens the harbor ruins")
 
 # Resolve real battle state deterministically; these are story-flow tests, not balance tests.
-func reach_stop(side_choices: Array, beacon_result: String = "victory", stop: int = 13) -> RefCounted:
+func reach_stop(side_choices: Array, beacon_result: String = "victory", stop: int = 13,
+		map_id: String = Journey.DEFAULT_MAP, branch: int = -1) -> RefCounted:
 	var run := Run.new()
 	run.save_path = "user://harvest-route-test-%d.json" % OS.get_process_id()
-	run.new_run(41, "wayfarer", true)
+	run.new_run(41, "wayfarer", true, map_id)
 	while int(run.data.journey.step) < stop:
 		var step: int = int(run.data.journey.step)
 		var id := Journey.node_id(run.data)
@@ -87,8 +89,24 @@ func reach_stop(side_choices: Array, beacon_result: String = "victory", stop: in
 			Journey.close_shop(run)
 		run.data.erase("pending_story_rewards")
 		expect(Journey.valid(run.data), "Checkpoint validates: " + id)
-		expect(Journey.advance(run, step).ok, "Story route advances: " + id)
+		var destination: String = run.data.journey.route[step + 1] if Journey.at_fork(step) else ""
+		if Journey.at_fork(step) and branch >= 0:
+			destination = Journey.roads(run.data.journey, Journey.chapter_index(step))[branch]
+		var advanced := Journey.advance(run, step, destination)
+		expect(advanced.ok, "Story route advances: " + id)
+		if not advanced.ok:
+			break
 	return run
+
+func check_all_map_routes() -> void:
+	for map_id in Journey.MAPS:
+		for branch in 2:
+			var run := reach_stop([0, 0, 0], "victory", 13, map_id, branch)
+			for chapter in Journey.CHAPTERS.size():
+				var expected: String = Journey.MAPS[map_id].roads[chapter][branch]
+				expect(run.data.journey.route[chapter * 4 + 1] == expected, "Recorded stop " + expected)
+			expect(Journey.choose(run, 13, 2).ok and run.load_game().ok and run.data.journey.ending == "dawn",
+				"All maps preserve the full beacon thread and dawn ending: " + map_id)
 
 func check_endings_and_gates() -> void:
 	for ending in [0, 1]:
