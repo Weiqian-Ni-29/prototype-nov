@@ -87,7 +87,7 @@ static func art(parent: Node, entry: Dictionary, minimum: Vector2, full_portrait
 			texture = load(path) as Texture2D
 	var portrait: String = entry.get("portrait", "")
 	if portrait == "hero" and not full_portrait:
-		texture = PieceMotion.courier_pose(0)
+		texture = PieceMotion.courier_portrait()
 	elif not portrait.is_empty():
 		var path := "res://assets/portraits/%s.png" % portrait
 		if ResourceLoader.exists(path, "Texture2D"):

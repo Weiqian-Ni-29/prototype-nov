@@ -5,7 +5,7 @@ const Journey = preload("res://scripts/domain/journey.gd")
 const Trail = preload("res://scripts/presentation/atlas_trail.gd")
 const Weather = preload("res://scripts/presentation/atlas_weather.gd")
 const Shutter = preload("res://scripts/presentation/stage_shutter.gd")
-const Edge = preload("res://scripts/presentation/atlas_edge.gdshader")
+const Diorama = preload("res://scripts/presentation/atlas_diorama.gd")
 const Lettering = preload("res://scripts/presentation/lettering.gd")
 const PAPER := Color("fff2d6")
 const GOLD := Color("ffcf79")
@@ -26,7 +26,7 @@ var options: Array = []
 var selected := ""
 var choosing := false
 var world: Node2D
-var margins: TextureRect
+var diorama: Diorama
 var trail: Trail
 var weather: Weather
 var pins := {}
@@ -63,31 +63,22 @@ func setup(host: Node, intro: bool) -> void:
 		options = district.roads if departure else Journey.roads(journey, chapter)
 		branch = 0 if departure else maxi(0, options.find(journey.route[chapter*4+1]))
 		selected = options[branch]
-	margins = TextureRect.new()
-	margins.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	margins.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	margins.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-	margins.texture = load(Journey.scene_path(step))
-	var blur := ShaderMaterial.new()
-	blur.shader = Edge
-	margins.material = blur
-	add_child(margins)
-	margins.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	diorama = Diorama.new()
+	add_child(diorama)
+	diorama.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	world = Node2D.new()
 	world.name = "District"
 	world.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	add_child(world)
-	var painting := Sprite2D.new()
-	painting.centered = false
-	painting.texture = margins.texture
-	world.add_child(painting)
 	weather = Weather.new()
+	weather.diorama = true
 	world.add_child(weather)
 	weather.setup(chapter, game.reduce_chess_movement)
 	trail = Trail.new()
 	trail.z_index = 1
 	world.add_child(trail)
 	trail.setup(chapter, local_step, branch, weather, game.reduce_chess_movement)
+	diorama.setup(chapter, trail, weather, game.reduce_chess_movement)
 	_shade()
 	_header()
 	_footer()
@@ -297,11 +288,11 @@ func _zoom_at(point: Vector2, factor: float) -> void:
 	target_center = anchor - (point - size * 0.5) / target_zoom
 
 func _transform_chart() -> void:
-	var half := (size * 0.5 / zoom).min(EXTENT*0.5)
+	var half := _pan_limits(zoom)
 	center = center.clamp(half, EXTENT - half)
 	world.scale = Vector2.ONE * zoom
 	world.position = size * 0.5 - center * zoom
-	margins.visible = size.x > EXTENT.x*zoom or size.y > EXTENT.y*zoom
+	diorama.frame(center,zoom)
 	overview.text = "近看" if is_equal_approx(target_zoom,_min_zoom()) else "全景"
 	for i in pins:
 		var pin: Button = pins[i]
@@ -314,6 +305,10 @@ func _transform_chart() -> void:
 		pin.position = Vector2(clampf(point.x - pin.size.x*0.5,12,size.x-pin.size.x-12), point.y+y)
 		pin.visible = not following and Rect2(Vector2(0,75),size-Vector2(0,194)).has_point(point)
 
+func _pan_limits(magnification: float) -> Vector2:
+	var room := smoothstep(_min_zoom(),_normal_zoom(),magnification)
+	return (size*0.5/magnification - Vector2(85,98)*room).min(EXTENT*0.5)
+
 func _process(delta: float) -> void:
 	if not following:
 		var pan := Vector2(Input.get_axis("ui_left","ui_right"), Input.get_axis("ui_up","ui_down"))
@@ -323,7 +318,7 @@ func _process(delta: float) -> void:
 			center = target_center
 	var weight := 1.0 if dragging or game.reduce_chess_movement else 1.0 - exp(-12*delta)
 	zoom = lerpf(zoom,target_zoom,weight)
-	var bounds := (size*0.5/target_zoom).min(EXTENT*0.5)
+	var bounds := _pan_limits(target_zoom)
 	target_center = target_center.clamp(bounds,EXTENT-bounds)
 	center = center.lerp(target_center,weight)
 	_transform_chart()

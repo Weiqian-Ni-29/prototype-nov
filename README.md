@@ -14,7 +14,9 @@
 
 [试玩指南](docs/player-guide.md) · [故事设定与剧透](docs/story-outline.md) · [单线旅途设计](docs/journey-node-design.md)
 
-章节地图、封面、闸门、棋盘和邮差动作图位于 [atlas](game/assets/atlas/)，角色肖像位于 [harvest](game/assets/portraits/harvest/)。各目录的 `prompts.json` 记录生成提示词。环境声与动作音效由 [build_atlas_audio.py](tools/build_atlas_audio.py) 合成，游戏可直接使用仓库中的音频。
+四章地图使用固定斜俯视的 2.5D 镜头。立体栈桥、地标、邮差、机关、棋盘和棋子位于 [sculta](game/assets/sculta/)。模型里带着可直接播放的动作，运行游戏无需单独安装建模工具。详见[模型与动画重建说明](docs/sculta.md)。
+
+到站后的剧情插画、封面、闸门和卡牌用邮差动作图位于 [atlas](game/assets/atlas/)，角色肖像位于 [harvest](game/assets/portraits/harvest/)。各目录的 `prompts.json` 记录生成提示词。环境声与动作音效由 [build_atlas_audio.py](tools/build_atlas_audio.py) 合成，游戏可直接使用仓库中的音频。
 
 主标题与四章题签使用透明插画。游戏内动态文字采用霞鹜文楷，站牌、角色名和牌名使用 Ma Shan Zheng 毛笔字，战斗数值使用 Noto Sans SC。字体来源与许可见[素材说明](game/assets/README.md)。
 

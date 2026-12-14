@@ -4,6 +4,7 @@ const BELLS := [Vector2(1259, 95), Vector2(119, 536), Vector2(1228, 336), Vector
 const VENTS := [Vector2(825, 345), Vector2(469, 246), Vector2(531, 543), Vector2(120, 276)]
 const SPARK := Color("ffcc67")
 var chapter: int
+var diorama := false
 var quiet: bool
 var time := 0.0
 var steam := 0.0
@@ -68,20 +69,26 @@ func cue(kind: String, at: Vector2, db: float, pitch: float = 1.0) -> void:
 	voice.volume_db = db
 	voice.play()
 
+func vent_point() -> Vector2:
+	return Vector2(765,524) if diorama and chapter == 1 else VENTS[chapter]
+
+func bell_point() -> Vector2:
+	return Vector2(1339,202) if diorama and chapter == 3 else BELLS[chapter]
+
 func release_steam() -> void:
 	steam = 1.65
 	next_steam = 5.6 + chapter * 0.4
-	cue("steam", VENTS[chapter], -13.0, 1.0 + chapter * 0.045)
+	cue("steam", vent_point(), -13.0, 1.0 + chapter * 0.045)
 
 func chime() -> void:
 	ringing = 3.5
 	next_bell = 18.0 - chapter * 2.5
-	cue("bell", BELLS[chapter], -9.0, [1.1, 1.3, 0.85, 1.0][chapter])
+	cue("bell", bell_point(), -9.0, [1.1, 1.3, 0.85, 1.0][chapter])
 
 func tap(where: Vector2) -> void:
-	if where.distance_to(VENTS[chapter]) < 65.0:
+	if where.distance_to(vent_point()) < 65.0:
 		release_steam()
-	elif where.distance_to(BELLS[chapter]) < 85.0:
+	elif where.distance_to(bell_point()) < 85.0:
 		chime()
 
 func _process(delta: float) -> void:
@@ -96,7 +103,7 @@ func _process(delta: float) -> void:
 	if next_bell <= 0:
 		chime()
 	if chapter == 3 and int(last) != int(time):
-		cue("tick", BELLS[chapter], -15, 1.0 if int(time) % 2 == 0 else 0.84)
+		cue("tick", bell_point(), -15, 1.0 if int(time) % 2 == 0 else 0.84)
 	queue_redraw()
 
 func _glow(at: Vector2, radius: float, color: Color) -> void:
@@ -107,23 +114,27 @@ func _draw() -> void:
 	match chapter:
 		0:
 			_tide()
-			_wheel(Vector2(1002, 238), 53, time * 0.29)
+			if not diorama:
+				_wheel(Vector2(1002, 238), 53, time * 0.29)
 		1:
 			_rain()
-			_wheel(Vector2(771, 670), 21, time * -0.7)
+			if not diorama:
+				_wheel(Vector2(771, 670), 21, time * -0.7)
 		2:
 			_furnace()
-			_wheel(Vector2(1228, 345), 41, -time * 0.33)
+			if not diorama:
+				_wheel(Vector2(1228, 345), 41, -time * 0.33)
 		3:
 			_orrery()
-	var light: Vector2 = BELLS[chapter]
+	var light := bell_point()
 	_glow(light, 40 + 12 * sin(time * 2), SPARK)
 	if ringing > 0.0:
 		for i in 3:
 			var radius := fposmod((3.5 - ringing) * 70 - i * 24, 128)
 			draw_arc(light, radius, 0, TAU, 72, Color("ffe394", (1.0 - radius/128) * ringing * 0.18), 2, true)
-	var vent: Vector2 = VENTS[chapter]
-	_wheel(vent, 17, -minf(1.0, steam) * TAU)
+	var vent := vent_point()
+	if not diorama:
+		_wheel(vent, 17, -minf(1.0, steam) * TAU)
 	for i in 28:
 		var phase := fposmod(time * 0.55 + i * 0.087, 1.0)
 		var up := Vector2(phase * 54 + sin(phase * 7 + i) * phase * 19, -phase * (78 + i % 4 * 15))
@@ -131,7 +142,7 @@ func _draw() -> void:
 		draw_circle(vent + up, (4 + phase * 19) * (1 + steam * 0.36), Color("f2ecda", opacity), true, -1, true)
 
 func _tide() -> void:
-	for i in 42:
+	for i in (0 if diorama else 42):
 		var p := fposmod(time * 0.45 + i * 0.157, 1.0)
 		var at := Vector2(622 + 83 * sin(i * 99.0), 864 + 33 * cos(i * 87.0))
 		if i % 2 == 0:
@@ -146,7 +157,7 @@ func _tide() -> void:
 	draw_colored_polygon(PackedVector2Array([beacon,beacon+beam.rotated(0.085)*1100,beacon+beam.rotated(-0.085)*1100]), Color("fff2b31a"))
 
 func _rain() -> void:
-	for i in 93:
+	for i in (0 if diorama else 93):
 		var p := fposmod(time * 1.3 + i * 0.31, 1.0)
 		var x := 955 + 32 * sin(i * 15.3)
 		var start := Vector2(x, 196 + 222 * p)
@@ -156,6 +167,8 @@ func _rain() -> void:
 	for i in 295:
 		var p := Vector2(fposmod(i*193.24 - 207*time, 1672), fposmod(i*71.41 + time * (668 + i%5*41), 941))
 		draw_line(p, p + Vector2(-4, 16), Color("dcfaff55"), 1.35, true)
+	if diorama:
+		return
 	var t := 0.5 - 0.5*cos(time * 0.22)
 	var cable := Vector2(1060,784)
 	var end := Vector2(1387,650)
@@ -181,13 +194,15 @@ func _furnace() -> void:
 		draw_circle(origin + flame, 3.1 - p, Color("ffdd77", 1-p), true, -1, true)
 	_glow(Vector2(1593,506), 54 + sin(time*9)*6, Color("ff7336"))
 	_glow(Vector2(711,690), 66 + sin(time*6)*9, Color("ff7633"))
+	if diorama:
+		return
 	for tray in [Vector2(1017, 273), Vector2(1450, 270)]:
 		draw_set_transform(tray, 0, Vector2(1,0.49))
 		draw_arc(Vector2.ZERO, 105, 0.18, PI-0.18, 64, Color("fff8ab", 0.3+0.22*sin(time*2)), 3, true)
 	draw_set_transform(Vector2.ZERO)
 
 func _orrery() -> void:
-	var core: Vector2 = BELLS[3]
+	var core := bell_point()
 	_glow(core, 90 + sin(time)*19, Color("fff4a5"))
 	for i in 3:
 		var radius := 90 + 36*i
@@ -197,6 +212,8 @@ func _orrery() -> void:
 	for i in 95:
 		var at := Vector2(fposmod(i*129.69+time*9, 1672), fposmod(i*173.71 - time*(7+i%9), 941))
 		draw_circle(at, 1.9 + sin(time*2+i*27), Color("fff9caaa"), true, -1, true)
+	if diorama:
+		return
 	for i in 2:
 		var tip := core + Vector2.from_angle((floorf(time) if i == 0 else time / 12)*TAU/60 - PI/2) * (77 - i*33)
 		draw_line(core, tip, Color("61351d"), 4, true)

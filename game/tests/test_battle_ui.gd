@@ -617,7 +617,11 @@ func check_mobility_spells() -> void:
 	expect(movement != null and movement.pattern == "diagonal" and is_equal_approx(movement.duration, 0.36),
 		"Sidestep uses a short arcing move")
 	if movement != null:
+		expect(view.stage.actors[0].player.assigned_animation == "walk", "Sidestep animates the moving 3D pawn")
 		await movement.finished
+		expect(not view.stage.actors.has(0) and view.stage.actors[4].uid == ally.uid
+			and view.stage.actors[4].player.assigned_animation == "idle",
+			"The pawn lands at the destination and returns to idle")
 	expect(battle.board[4] == ally and battle.board[0].is_empty() and battle.mana[Chess.PLAYER] == 0
 		and battle.hands[Chess.PLAYER].is_empty() and not battle.can_move_piece(),
 		"The same unit can move a third time by spending its second spell and mana")

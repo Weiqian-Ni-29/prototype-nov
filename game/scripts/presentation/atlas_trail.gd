@@ -1,6 +1,5 @@
 extends Node2D
 ## Curves share their arc length with the walking cycle and the camera.
-const SHEET = preload("res://assets/atlas/courier.png")
 const HEIGHT := 137.0
 const INK := Color("231c20")
 const GOLD := Color("ffd26a")
@@ -126,6 +125,8 @@ func _draw() -> void:
 			continue
 		var p := stops[i]
 		var active := i == current_point
+		if p.distance_to(walker) < 29:
+			continue
 		var live := i == focus_branch + 1 and focus_branch >= 0
 		var radius := 13.5 if active or live else 9.0
 		draw_circle(p, radius+4, INK, true, -1, true)
@@ -133,15 +134,22 @@ func _draw() -> void:
 		draw_circle(p, radius-4, Color("b84429") if i > current_point else Color("205359"), true, -1, true)
 		if live:
 			draw_arc(p, 21+3*sin(time*4), 0, TAU, 44, GOLD, 2, true)
-	_courier()
 
 func _ribbon(index: int, visited: bool, active: bool) -> void:
 	var curve := paths[index]
 	var points := curve.get_baked_points()
 	var length := curve.get_baked_length()
-	draw_polyline(points, Color("2c1824a9" if visited or active else "28172760"), 8.0 if active else 6.0, true)
+	# The courier is rendered in depth below the route overlay. Leave the
+	# section directly under the boots clear as the player walks.
+	var run := PackedVector2Array()
+	for p in points:
+		if p.distance_squared_to(walker)<26*26:
+			_draw_run(run,visited,active)
+			run.clear()
+		else:
+			run.append(p)
+	_draw_run(run,visited,active)
 	if visited:
-		draw_polyline(points, Color("49caba"), 3.5, true)
 		return
 	var pos := fposmod(time*25.0, 19.0) if active else 0.0
 	while pos < length:
@@ -150,27 +158,22 @@ func _ribbon(index: int, visited: bool, active: bool) -> void:
 			color = Color("75ffe8")
 		var a := curve.sample_baked(pos)
 		var b := curve.sample_baked(minf(pos + (10 if active else 6), length))
-		draw_line(a, b, color, 4 if active else 3, true)
+		if a.distance_to(walker)>28 and b.distance_to(walker)>28:
+			draw_line(a, b, color, 4 if active else 3, true)
 		pos += 19
 	if active:
 		var tip := curve.sample_baked(length * 0.60)
+		if tip.distance_to(walker)<47:
+			return
 		var dir := curve.sample_baked(length * 0.60 - 5).direction_to(tip)
 		var wing := dir.orthogonal() * 8.0
 		var arrow := PackedVector2Array([tip-dir*8+wing,tip+dir*4,tip-dir*8-wing])
 		draw_polyline(arrow, INK, 8.0, true)
 		draw_polyline(arrow, GOLD, 4.0, true)
 
-func _courier() -> void:
-	var frame := int(stride / 27.33) % 6 if travelling else 1
-	var at := walker
-	draw_set_transform(at, 0, Vector2(1,0.25))
-	draw_circle(Vector2.ZERO, 39, Color("130c1da0"), true,-1,true)
-	draw_set_transform(at, 0, Vector2(facing, 1))
-	var h := HEIGHT
-	var bob := -absf(sin(stride * PI / 82.0)) * 3.5 if travelling else 1.8 * sin(time * 2.4)
-	var source := Rect2((frame%3)*512, floori(frame/3.0)*512, 512, 512)
-	var dest := Rect2(-h*0.52, -h*0.95+bob, h, h)
-	draw_texture_rect_region(SHEET, dest, source)
-	var lantern := Vector2(46, -61+bob)
-	draw_circle(lantern, 15 + 2*sin(time*4), Color("ffd9402e"))
-	draw_set_transform(Vector2.ZERO)
+func _draw_run(run: PackedVector2Array, visited: bool, active: bool) -> void:
+	if run.size()<2:
+		return
+	draw_polyline(run, Color("2c1824a9" if visited or active else "28172760"), 8.0 if active else 6.0, true)
+	if visited:
+		draw_polyline(run, Color("49caba"), 3.5, true)

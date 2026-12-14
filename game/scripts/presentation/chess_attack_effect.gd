@@ -2,6 +2,7 @@ extends Control
 
 signal impact(cue: String)
 signal finished
+signal pose_changed
 
 const UI = preload("res://scripts/presentation/card_ui.gd")
 const Cards = preload("res://scripts/domain/card_catalog.gd")
@@ -77,12 +78,7 @@ func _plate(node_name: String, unit: Dictionary) -> Panel:
 	var plate := Panel.new()
 	plate.name = node_name
 	plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var color := Color("164952") if unit.side == 0 else Color("653829")
-	var style := UI.box(color, UI.GOLD, 0, 5)
-	style.shadow_color = Color(0.07, 0.09, 0.06, 0.7)
-	style.shadow_size = 5
-	style.shadow_offset = Vector2(0, 3)
-	plate.add_theme_stylebox_override("panel", style)
+	plate.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
 	add_child(plate)
 	build_face.call(plate, unit, "")
 	return plate
@@ -145,13 +141,16 @@ func _animate(time: float) -> void:
 	var target_edge := _edge_distance(target.size, direction)
 	var back := start - direction * minf(20.0, source_edge * 0.28)
 	var collision := start + direction * maxf(0.0, start.distance_to(end) - source_edge - target_edge + 12.0)
-	muzzle = start + direction * source_edge * 0.32
-	strike_point = end - direction * (target_edge - (18.0 if ranged else 5.0))
-	retaliation_point = start + direction * (source_edge - 8.0)
 	if spell:
 		muzzle = _portrait_point(attacker, source) + Vector2(8, 0)
 		strike_point = _portrait_point(defender, target)
 		direction = muzzle.direction_to(strike_point)
+		retaliation_point = muzzle
+	else:
+		var anchor := Vector2(-0.241*source.size.x,0.06*source.size.y)
+		muzzle = start + anchor + direction*24
+		strike_point = end + anchor - direction*minf(33.0,target.size.y*0.23)
+		retaliation_point = start + anchor + direction*28
 
 	var attacker_pos := start
 	var defender_pos := end
@@ -202,6 +201,7 @@ func _animate(time: float) -> void:
 	_pose(defender, defender_pos, target.size, defender_scale)
 	attacker.modulate.a = attacker_alpha
 	defender.modulate.a = defender_alpha
+	pose_changed.emit()
 	particles.queue_redraw()
 
 func _portrait_point(plate: Control, tile: Rect2) -> Vector2:

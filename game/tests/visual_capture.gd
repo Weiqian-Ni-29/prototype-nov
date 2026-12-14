@@ -487,10 +487,21 @@ func capture_board_layout() -> void:
 	game._refresh()
 	var view = game.chess_view
 	await create_timer(1.12).timeout
-	var motion_path := "PieceFace/Identity/Portrait/PieceMotion"
-	var hero = view.cells[10].get_node(motion_path)
-	var opponent = view.cells[7].get_node(motion_path)
-	expect(hero.hero and hero.elapsed > 0 and opponent.elapsed > 0, "Both sides animate during idle")
+	for model in ["courier","jadeguard","watchman","marshal","apothecary","regent","scout","boar","crawler"]:
+		var rig: Node3D = view.stage.scene_for(model)
+		var animator: AnimationPlayer = rig.get_node("AnimationPlayer")
+		for clip in ["idle","walk","strike","hurt"]:
+			expect(animator.has_animation(clip) and animator.get_animation(clip).get_track_count()>=4,
+				"Articulated Sculta model %s has a %s action" % [model,clip])
+		rig.free()
+	var hero = view.stage.actors[10]
+	var opponent = view.stage.actors[7]
+	expect(hero.name == "courier" and opponent.name == "boar" and hero.player.is_playing()
+		and opponent.player.is_playing(), "Both sides use animated Sculta pieces")
+	var shoulder: Node3D = hero.body.find_child("RightArm",true,false)
+	var before := shoulder.rotation
+	await create_timer(0.15).timeout
+	expect(not shoulder.rotation.is_equal_approx(before), "Idle clip moves the courier's shoulder joint")
 	var digits := view.cells[10].get_node("Health").get_child(0) as Label
 	expect(digits.get_theme_font("font").base_font == Lettering.NUMBERS, "Combat badges use tabular-scale digits")
 	var sizes := {"wide": Vector2i(1280,720), "tall": Vector2i(960,800)}
@@ -507,17 +518,22 @@ func capture_board_layout() -> void:
 			"End Turn and navigation follow the right edge " + key)
 		expect(grid.get_center().distance_to(view.turn_banner.get_parent().get_global_rect().get_center()) < 2.0,
 			"Banner remains centered on the board " + key)
+		for sq in view.cells.size():
+			var projected: Vector2 = view.stage.camera.unproject_position(view.stage.tiles[sq].position)
+			var button: Vector2 = view.cells[sq].get_global_rect().get_center()
+			expect((projected + view.stage.global_position).distance_to(button)<2, "Projected tile aligns with button %s %d" % [key,sq])
 		await capture("atlas-board-" + key)
 		if key == "wide":
 			await click_at(view.cells[10].get_global_rect().get_center())
-			expect(view.cells[10].get_node(motion_path).pose == 1, "A selected courier takes the ready pose")
+			expect(hero.halo.visible and hero.player.speed_scale > 1, "A selected courier takes the ready pose")
 	await click_at(view.cells[7].get_global_rect().get_center())
 	var attack = view.attack_effect
 	expect(attack != null, "A legal hit starts the action animation")
 	if attack != null:
 		await attack.impact
 		await process_frame
-		expect(attack.attacker.get_node(motion_path).pose == 3, "Impact uses the strike frame")
+		expect(hero.player.assigned_animation == "strike" and opponent.player.assigned_animation == "hurt",
+			"Contact synchronizes the Sculta strike and recoil clips")
 		await capture("atlas-impact")
 		if view.attack_effect != null:
 			await view.attack_effect.finished
@@ -577,6 +593,11 @@ func capture_maps() -> void:
 		await create_timer(0.5).timeout
 		expect(atlas.zoom < zoom and not atlas.center.is_equal_approx(before), "Overview pans away from the player and zooms out")
 		await capture("atlas-" + atlas.district.art)
+		for mark in atlas.trail.stops:
+			var projected: Vector2 = atlas.diorama.camera.unproject_position(atlas.diorama.deck(mark))
+			expect(projected.distance_to(atlas.world.to_global(mark)-atlas.global_position)<2,
+				"Projected landing aligns with route marker")
+		expect(atlas.diorama.courier.current_animation == "idle", "Courier idles on the landing")
 		if chapter == 0:
 			var weather = atlas.weather
 			await click_at(atlas.world.to_global(weather.VENTS[chapter]))
@@ -596,6 +617,7 @@ func capture_maps() -> void:
 			await click_at(atlas.world.to_global(atlas.trail.stops[2]))
 			await create_timer(0.55).timeout
 			expect(atlas.following and atlas.trail.walker.distance_to(initial)>20.0, "Courier follows the selected path")
+			expect(atlas.diorama.courier.current_animation == "walk", "Travel switches to the walking clip")
 			await capture("atlas-walk")
 			var timeout := Time.get_ticks_msec()+5500
 			while game.stage_transition and Time.get_ticks_msec() < timeout:

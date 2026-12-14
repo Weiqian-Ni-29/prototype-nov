@@ -23,7 +23,9 @@ Source pages: [Adventurers](https://kaylousberg.itch.io/kaykit-adventurers), [An
 
 ## Card and story art refresh
 
-The four chapter paintings, cover, shutters, compass board, six walking frames, four battle poses, painted titles and ink swatches are original ImageGen artwork. [Generation prompts](atlas/prompts.json) accompany the PNGs. Godot draws paths, the moving courier and the weather over each district. The earlier [single-map paintings](story/map-prompts.json) remain in the source tree.
+The four chapter paintings, cover, shutters, compass board, six walking frames, four battle poses, painted titles and ink swatches are original ImageGen artwork. [Generation prompts](atlas/prompts.json) accompany the PNGs. The chapter paintings illustrate encounters. The earlier [single-map paintings](story/map-prompts.json) remain in the source tree.
+
+The interactive maps and battle boards use original meshes in [sculta](sculta/). The [build scripts and asset notes](../../docs/sculta.md) describe how Sculta 0.4.6 generates meshes and instance transforms, how the animation tracks are packed into GLB, and how the game projects route controls and tiles. The game loads those assets directly.
 
 The menu title uses `atlas/lettering.png`, with chapter lettering in `atlas/districts.png` and three brush strokes in `atlas/ink.png`. Live text uses [LXGW WenKai Medium](https://github.com/lxgw/LxgwWenKai) for dialogue and controls, [Ma Shan Zheng](https://github.com/google/fonts/tree/main/ofl/mashanzheng) for calligraphic headings and Noto Sans SC for compact combat numbers and additional glyphs. The unmodified fonts ship with [LXGW's license](fonts/LXGWWenKai-OFL.txt), [Ma Shan Zheng's license](fonts/MaShanZheng-OFL.txt) and [Noto's license](fonts/OFL.txt).
 
