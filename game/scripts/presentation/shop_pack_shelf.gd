@@ -36,7 +36,7 @@ func setup(run: RefCounted, trader: String, feedback: String) -> void:
 	shelf.add_theme_constant_override("separation", 14)
 	scroll.add_child(shelf)
 
-	var feature := UI.panel(shelf, Color("172e26"), Color("ad8750"))
+	var feature := UI.panel(shelf, Color("1a202b"), Color("ad8750"))
 	var frame := feature.get_parent() as Control
 	frame.size_flags_horizontal = SIZE_EXPAND_FILL
 	frame.size_flags_vertical = SIZE_EXPAND_FILL
@@ -83,7 +83,7 @@ func setup(run: RefCounted, trader: String, feedback: String) -> void:
 		buy.disabled = waiting or int(run.data.lamp_coins) < price \
 			or (relic.type == "P" and int(run.data.relic_inventory.get(id, 0)) > 0)
 	if stock.get("relic_pack", false):
-		var chest := UI.panel(right, Color("273a30"), Color("ad8750"))
+		var chest := UI.panel(right, Color("292f38"), Color("ad8750"))
 		var chest_row := HBoxContainer.new()
 		chest.add_child(chest_row)
 		var chest_art := Effects.new()

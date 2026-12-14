@@ -49,7 +49,7 @@ func setup(width: float, accent: Color) -> void:
 	left.add_child(grid_scroll)
 	grid_scroll.add_child(grid)
 	var divider := ColorRect.new()
-	divider.color = Color("465b4f")
+	divider.color = Color("464e5b")
 	divider.custom_minimum_size.x = 1
 	divider.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(divider)
@@ -63,10 +63,10 @@ func setup(width: float, accent: Color) -> void:
 	details.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	details.add_theme_constant_override("separation", 8)
 	detail_scroll.add_child(details)
-	normal = _slot_style(Color("172923"), Color("465b4f"))
-	hover = _slot_style(Color("293e33"), accent.darkened(0.25))
-	selected = _slot_style(Color("354839"), accent, 2)
-	empty = _slot_style(Color("172923"), Color("3e5046"))
+	normal = _slot_style(Color("191e27"), Color("464e5b"))
+	hover = _slot_style(Color("2c313b"), accent.darkened(0.25))
+	selected = _slot_style(Color("363c47"), accent, 2)
+	empty = _slot_style(Color("191e27"), Color("3e4550"))
 
 static func icon(key: String) -> Texture2D:
 	if key == "lamp_coin":
@@ -108,7 +108,7 @@ func set_items(entries: Array[Dictionary], selection: String = "") -> void:
 		slot.add_theme_stylebox_override("hover", hover)
 		slot.add_theme_stylebox_override("pressed", selected)
 		slot.add_theme_stylebox_override("hover_pressed", selected)
-		slot.add_theme_stylebox_override("focus", _slot_style(Color.TRANSPARENT, Color("e8e4d1"), 2))
+		slot.add_theme_stylebox_override("focus", _slot_style(Color.TRANSPARENT, Color("e9e5dc"), 2))
 		grid.add_child(slot)
 		slot.icon = texture
 		var count: int = entry.get("count", 0)
@@ -175,7 +175,7 @@ func _slot_label(slot: Button, text: String, font_size: int) -> Label:
 	var label := Label.new()
 	label.text = text
 	label.add_theme_font_size_override("font_size", font_size)
-	label.add_theme_color_override("font_shadow_color", Color("101a15"))
+	label.add_theme_color_override("font_shadow_color", Color("111419"))
 	label.add_theme_constant_override("shadow_offset_x", 1)
 	label.add_theme_constant_override("shadow_offset_y", 1)
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE

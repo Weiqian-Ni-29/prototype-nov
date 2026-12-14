@@ -2,7 +2,7 @@ extends Control
 ## Draws the sealed parcel, its rupture, and the card that takes center stage.
 
 const UI = preload("res://scripts/presentation/card_ui.gd")
-const BACK = preload("res://assets/ui/lantern-card-back.webp")
+const BACK = preload("res://assets/ui/lantern-card-back-slate.png")
 const IMPACT = 0.48
 const OPEN_TIME = 1.76
 const FINALE_TIME = 1.38
@@ -129,7 +129,7 @@ func _finale() -> void:
 	if age < FINALE_IMPACT:
 		draw_texture_rect(BACK, rect, false)
 	else:
-		draw_style_box(UI.box(Color("18332a"), GOLD, 0, 6), rect)
+		draw_style_box(UI.box(Color("1b2330"), GOLD, 0, 6), rect)
 		var art_height := rect.size.y * 0.71
 		if hero_art != null:
 			var region := hero_art.get_size()

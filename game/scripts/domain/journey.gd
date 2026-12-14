@@ -3,8 +3,8 @@ extends RefCounted
 const Catalog = preload("res://scripts/domain/catalog.gd")
 const Relics = preload("res://scripts/domain/relic_catalog.gd")
 
-const STOPS = 7
-# Encounter keys are stable so existing routes keep their order when loaded.
+const STOPS = 14
+# Story revision 2: three chapter gates, an optional beacon thread, then the clock.
 const FINAL = "war_camp"
 const STAKES = ["低赌注", "中赌注", "高赌注"]
 const SCALES = [0.6, 1.0, 1.6]
@@ -14,7 +14,7 @@ const POOLS = [
 	{"elite": 40, "battle": 30, "chest": 30},
 ]
 const LABELS = {"battle": "战斗", "elite": "精英战斗", "chest": "宝箱", "shop": "商店",
-	"rest": "休整", "event": "事件", "boss": "终点 · 捕鲸机"}
+	"rest": "休整", "event": "事件", "boss": "关口之战", "story": "小满 · 支线", "ending": "最后的抉择"}
 const BATTLES = ["battle", "elite", "boss"]
 
 const CHAPTERS = [
@@ -22,32 +22,71 @@ const CHAPTERS = [
 	["ridge", "belltower", "quarry", "reedbed"],
 	["camp", "aqueduct", "breach", "burial_road"],
 ]
-const ENCOUNTERS = {
-	"valley": ["翻倒的桌子", "tavern", "桌脚泡在水里。门外漂着几块木板。", ["沿吧台走", "踩着桌子过去", "跳上漂走的木板"]],
-	"kiln": ["酒窖漏水", "tavern", "水从酒窖门缝里往外冒。", ["沿楼梯上去", "拉开酒窖门", "钻进送酒的滑道"]],
-	"ford": ["漂走的酒桶", "belly", "几只空桶碰在一起，最大的那只正漂走。", ["踩稳木板", "拉住酒桶", "跳上最大的桶"]],
-	"woods": ["柜子在响", "tavern", "一只泡湿的柜子里传来敲门声。", ["绕过柜子", "把柜门打开", "撬开底板"]],
-	"ridge": ["斜着的甲板", "belly", "一艘断成两截的船斜靠在旁边。", ["沿船舷绕行", "翻上甲板", "滑进破船舱"]],
-	"belltower": ["旧船铃", "belly", "水一晃，船铃就响一声。", ["从铃下走过", "拉一下铃绳", "顺着桅杆往上爬"]],
-	"quarry": ["泡烂的货箱", "belly", "一排箱子挡住了路，里面有东西在动。", ["绕过箱子", "撬开一只箱子", "踩着箱盖往前跳"]],
-	"reedbed": ["打结的渔网", "belly", "渔网挂在断桅上，网里的东西还在扑腾。", ["绕过渔网", "割开一个口", "从网底钻过去"]],
-	"camp": ["浮板上的锅", "belly", "有人在浮板上煮汤，锅盖跟着水声打拍子。", ["沿着浮板走", "过去问路", "抢在水涌来前跳过去"]],
-	"aqueduct": ["绷紧的缆绳", "belly", "一根缆绳通向亮处，另一头看不清。", ["贴着残船走", "沿缆绳往前拉", "松开绳结跟着水走"]],
-	"breach": ["漏光的缝", "winch", "前面漏进一道光，水流一下比一下急。", ["等水流变慢", "抓着断桨过去", "顺水冲进亮处"]],
-	"burial_road": ["拖着走的铁链", "winch", "铁链擦过船板，前面传来绞盘声。", ["避开铁链", "踩着链环过去", "抓住铁链顺势滑行"]],
-	FINAL: ["卡住的捕鲸机", "winch", "老捕鲸机卡在鲸嘴边，绞盘还在转。", ["打断绞盘"]],
+const BOSSES = {"gate": "laoguan", "hospital": "doctor_su", "council": "councillor_wen", FINAL: "war_god"}
+const INTERLUDES = ["girl_lamp", "girl_berth", "girl_reply"]
+const SPEAKERS = {
+	"valley": ["阿墨", "amo"], "ridge": ["燕姐", "yan"], "camp": ["老石", "laoshi"],
+	"gate": ["老关", "laoguan"], "hospital": ["苏医生", "doctor_su"],
+	"council": ["闻议员", "councillor_wen"], FINAL: ["盖章人", "stamper"],
+	"girl_lamp": ["小满", "xiaoman"], "girl_berth": ["小满", "xiaoman"], "girl_reply": ["小满", "xiaoman"],
 }
+const EVIDENCE = {
+	"lamp": ["引航灯", "灯罩里刻着一个被划掉的班次。小满说，灯还认得海。"],
+	"berth": ["空白船票", "燕姐划掉了货主的名字。背面只写着：能坐下就上船。"],
+	"reply": ["东岸回信", "三短，一长。那边问的不是姓名，是这里还有多少人。"],
+}
+const ENCOUNTERS = {
+	"valley": ["账上没有你", "harvest_night", "阿墨把账簿翻到空白页。你的手指却沾上了墨。‘别问他们把名字收去了哪里。’", ["沿墙根走", "跟着旧墨迹", "翻进封存室"]],
+	"kiln": ["明日的炉灰", "harvest_night", "炉子熄了二十七天，灰却还是热的。领炭的队伍没有尽头。", ["等队伍散去", "拾起封条", "打开炉门"]],
+	"ford": ["无名渡口", "harvest_night", "检票口挂着半只铃。没有名字的人，走过去时它也会响。", ["绕过检票口", "摸一摸铃", "涉水过闸"]],
+	"woods": ["被抹掉的门牌", "harvest_night", "门牌空了，屋里仍摆着两副碗筷。敲门的人知道屋主姓什么。", ["留下一块饼", "推开虚掩的门", "翻过后院墙"]],
+	"ridge": ["棺船还有位置", "harvest_night", "燕姐把船篷压低。‘货有单子，人也要有？’水下传来第二声桨响。", ["沿码头走", "查看船底", "登上封存船"]],
+	"belltower": ["第二声钟", "harvest_night", "钟还没响，病房里的人已伸出了手。有人听见的是昨天。", ["守在门外", "摸进值班室", "追上钟声"]],
+	"quarry": ["替谁签收", "harvest_night", "药箱只剩空格。签收的人死了，明天的药费还在往他名下添。", ["收好空药瓶", "核对签收簿", "搬开封箱"]],
+	"reedbed": ["盐水走廊", "harvest_night", "走廊尽头有潮声。病人说那是海，护士说窗外没有海。", ["坐下歇息", "沿湿脚印走", "撬开排水门"]],
+	"camp": ["不肯停的齿轮", "harvest_night", "老石用布裹住手。‘自动续借，是我加的。’布底下有个小小的齿印。", ["等他包扎完", "接过旧零件", "钻进钟底"]],
+	"aqueduct": ["默认同意", "harvest_night", "墙上的告示只剩半句：逾期未答复者——。后半句已经有人替你写好。", ["沿水渠绕行", "揭下一层告示", "穿过盖印厅"]],
+	"breach": ["未出生的欠条", "harvest_night", "一叠欠条没有姓名，只有预留的日期。最上面那张，还没有到明天。", ["合上抽屉", "留下一张存根", "推开内库门"]],
+	"burial_road": ["退件路", "harvest_night", "邮袋里全是拒收回执。你的旧伤，恰好压在背带磨破的位置。", ["拾起背带", "整理回执", "追上空邮车"]],
+	"gate": ["第一关 · 守门的人", "harvest_night", "老关挡在闸前，手里攥着一只黄手套。‘门开了，小禾回来找谁？’闸后有人在敲。", ["让他放下闸钥匙"]],
+	"hospital": ["第二关 · 不准出院", "harvest_night", "苏医生把病房钥匙藏进袖口。‘外面救不了他们。’床头的借光单，已经比病历厚。", ["打开病房的门"]],
+	"council": ["第三关 · 最后一票", "harvest_night", "闻议员摆好三把空椅子。‘等秩序回来，再问他们愿不愿意。’表决灯一盏接一盏亮起。", ["收回空椅子的票"]],
+	"girl_lamp": ["支线 · 少一个灯芯", "harvest_night", "小满抱着不亮的引航灯。外套大了两号。‘他们撤掉的是值夜的人，又不是海。’", ["修灯，放弃休整", "休息，恢复18生命"]],
+	"girl_berth": ["支线 · 空出来的船", "harvest_night", "小满给燕姐看那盏灯。船上的箱子很值钱，坐人的地方却不多。", ["卸货，留出船位", "留货，获得12灯铢"]],
+	"girl_reply": ["支线 · 海那边的回答", "harvest_night", "东边闪了三短一长。小满没敢眨眼。桥下的守卫正在剪断灯线。", ["守灯，迎战精英", "先去钟心"]],
+	FINAL: ["终章 · 盖章人", "harvest_night", "盖章人递来一张空白续借单。印章落下的声音，与你胸口的旧伤一齐跳动。", ["拦下最后一枚印"]],
+	"clock_core": ["钟心 · 明日欠收", "harvest_night", "印章碎了，钟仍在走。你带来的拒收回执，终于有了投递口。远处那盏灯还在等。", ["再借一个明天", "投递回执，停钟", "停钟，点亮引航灯"]],
+}
+
+static func node_id(data: Dictionary) -> String:
+	return data.journey.route[int(data.journey.step)]
+
+static func good_ending_ready(data: Dictionary) -> bool:
+	var side: Dictionary = data.journey.get("side", {})
+	return side.get("lamp", false) and side.get("berth", false) and side.get("reply", false)
+
+static func evidence(data: Dictionary) -> Array:
+	var found := []
+	for key in EVIDENCE:
+		if data.journey.get("side", {}).get(key, false):
+			found.append(EVIDENCE[key])
+	return found
 
 static func begin(run: RefCounted) -> void:
 	var seed_key := str(int(run.data.seed))
 	var roller := _roller(seed_key, "route")
 	var route := []
-	for chapter in CHAPTERS:
-		var candidates: Array = chapter.duplicate()
-		for i in 2:
-			route.append(candidates.pop_at(roller.randi_range(0, candidates.size() - 1)))
+	for index in CHAPTERS.size():
+		var chapter: Array = CHAPTERS[index]
+		# Each act guarantees its witness; the second road still varies by seed.
+		route.append(chapter[0])
+		route.append(chapter[roller.randi_range(1, chapter.size() - 1)])
+		route.append(["gate", "hospital", "council"][index])
+		route.append(INTERLUDES[index])
 	route.append(FINAL)
-	run.data.journey = {"seed": seed_key, "route": route, "step": 0, "history": []}
+	route.append("clock_core")
+	run.data.journey = {"seed": seed_key, "route": route, "step": 0, "history": [],
+		"side": {"lamp": false, "berth": false, "reply": false}, "ending": ""}
 	run.data.pending_battle = {}
 	run.data.erase("pending_arrival")
 	run.close_battle_shop()
@@ -58,13 +97,28 @@ static func begin(run: RefCounted) -> void:
 			run.actor("hero").hp = 1
 
 static func encounter(data: Dictionary) -> Dictionary:
-	var journey: Dictionary = data.journey
-	var id: String = journey.route[int(journey.step)]
+	var id := node_id(data)
 	var story: Array = ENCOUNTERS[id]
 	var choices := []
+	var scripted := BOSSES.has(id) or id in INTERLUDES or id == "clock_core"
 	for i in story[3].size():
-		choices.append({"label": story[3][i], "stakes": 2 if id == FINAL else i})
-	return {"title": story[0], "scene": story[1], "text": story[2], "choices": choices}
+		var reason := ""
+		if id == "girl_berth" and i == 0 and not data.journey.side.lamp:
+			reason = "需要先修好引航灯"
+		if id == "girl_reply" and i == 0 and not data.journey.side.berth:
+			reason = "需要引航灯与公共船位"
+		if id == "clock_core" and i == 2 and not good_ending_ready(data):
+			reason = "需要引航灯、空白船票与东岸回信"
+		choices.append({"label": story[3][i], "stakes": 1 if scripted else i,
+			"scripted": scripted, "disabled": not reason.is_empty(), "reason": reason})
+	var text: String = story[2]
+	if id == "girl_berth" and not data.journey.side.lamp:
+		text = "小满还在修那盏旧灯。燕姐等不到出海的信号，船上的箱子越堆越高。"
+	elif id == "girl_reply" and not data.journey.side.berth:
+		text = "小满望着海。灯与船还没备齐，零星闪光无法核成回信。桥下有人在剪断灯线。"
+	var speaker: Array = SPEAKERS.get(id, ["", ""])
+	return {"title": story[0], "scene": story[1], "text": text, "choices": choices,
+		"speaker": speaker[0], "portrait": speaker[1]}
 
 static func current(data: Dictionary) -> Dictionary:
 	var journey: Dictionary = data.get("journey", {})
@@ -77,13 +131,16 @@ static func choose(run: RefCounted, step: int, index: int) -> Dictionary:
 	if data.status != "exploring" or step != int(data.journey.step) or not current(data).is_empty() 			or data.has("pending_story_rewards"):
 		return run.fail("这一段旅途已经选定。")
 	var choices: Array = encounter(data).choices
-	if index < 0 or index >= choices.size():
+	if index < 0 or index >= choices.size() or choices[index].disabled:
 		return run.fail("这个选项不可用。")
 	var previous := data.duplicate(true)
 	var choice: Dictionary = choices[index]
 	var stakes: int = choice.stakes
 	var roller := _roller(data.journey.seed, "result:%d:%d" % [step, index])
-	var kind := "boss" if step == STOPS - 1 else _draw(stakes, roller)
+	var id := node_id(data)
+	var kind := "boss" if BOSSES.has(id) else "ending" if id == "clock_core" else "story" if id in INTERLUDES else _draw(stakes, roller)
+	if id == "girl_reply" and index == 0:
+		kind = "elite"
 	var entry := {"choice": index, "kind": kind, "settled": false, "text": "",
 		"hp_before": int(run.actor("hero").hp), "coins_before": int(data.lamp_coins)}
 	data.journey.history.append(entry)
@@ -93,6 +150,8 @@ static func choose(run: RefCounted, step: int, index: int) -> Dictionary:
 			data.pending_battle = {"position": cell, "origin": cell, "ambush": false, "npc": "", "journey_step": step}
 		"shop":
 			run.open_battle_shop()
+		"story", "ending":
+			_resolve_story(run, id, index)
 		_:
 			_resolve(run, kind, roller, stakes)
 	return _checkpoint(run, previous)
@@ -137,10 +196,12 @@ static func battle_enemies(data: Dictionary, pending: Dictionary) -> Array:
 	if not pending.has("journey_step"):
 		return data.tiles[pending.position].enemies
 	var kind: String = current(data).get("kind", "")
+	if node_id(data) == "girl_reply" and kind == "elite":
+		return ["furnace_elite", "canal", "archer"]
 	if kind not in BATTLES:
 		return []
 	if kind == "boss":
-		return ["war_god"]
+		return [BOSSES[node_id(data)]]
 	var groups := [["hunter_elite", "spider", "archer"], ["furnace_elite", "furnace", "apothecary"]] 		if kind == "elite" else [["boar", "swarm", "archer"], ["archer", "canal", "apothecary"], ["furnace", "spider", "lurker"]]
 	var roller := _roller(data.journey.seed, "enemies:%d" % int(pending.journey_step))
 	return groups[roller.randi_range(0, groups.size() - 1)]
@@ -161,39 +222,121 @@ static func settle(run: RefCounted, message: String) -> void:
 	entry.settled = true
 	run.note(message)
 
+static func battle_resolution(run: RefCounted, result: String, opponent: String) -> String:
+	var id := node_id(run.data)
+	if result == "defeat":
+		return run.data.flags.failure_reason
+	if result == "retreat":
+		return "你带小满撤下桥。灯线断了，海上的回答没有传完。" if id == "girl_reply" else "你负伤脱身，绕过了封锁。"
+	if id == "girl_reply":
+		run.data.journey.side.reply = true
+		return "灯线保住了。东岸回答：船烧自己的油，不收名字。小满把信号抄在衣袖上。"
+	return {
+		"gate": "老关松开手。黄手套里没有手。你没有替他许诺小禾会回来。",
+		"hospital": "苏医生让开门。第一张出院单，签的不是她的名字。",
+		"council": "空椅子的灯灭了。闻议员第一次等别人回答。",
+		FINAL: "印章裂开，里面没有齿轮。钟心还在等一份没有被代签的答复。",
+	}.get(id, "击退了%s。前面暂时能走。" % opponent)
+
+static func _resolve_story(run: RefCounted, id: String, choice: int) -> void:
+	var message := ""
+	var side: Dictionary = run.data.journey.side
+	match id:
+		"girl_lamp":
+			if choice == 0:
+				side.lamp = true
+				message = "你把休息的时间留给灯芯。灯亮时，小满用手挡住了朝城里的一面。获得「引航灯」。"
+			else:
+				run.actor("hero").hp = mini(run.actor("hero").hp_max, run.actor("hero").hp + 18)
+				message = "你在灯下睡了一会儿。醒来时，小满还在拆那根旧灯芯。"
+		"girl_berth":
+			if choice == 0:
+				side.berth = true
+				message = "箱子留在岸上。燕姐把船票翻到空白的一面：‘这面给人坐。’获得「空白船票」。"
+			else:
+				run.data.lamp_coins += 12
+				message = "货主留下十二枚灯铢。船吃水更深了。小满把想说的话咽了回去。"
+		"girl_reply":
+			message = "你把钟心的方向告诉小满。她点点头，仍看着海。那边的闪光没有等到完整回答。"
+		"clock_core":
+			run.data.journey.ending = ["renew", "silence", "dawn"][choice]
+			run.data.status = "won"
+			message = ["你续借了明天。下一页上，已经印好了空白的签名。", "拒收回执落进钟心。二十七天不会回来，接下来的黑夜终于不再记账。", "钟停了。小满把引航灯转向海面。这一次，没有人在灯后收钱。"][choice]
+	settle(run, message)
+
 static func valid(data: Dictionary) -> bool:
 	var journey: Variant = data.get("journey")
-	if not journey is Dictionary or not journey.get("seed") is String or not journey.seed.is_valid_int() 			or not journey.get("route") is Array or journey.route.size() != STOPS or journey.route.back() != FINAL 			or not _integer(journey.get("step"), 0, STOPS - 1) or not journey.get("history") is Array:
+	if not journey is Dictionary or not journey.get("seed") is String or not journey.seed.is_valid_int() \
+			or not journey.get("route") is Array or journey.route.size() != STOPS \
+			or not _integer(journey.get("step"), 0, STOPS - 1) or not journey.get("history") is Array \
+			or not journey.get("side") is Dictionary or journey.get("ending") not in ["", "renew", "silence", "dawn"]:
 		return false
-	for i in CHAPTERS.size():
-		var first: Variant = journey.route[i * 2]
-		var second: Variant = journey.route[i * 2 + 1]
-		if first not in CHAPTERS[i] or second not in CHAPTERS[i] or first == second:
+	for key in EVIDENCE:
+		if not journey.side.get(key) is bool:
 			return false
+	for i in CHAPTERS.size():
+		if journey.route[i * 4] != CHAPTERS[i][0] or journey.route[i * 4 + 1] not in CHAPTERS[i].slice(1) \
+				or journey.route[i * 4 + 2] != ["gate", "hospital", "council"][i] or journey.route[i * 4 + 3] != INTERLUDES[i]:
+			return false
+	if journey.route[12] != FINAL or journey.route[13] != "clock_core":
+		return false
 	var step: int = int(journey.step)
 	if journey.history.size() not in [step, step + 1]:
 		return false
+	var earned := {"lamp": false, "berth": false, "reply": false}
 	for i in journey.history.size():
+		var id: String = journey.route[i]
 		var entry: Variant = journey.history[i]
-		if not entry is Dictionary or not _integer(entry.get("choice"), 0, 0 if i == STOPS - 1 else 2) 				or not LABELS.has(entry.get("kind")) or (entry.kind == "boss") != (i == STOPS - 1) 				or not entry.get("settled") is bool or not entry.get("text") is String 				or not _integer(entry.get("hp_before"), 0, 2147483647) or not _integer(entry.get("coins_before"), 0, 2147483647):
+		if not entry is Dictionary or not _integer(entry.get("choice"), 0, ENCOUNTERS[id][3].size() - 1) \
+				or not LABELS.has(entry.get("kind")) or not entry.get("settled") is bool or not entry.get("text") is String \
+				or not _integer(entry.get("hp_before"), 0, 2147483647) or not _integer(entry.get("coins_before"), 0, 2147483647):
 			return false
-		if entry.settled and (not _integer(entry.get("hp_change"), -2147483647, 2147483647) 				or not _integer(entry.get("coins_change"), -2147483647, 2147483647)):
+		if entry.settled and (not _integer(entry.get("hp_change"), -2147483647, 2147483647) \
+				or not _integer(entry.get("coins_change"), -2147483647, 2147483647)):
 			return false
-		if i < STOPS - 1 and not POOLS[int(entry.choice)].has(entry.kind):
+		if BOSSES.has(id):
+			if entry.kind != "boss":
+				return false
+		elif id in INTERLUDES:
+			var expected := "elite" if id == "girl_reply" and int(entry.choice) == 0 else "story"
+			if entry.kind != expected:
+				return false
+			if int(entry.choice) == 0:
+				if id == "girl_lamp":
+					earned.lamp = entry.settled
+				elif id == "girl_berth":
+					if not earned.lamp:
+						return false
+					earned.berth = entry.settled
+				elif id == "girl_reply":
+					if not earned.berth or entry.get("battle_result", "") not in ["", "victory", "retreat", "defeat"]:
+						return false
+					earned.reply = entry.settled and entry.get("battle_result") == "victory"
+		elif id == "clock_core":
+			if entry.kind != "ending" or not entry.settled or journey.ending != ["renew", "silence", "dawn"][int(entry.choice)] \
+					or (entry.choice == 2 and not earned.reply) or data.status != "won":
+				return false
+		elif not POOLS[int(entry.choice)].has(entry.kind):
 			return false
 		if not entry.settled and (i != step or data.status != "exploring" or entry.kind not in BATTLES + ["shop"]):
 			return false
+		if i < step and not entry.settled:
+			return false
+	for key in EVIDENCE:
+		if journey.side[key] != earned[key]:
+			return false
+	if (not journey.ending.is_empty()) != (journey.history.size() == STOPS):
+		return false
 	var active := current(data)
 	var awaiting_battle: bool = not active.get("settled", true) and active.get("kind") in BATTLES
 	if awaiting_battle != (not data.pending_battle.is_empty()):
 		return false
-	if awaiting_battle and (data.pending_battle.get("journey_step") != step 			or data.pending_battle.position != data.actors.hero.position or data.pending_battle.npc != ""):
+	if awaiting_battle and (data.pending_battle.get("journey_step") != step \
+			or data.pending_battle.position != data.actors.hero.position or data.pending_battle.npc != ""):
 		return false
 	if shop_active(data) != data.has("battle_shop"):
 		return false
 	if data.status == "won" and not journey.history.is_empty() and (step != STOPS - 1 or not active.get("settled", false)):
-		return false
-	if data.status == "exploring" and active.get("kind") == "boss" and active.get("settled", false):
 		return false
 	return not data.has("pending_victory") or (active.get("settled", false) and active.get("kind") in BATTLES)
 
@@ -205,10 +348,10 @@ static func _resolve(run: RefCounted, kind: String, roller: RandomNumberGenerato
 		"rest":
 			var restoration := _scaled(roundi(hero.hp_max * 0.25), stakes)
 			hero.hp = mini(int(hero.hp_max), int(hero.hp) + restoration)
-			message = "你扶正两张湿椅子，坐下歇了一会儿。"
+			message = "你在废弃的候灯室坐下。墙上的钟没有指针。"
 		"chest":
 			data.lamp_coins += _scaled(roller.randi_range(7, 11), stakes)
-			message = "湿货箱里有一袋灯铢。"
+			message = "封存箱里有一袋灯铢。封条上的日期是明天。"
 			var source := "journey:chest:%d" % int(data.journey.step)
 			var relic := _grant_relic(run, source, run.relic_offer(source, Relics.DATA.keys(), 0.25 * SCALES[stakes]))
 			if not relic.is_empty():
@@ -231,7 +374,7 @@ static func _event(run: RefCounted, roller: RandomNumberGenerator, stakes: int) 
 				var result: Dictionary = run.join_companion(id, "hero")
 				run.add_companion_card(id)
 				data.item_revision += 1
-				var message := "你拉起落水的%s。对方决定一起找出口。" % companion.name
+				var message := "你在封锁线外遇见%s。对方也不愿再等下一次钟响。" % companion.name
 				if not result.relic.is_empty():
 					_dismiss_intro(data, result.relic)
 					message += " 你还获得了遗器「%s」。" % Relics.DATA[result.relic].name
@@ -240,14 +383,14 @@ static func _event(run: RefCounted, roller: RandomNumberGenerator, stakes: int) 
 			hero.hp = maxi(0, int(hero.hp) - _scaled(roundi(hero.hp_max * 0.16), stakes))
 			if hero.hp == 0:
 				data.status = "failed"
-				data.flags.failure_reason = "你落了水，没能爬回木筏。"
+				data.flags.failure_reason = "闸水漫过台阶，你没能等到下一盏灯。"
 				return data.flags.failure_reason
-			return "浮板翻了，你撞伤了胳膊。"
+			return "过闸时铁栏坠落，擦伤了你的胳膊。"
 		2:
 			data.lamp_coins = maxi(0, int(data.lamp_coins) - _scaled(5, stakes))
 			return "钱袋落水，几枚灯铢沉了下去。"
 	data.lamp_coins += _scaled(5, stakes)
-	return "你捞起一桶酒，桶主给了你几枚灯铢。"
+	return "你替一位老人递回退件。他把车钱塞进你手里。"
 
 static func _grant_relic(run: RefCounted, source: String, offer: String) -> String:
 	var relic: String = run.claim_relic_reward(source, offer, "hero", run.actor("hero").position)

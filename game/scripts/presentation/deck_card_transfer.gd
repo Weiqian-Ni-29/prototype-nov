@@ -21,7 +21,7 @@ static func card_face(card: Dictionary, light: Color, font: Font) -> PanelContai
 	var panel := PanelContainer.new()
 	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	panel.custom_minimum_size = FACE_SIZE
-	var style := UI.box(Color("284136"), light, 4, 7)
+	var style := UI.box(Color("2b323e"), light, 4, 7)
 	style.shadow_color = Color(light, 0.28)
 	style.shadow_size = 9
 	panel.add_theme_stylebox_override("panel", style)

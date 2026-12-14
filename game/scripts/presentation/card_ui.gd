@@ -6,8 +6,8 @@ const SHIELD = preload("res://assets/ui/shield-badge.svg")
 const BOW = preload("res://assets/ui/chess-bow.svg")
 const CARD_FRAME = preload("res://assets/ui/card-art/frame.png")
 const GOLD = Color("dec38e")
-const INK = Color("ede6cf")
-const MUTED = Color("b1c3b5")
+const INK = Color("e9e5dc")
+const MUTED = Color("b8c1cf")
 const GREEN = Color("aad5b6")
 const ORANGE = Color("efb58f")
 
@@ -37,7 +37,7 @@ static func cost_badge(parent: Node, cost: int) -> PanelContainer:
 	badge.custom_minimum_size = Vector2(28, 26)
 	badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	badge.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	badge.add_theme_stylebox_override("panel", box(Color("244f51"), Color("6b9a94"), 2, 5))
+	badge.add_theme_stylebox_override("panel", box(Color("2a364b"), Color("717e94"), 2, 5))
 	parent.add_child(badge)
 	var caption := label(badge, str(cost), 16, Color("d6efea"))
 	caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -56,9 +56,9 @@ static func accent(button: Button) -> void:
 	button.add_theme_stylebox_override("hover", box(Color("efd6a1"), GOLD, 8))
 	button.add_theme_stylebox_override("pressed", box(Color("bc9f65"), GOLD, 8))
 	for role in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
-		button.add_theme_color_override(role, Color("1d3329"))
+		button.add_theme_color_override(role, Color("202630"))
 
-static func panel(parent: Node, color: Color = Color("213b33"), border: Color = Color("657e6c")) -> VBoxContainer:
+static func panel(parent: Node, color: Color = Color("202b3b"), border: Color = Color("596a80")) -> VBoxContainer:
 	var frame := PanelContainer.new()
 	frame.add_theme_stylebox_override("panel", box(color, border, 9))
 	parent.add_child(frame)
@@ -77,6 +77,11 @@ static func scroll(parent: Container) -> ScrollContainer:
 
 static func art(parent: Node, entry: Dictionary, minimum: Vector2, full_portrait: bool = false) -> Control:
 	var texture: Texture2D
+	var story_portrait: String = entry.get("story_portrait", "")
+	if not story_portrait.is_empty():
+		var path := "res://assets/portraits/harvest/%s.png" % story_portrait
+		if ResourceLoader.exists(path, "Texture2D"):
+			texture = load(path) as Texture2D
 	var portrait: String = entry.get("portrait", "")
 	if not portrait.is_empty():
 		var path := "res://assets/portraits/%s.png" % portrait
@@ -105,6 +110,8 @@ static func art(parent: Node, entry: Dictionary, minimum: Vector2, full_portrait
 		texture = SHIELD if icon == "shield" else BOW if icon == "chess_bow" else InventoryPage.icon(icon)
 	var image := InventoryPage.item_image(texture)
 	image.custom_minimum_size = minimum
+	if not story_portrait.is_empty():
+		image.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	parent.add_child(image)
 	return image
 

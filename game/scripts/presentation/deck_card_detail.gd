@@ -26,7 +26,7 @@ func _ready() -> void:
 	color = Color(SHADE, 0)
 	gui_input.connect(_backdrop_input)
 	frame = PanelContainer.new()
-	frame.add_theme_stylebox_override("panel", UI.box(Color("192f28"), Color("a59165"), 14, 12))
+	frame.add_theme_stylebox_override("panel", UI.box(Color("1c222c"), Color("a59165"), 14, 12))
 	add_child(frame)
 	var columns := HBoxContainer.new()
 	columns.add_theme_constant_override("separation", 18)
@@ -66,12 +66,12 @@ func _ready() -> void:
 
 func show_art(card: Dictionary) -> void:
 	UI.clear(art)
-	var tint := Color("254238")
+	var tint := Color("29313e")
 	match card.kind:
 		"weapon", "armor", "accessory": tint = Color("484131")
-		"defense": tint = Color("2a454a")
+		"defense": tint = Color("2e3746")
 		"spell": tint = Color("303d51")
-	art.add_theme_stylebox_override("panel", UI.box(tint, Color("617f6b"), 0, 8))
+	art.add_theme_stylebox_override("panel", UI.box(tint, Color("616c7f"), 0, 8))
 	var image := UI.art(art, card, Vector2.ZERO, true)
 	image.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	for side in [SIDE_TOP, SIDE_LEFT, SIDE_BOTTOM, SIDE_RIGHT]:

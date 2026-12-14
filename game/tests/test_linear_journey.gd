@@ -48,7 +48,7 @@ func check_pools() -> void:
 
 	for id in Journey.ENCOUNTERS:
 		var passage: Array = Journey.ENCOUNTERS[id]
-		expect(passage[2].length() <= 28 and passage[3].all(func(label): return label.length() <= 12),
+		expect(passage[2].length() <= 90 and passage[3].all(func(label): return label.length() <= 12),
 			id + " keeps the story to a single sentence and uses short actions.")
 
 func check_checkpoints() -> void:
@@ -238,9 +238,11 @@ func check_playable_route(game: Node) -> void:
 		expect(screen != null, "The journey is the default expedition screen.")
 		if screen == null:
 			return
-		expect(screen.find_children("JourneyChoice*", "Button", true, false).size() == (1 if i == Journey.STOPS - 1 else 3),
+		expect(screen.find_children("JourneyChoice*", "Button", true, false).size() == Journey.encounter(run.data).choices.size(),
 			"Only actions and stake labels appear before reveal.")
-		if not press_named(screen, "JourneyChoice0" if i == 1 or i == Journey.STOPS - 1 else "JourneyChoice2"):
+		var id := Journey.node_id(run.data)
+		var choice_index := 2 if id == "clock_core" else 0 if Journey.BOSSES.has(id) or id in Journey.INTERLUDES or i == 1 else 2
+		if not press_named(screen, "JourneyChoice%d" % choice_index):
 			return
 		var entry := Journey.current(run.data)
 		var kind: String = entry.kind
@@ -260,18 +262,18 @@ func check_playable_route(game: Node) -> void:
 				battle_count += 1
 			if not press_text(game.modal_layer, "开始战斗") or game.combat == null:
 				return
-			expect(game.combat.final_battle == (kind == "boss") and game.ui.has_node("ChessBattle"),
+			expect(game.combat.final_battle == (id == Journey.FINAL) and game.ui.has_node("ChessBattle"),
 				"The selected node enters the real card battle.")
 			if kind == "boss":
 				expect(not game.combat.can_retreat(), "The final battle is terminal.")
-				expect(game.combat.commanders[Chess.ENEMY].name == "捕鲸机", "The final opponent is the jammed winch.")
+				expect(game.combat.commanders[Chess.ENEMY].name == Journey.SPEAKERS[id][0], "Each gate has the selected story boss.")
 			game.combat.commanders[Chess.ENEMY].hp = 0
 			game.combat._check_outcome()
 			game._finish_battle()
 			if kind == "boss":
-				expect(settlement_ends_at_surface(run), "Breaking the winch settles the final encounter directly.")
+				expect(run.data.status == "exploring" and Journey.current(run.data).settled, "Boss victory keeps the route open for the next chapter or final choice.")
 			expect(run.data.has("pending_victory") and not run.data.has("battle_shop"), "Battles show loot without opening an unrelated merchant.")
-			check_victory_card_choice(game, battle_count == 1 or kind == "boss", kind == "boss")
+			check_victory_card_choice(game, battle_count == 1 or kind == "boss", false)
 		elif kind == "shop":
 			if not press_named(game.ui, "JourneyEnter") or not press_text(game.modal_layer, "离开商店"):
 				return
@@ -279,11 +281,13 @@ func check_playable_route(game: Node) -> void:
 		expect(settled.get("settled", false), "The revealed node records its settlement.")
 		if i < Journey.STOPS - 1 and not press_named(game.ui, "JourneyAdvance"):
 			return
-	expect(battle_count > 0 and boss_count == 1 and run.data.status == "won" and run.data.journey.history.size() == Journey.STOPS,
-		"All seven stops can complete through the game's normal entry points.")
+	expect(battle_count > 0 and boss_count == 4 and run.data.status == "won" and run.data.journey.history.size() == Journey.STOPS,
+		"All fourteen stops can complete through the game's normal entry points.")
 
-func settlement_ends_at_surface(run: RefCounted) -> bool:
-	return run.data.status == "won" and Journey.current(run.data).text.begins_with("绞盘停了")
+func check_good_ending(run: RefCounted) -> void:
+	expect(run.data.journey.ending == "dawn" and Journey.good_ending_ready(run.data) and Journey.evidence(run.data).size() == 3,
+		"Repairing the lamp, reserving berths and winning the beacon battle unlocks the chosen dawn ending.")
+	expect(run.load_game().ok and run.data.journey.ending == "dawn", "The chosen good ending survives reload.")
 
 func execute() -> void:
 	check_pools()
@@ -300,6 +304,7 @@ func execute() -> void:
 	game.run.save_path = save_path
 	game.chosen_seed = str(seed_for("elite", 2))
 	check_playable_route(game)
+	check_good_ending(game.run)
 	game.queue_free()
 	await process_frame
 	await process_frame

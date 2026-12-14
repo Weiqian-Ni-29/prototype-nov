@@ -10,7 +10,7 @@ const Items = preload("res://scripts/domain/expedition_items.gd")
 const Cards = preload("res://scripts/domain/card_catalog.gd")
 const Journey = preload("res://scripts/domain/journey.gd")
 const Packs = preload("res://scripts/domain/shop_packs.gd")
-const SAVE_VERSION = 17
+const SAVE_VERSION = 18
 const LEGACY_MAP_RADIUS = 8
 const REMOVED_WEATHER_CARDS = ["rain", "sun", "fog_spell"]
 const REMOVED_SUPPLIES = ["salve", "ether"]
@@ -32,8 +32,8 @@ func new_run(seed_value: int, profession: String, use_journey: bool = false) -> 
 	rng.seed = seed_value ^ 0x5eed123
 	data = {"version": SAVE_VERSION, "seed": seed_value, "profession": profession, "day": 1, "steps_today": 0, "tiles": generated.tiles, "start": generated.start, "boss": generated.boss, "peace": {}, "chapter": 0, "actors": {}, "explored": {}, "visited": {}, "flags": {}, "knowledge": {}, "story": {}, "rewards": {}, "choices": [], "status": "exploring", "log": [], "battles": 0, "transaction": 0, "pending_battle": {}}
 	var hero_def = Catalog.PROFESSIONS[profession].duplicate(true)
-	hero_def["title"] = "旅人"
-	hero_def["name"] = "旅人"
+	hero_def["title"] = "无名客"
+	hero_def["name"] = "无名客"
 	hero_def["portrait"] = "hero"
 	hero_def["skill"] = "gravity"
 	hero_def["attack_delivery"] = "ranged"
@@ -60,7 +60,7 @@ func new_run(seed_value: int, profession: String, use_journey: bool = false) -> 
 	reveal(generated.start)
 	if use_journey:
 		Journey.begin(self)
-	note("酒馆被鲸吞了。你拿上牌去找出口。")
+	note("砂港没有天亮。你背起拒收回执，沿灯路去钟心。")
 
 func migrate_to_journey() -> Dictionary:
 	if data.has("journey"):
@@ -235,7 +235,7 @@ func _initialize_nodes(rebalance: bool = false, opening_route: Array = [], openi
 	cells.sort()
 	for cell in cells:
 		var tile = data.tiles[cell]
-		var title: String = "酒馆" if tile.site == "start" else Nodes.story(node_at(cell)).get("location", Catalog.terrain_name(tile.base_terrain))
+		var title: String = "退件所" if tile.site == "start" else Nodes.story(node_at(cell)).get("location", Catalog.terrain_name(tile.base_terrain))
 		if not by_title.has(title):
 			by_title[title] = []
 		by_title[title].append(cell)
@@ -249,7 +249,7 @@ func node_at(cell: String) -> Dictionary:
 
 func location_name(cell: String) -> String:
 	if cell == data.boss and boss_known():
-		return "捕鲸机"
+		return "盖章人"
 	return location_names.get(cell, Catalog.terrain_name(data.tiles[cell].terrain))
 
 func _node_access(id: String) -> Dictionary:
@@ -890,7 +890,7 @@ func load_game(path: String = "") -> Dictionary:
 	if json.parse(FileAccess.get_file_as_string(path)) != OK or not json.data is Dictionary:
 		return fail("存档损坏了，原来的文件还在。")
 	var loaded: Dictionary = json.data
-	if not _whole_number(loaded.get("version", -1)) or int(loaded.version) not in [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, SAVE_VERSION] or not loaded.has_all(["actors", "tiles", "rng_state", "day", "explored", "status"]):
+	if not _whole_number(loaded.get("version", -1)) or int(loaded.version) not in [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, SAVE_VERSION] or not loaded.has_all(["actors", "tiles", "rng_state", "day", "explored", "status"]):
 		return fail("存档版本不兼容，或者进度记录不完整。")
 	if int(loaded.version) >= 4 and (not loaded.get("relic_seen") is Dictionary or not loaded.get("nodes") is Dictionary):
 		return fail("遗器发现记录无效。")
@@ -900,6 +900,10 @@ func load_game(path: String = "") -> Dictionary:
 		_remove_battle_weather(loaded)
 	if int(loaded.version) < 16:
 		_migrate_enhancements(loaded)
+	# A seven-stop whale route cannot safely map to the new boss/ending checkpoints.
+	# Leave its file untouched so it remains playable with the previous version.
+	if loaded.get("journey") is Dictionary and loaded.journey.get("route") is Array and loaded.journey.route.size() == 7:
+		return fail("这是旧版七段旅途存档。请开启《明日欠收》新旅途；旧文件尚未改动，可用旧版本继续。")
 	var invalid = _validate_save(loaded)
 	if invalid != "":
 		return fail("存档内容无效：" + invalid + "。旧文件没有被覆盖。")
@@ -989,7 +993,7 @@ func load_game(path: String = "") -> Dictionary:
 	return success()
 
 func _migrate_story(loaded: Dictionary) -> void:
-	loaded.actors.hero.name = "旅人"
+	loaded.actors.hero.name = "无名客"
 	loaded.flags.erase("hero_identity_revealed")
 	for id in Catalog.COMPANIONS:
 		loaded.actors[id].name = Catalog.COMPANIONS[id].name
@@ -1000,13 +1004,13 @@ func _migrate_story(loaded: Dictionary) -> void:
 	var receipt: Dictionary = loaded.get("pending_story_rewards", {})
 	if receipt.get("kind") == "starter_deck" or receipt.get("source") == "村庄":
 		receipt.kind = "starter_deck"
-		receipt.source = "酒馆老板"
+		receipt.source = "阿墨"
 	var victory: Dictionary = loaded.get("pending_victory", {})
 	if victory.has("opponent") and (loaded.status == "won" or Journey.current(loaded).get("kind") == "boss"):
 		victory.opponent = Catalog.ENEMIES.war_god.name
 	for entry in loaded.get("journey", {}).get("history", []):
 		if entry.settled:
-			entry.text = "绞盘停了。鲸张开了嘴。" if entry.kind == "boss" and loaded.status == "won" else "已结算。"
+			entry.text = "最后一枚印章停下了。" if entry.kind == "boss" and loaded.status == "won" else "已结算。"
 
 func _remove_battle_weather(loaded: Dictionary) -> void:
 	if loaded.get("card_deck") is Array:

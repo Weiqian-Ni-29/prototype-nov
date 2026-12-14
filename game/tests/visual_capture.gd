@@ -2,9 +2,10 @@ extends SceneTree
 ## Presentation fixtures, deliberately separate from no-cheat end-to-end journeys.
 const Main = preload("res://scenes/main.tscn")
 const Catalog = preload("res://scripts/domain/catalog.gd")
+const Journey = preload("res://scripts/domain/journey.gd")
 const Chess = preload("res://scripts/domain/chess_battle.gd")
 var game: Node
-var destination = "user://visual-checks"
+var destination = "res://../test-results/harvest-visuals"
 var checks = 0
 var failed = false
 
@@ -19,7 +20,8 @@ func expect(value: bool, label: String) -> void:
 
 func capture(name: String) -> void:
 	await process_frame
-	await RenderingServer.frame_post_draw
+	# Native windows may be occluded during automation; render explicitly.
+	RenderingServer.force_draw()
 	if game.modal_layer.has_node("StoryScreen"):
 		inspect_story_layout()
 	var image = root.get_texture().get_image()
@@ -271,14 +273,14 @@ func capture_finale() -> void:
 	expect(battle.begin(run, encounter, run.card_deck()).ok, "Finale starts the actual boss battle")
 	game.combat = battle
 	game._refresh()
-	await capture("battle-winch")
-	expect(battle.commanders[Chess.ENEMY].name == "捕鲸机", "The finale fights the whaling winch")
+	await capture("battle-stamper")
+	expect(battle.commanders[Chess.ENEMY].name == "盖章人", "The finale fights the stamp keeper")
 	battle.commanders[Chess.ENEMY].hp = 0
 	expect(battle._check_outcome() and battle.outcome == "victory", "Breaking the winch resolves combat directly")
 	game.combat = null
 	game._ending_story()
 	await capture("story-surface")
-	expect(story_page() == Vector2i(1, 1) and "刚才那杯" in story_text().text, "The ending is one short line")
+	await capture_story_body("ending-quiet", game.narrative.main_ending().text)
 	game._close_modal()
 
 func capture_journey_reveal() -> void:
@@ -298,6 +300,10 @@ func execute() -> void:
 	var test_save = "user://visual-test-run-%d.json" % OS.get_process_id()
 	game.run.save_path = test_save
 	game.chosen_seed = "20261104"
+	if "--harvest-only" in OS.get_cmdline_user_args():
+		await capture_harvest()
+		finish(test_save)
+		return
 	if "--journey-only" in OS.get_cmdline_user_args():
 		game._begin_opening_story()
 		await capture("story-opening")
@@ -309,7 +315,7 @@ func execute() -> void:
 		game.run.data.status = "won"
 		game._ending_story()
 		await capture("story-ending")
-		expect(story_page() == Vector2i(1, 1), "The main ending fits on one screen")
+		await capture_story_body("journey-ending", game.narrative.main_ending().text)
 		finish(test_save)
 		return
 	var menu_state = game.screen_state
@@ -444,6 +450,7 @@ func execute() -> void:
 		doll.queue_free()
 	inspect_character_poses()
 	await capture_finale()
+	await capture_harvest()
 	finish(test_save)
 
 func finish(test_save: String) -> void:
@@ -452,3 +459,79 @@ func finish(test_save: String) -> void:
 			DirAccess.remove_absolute(test_save + suffix)
 	print("VISUAL FIXTURES: %d checks; failed=%s; captures=%s" % [checks, failed, ProjectSettings.globalize_path(destination)])
 	quit(1 if failed else 0)
+
+func capture_harvest() -> void:
+	game._close_modal()
+	game._begin_opening_story()
+	await capture("harvest-prologue")
+	game._close_modal()
+	game._show_opening(game.Screen.MENU)
+	game._start_new()
+	game.set_process(false)
+	var run = game.run
+	for id in ["gate", "hospital", "council", Journey.FINAL, "valley", "ridge", "camp", "girl_lamp", "girl_berth", "girl_reply", "clock_core"]:
+		run.data.journey.step = run.data.journey.route.find(id)
+		game._refresh()
+		await capture("harvest-" + id)
+		expect(game.modal_layer.get_child_count() == 0, "Harvest encounter is unobstructed: " + id)
+		var view = game.ui.get_node("JourneyScreen")
+		var passage := Journey.encounter(run.data)
+		if not passage.portrait.is_empty():
+			var avatar = view.find_child("JourneyPortrait", true, false)
+			expect(avatar != null and avatar.texture != null and avatar.texture_filter == CanvasItem.TEXTURE_FILTER_NEAREST,
+				"Pixel portrait is loaded without smoothing: " + id)
+		for control in view.find_children("*", "Control", true, false):
+			if control is Label or control is Button:
+				expect(root.get_visible_rect().encloses(control.get_global_rect()), "Harvest dialogue and choices fit: " + id + "/" + control.name)
+	for ending in ["renew", "silence", "dawn", "undelivered"]:
+		run.data.status = "failed" if ending == "undelivered" else "won"
+		run.actor("hero").hp = 0 if ending == "undelivered" else run.actor("hero").hp_max
+		run.data.battles = 1 if ending == "undelivered" else 4
+		run.data.journey.ending = "" if ending == "undelivered" else ending
+		run.data.flags.failure_reason = "己方主战者倒下，远征在这里中断了。"
+		game._refresh()
+		var epilogue: Dictionary = game.narrative.main_ending()
+		var view = game.ui.get_node("JourneyScreen")
+		expect(view.find_child("JourneyStoryTitle", true, false).text == epilogue.title
+			and view.find_child("JourneyStoryBody", true, false).text == epilogue.summary,
+			"The finished record shows the outcome instead of the last encounter: " + ending)
+		await capture("harvest-record-" + ending)
+		for control in view.find_children("*", "Control", true, false):
+			if control is Label or control is Button:
+				expect(root.get_visible_rect().encloses(control.get_global_rect()), "Ending record fits: " + ending + "/" + control.name)
+		game._ending_story()
+		var backdrop = game.modal_layer.get_node("StoryScreen").get_child(0) as TextureRect
+		expect(backdrop.texture.resource_path == "res://assets/story/%s.png" % epilogue.scene,
+			"The ending reader loads the chosen artwork: " + ending)
+		await capture_story_body("harvest-ending-" + ending, epilogue.text)
+		game._close_modal()
+	# A rendered contact sheet for reviewing the eight project assets together.
+	game._clear(game.ui)
+	var backdrop := ColorRect.new()
+	backdrop.color = Color("151d2b")
+	game.ui.add_child(backdrop)
+	backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var column := VBoxContainer.new()
+	backdrop.add_child(column)
+	game._story_region(column, 0.04, 0.03, 0.96, 0.97)
+	game._text(column, "明日欠收 · 砂港人物", 32, game.gold)
+	var grid := GridContainer.new()
+	grid.columns = 4
+	grid.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	column.add_child(grid)
+	for id in ["gate", "hospital", "council", Journey.FINAL, "valley", "ridge", "camp", "girl_lamp"]:
+		var cell := VBoxContainer.new()
+		cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		cell.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		grid.add_child(cell)
+		var avatar := TextureRect.new()
+		avatar.texture = game._story_portrait(Journey.SPEAKERS[id][1])
+		avatar.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		avatar.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		avatar.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		avatar.custom_minimum_size = Vector2(250, 260)
+		avatar.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		cell.add_child(avatar)
+		var label = game._text(cell, Journey.SPEAKERS[id][0], 23, game.gold)
+		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	await capture("harvest-cast")
