@@ -3,6 +3,7 @@ extends SceneTree
 const Main = preload("res://scenes/main.tscn")
 const Run = preload("res://scripts/domain/expedition.gd")
 const Journey = preload("res://scripts/domain/journey.gd")
+const Trail = preload("res://scripts/presentation/atlas_trail.gd")
 const Chess = preload("res://scripts/domain/chess_battle.gd")
 const Cards = preload("res://scripts/domain/card_catalog.gd")
 
@@ -290,6 +291,69 @@ func check_victory_card_choice(game: Node, claim_card: bool, finale: bool) -> vo
 	expect(press_text(game.modal_layer, "查看结局" if finale else "返回旅途"),
 		"After resolving cards the receipt continues to the correct destination.")
 
+func check_steps(trail: Trail, roads: Array, destination: Vector2) -> void:
+	var taken := [trail.travel_path]
+	var on_deck := true
+	for tick in 1200:
+		if not trail.walking:
+			break
+		var before := trail.walker
+		trail.walk(0.04)
+		var road := trail.paths[trail.travel_path]
+		on_deck = on_deck and before.distance_to(trail.walker) <= Trail.WALK_SPEED * 0.04 + 0.01 \
+			and road.get_closest_point(trail.walker).distance_to(trail.walker) < 0.05
+		if taken.back() != trail.travel_path:
+			taken.append(trail.travel_path)
+	expect(on_deck and taken == roads, "Each step stays on the connected decks %s" % [roads])
+	expect(not trail.walking and trail.walker.distance_to(destination) < 0.1, "Arrive on foot at the exact target")
+
+func check_walks() -> void:
+	for longer in [true, false]:
+		for chapter in 4:
+			for branch in (2 if chapter < 3 else 1):
+				var trail := Trail.new()
+				trail.setup(chapter, 0, branch, null, true, longer)
+				trail.focus_branch = branch
+				var origin := trail.walker
+				trail.explore(Vector2(640, 120), true)
+				if chapter < 3 or longer:
+					trail.explore(trail.stops.back(), true)
+				trail.explore(trail.paths[0].sample_baked(110), false)
+				expect(not trail.walking and trail.walker == origin, "Water, locked roads and unsettled exits do not start travel")
+				if chapter < 3:
+					var other := 1 - branch
+					trail.explore(trail.paths[other].sample_baked(330), true)
+					for tick in 16:
+						trail.walk(0.04)
+					var mid := trail.walker
+					trail.walk_to_stop(true)
+					expect(mid == trail.walker and mid.distance_to(origin) > 40, "Changing forks does not relocate the courier")
+					check_steps(trail, [other, branch], trail.stops[branch + 1])
+				trail.free()
+
+				var last := (5 if longer else 3) - (2 if chapter == 3 else 0)
+				trail = Trail.new()
+				trail.setup(chapter, last, branch, null, true, longer)
+				var chain := [branch, branch+2, 4, 5, 6] if chapter < 3 else [0, 1, 2]
+				chain.resize(last)
+				trail.explore(origin, false)
+				var reverse := chain.duplicate()
+				reverse.reverse()
+				check_steps(trail, reverse, origin)
+				trail.walk_to_stop(false)
+				check_steps(trail, chain, trail.stops.back())
+				trail.free()
+
+func finish_walk(game: Node, step: int) -> void:
+	var atlas = game.modal_layer.get_node("RouteMap")
+	expect(game.stage_transition and atlas.trail.walking and game.run.data.journey.step == step,
+		"Reduced motion still waits for the walk before advancing the journey")
+	for tick in 200:
+		if not game.stage_transition:
+			break
+		atlas._process(0.05)
+	expect(not game.stage_transition and game.run.data.journey.step == step+1, "Only arrival advances to the next stop")
+
 func check_playable_route(game: Node, legacy: bool = false) -> void:
 	game.reduce_chess_movement = true
 	game._start_new()
@@ -380,10 +444,12 @@ func check_playable_route(game: Node, legacy: bool = false) -> void:
 			press_named(game.ui, "JourneyMap")
 			if not press_named(game.modal_layer, "Pin_" + destination):
 				return
+			finish_walk(game, i)
 			expect(Journey.node_id(run.data) == destination, "The selected branch becomes the next encounter.")
 		elif i < total - 1:
 			if not press_named(game.modal_layer, "MapConfirm"):
 				return
+			finish_walk(game, i)
 			if Journey.crosses_chapter(i, run.data.journey):
 				var next_map = game.modal_layer.get_node("RouteMap")
 				expect(next_map.chapter == Journey.chapter_index(i+1, run.data.journey) and next_map.local_step == 0, "Next district opens in order.")
@@ -399,6 +465,7 @@ func check_good_ending(run: RefCounted) -> void:
 	expect(run.load_game().ok and run.data.journey.ending == "dawn", "The chosen good ending survives reload.")
 
 func execute() -> void:
+	check_walks()
 	check_pools()
 	check_maps()
 	check_checkpoints()

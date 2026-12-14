@@ -3,6 +3,8 @@ extends Node2D
 const HEIGHT := 137.0
 const INK := Color("231c20")
 const GOLD := Color("ffd26a")
+const WALK_SPEED := 320.0
+const DECK_RADIUS := 23.0
 const ROUTES := [
 	[
 		[153,829, 274,783, 393,702, 362,649, 313,619, 276,519, 321,473, 470,448],
@@ -69,25 +71,23 @@ var chosen: int
 var focus_branch := -1
 var walker := Vector2.ZERO
 var facing := 1.0
-var travelling := false
-var travel_path := -1
+var walking := false
+# Keep the actual bridge and arc length, even where two bridges overlap on screen.
+var open_paths: Array[int] = []
+var travel_path := 0
 var travel_distance := 0.0
+var goal_path := 0
+var goal_distance := 0.0
+var station_path := 0
+var station_distance := 0.0
 var reduced: bool
 var time := 0.0
 var stride := 0.0
 var last_foot := 0
 var current_point := 0
 var weather: Node2D
-var roaming := false
-var afloat := false
 var goal := Vector2.ZERO
 var heading := Vector2.RIGHT
-var roam_from := Vector2.ZERO
-var roam_curve := -1
-var roam_start := 0.0
-var roam_end := 0.0
-var roam_length := 0.0
-var on_landing := true
 
 static func roads(chapter: int, longer: bool) -> Array:
 	if not longer:
@@ -141,6 +141,15 @@ func setup(chapter: int, stage: int, branch: int, air: Node2D, quiet: bool, long
 			stops.append(_end(i))
 		current_point = stage
 
+	for i in paths.size():
+		if not shown(i) or _from_step(i) > local_step:
+			continue
+		open_paths.append(i)
+		if _from_step(i) < local_step:
+			station_path = i
+			station_distance = paths[i].get_baked_length()
+	travel_path = station_path
+	travel_distance = station_distance
 	walker = stops[current_point]
 	goal = walker
 	facing = -1 if chapter == 1 else 1
@@ -163,10 +172,12 @@ func next_stop() -> int:
 
 func _process(delta: float) -> void:
 	time += delta
-	if roaming and not travelling:
-		roam_start = move_toward(roam_start,roam_end,delta*(417 if afloat else 310))
-		_roam_step(roam_start)
 	queue_redraw()
+
+func _from_step(index: int) -> int:
+	if not forked:
+		return index
+	return floori(index / 2.0) if index < 4 else index - 2
 
 func shown(index: int) -> bool:
 	if not forked:
@@ -175,8 +186,9 @@ func shown(index: int) -> bool:
 		return current_point == stops.size() - 1
 	return local_step == 0 or index >= 4 or index % 2 == chosen
 
-func _near(where: Vector2) -> int:
-	var best := 23.0
+func explore(where: Vector2, onward: bool) -> void:
+	# Only a click on the deck may replace the current walking target.
+	var best := DECK_RADIUS
 	var found := -1
 	for i in paths.size():
 		if not shown(i):
@@ -185,45 +197,48 @@ func _near(where: Vector2) -> int:
 		if d < best:
 			best = d
 			found = i
-	return found
+	if found not in open_paths or (forked and found == paths.size() - 1):
+		return
+	if not onward and _from_step(found) == local_step:
+		return
+	_set_goal(found, paths[found].get_closest_offset(where))
 
-func explore(where: Vector2) -> void:
-	# An uncommitted destination never touches the expedition or the RNG.
-	roam_from = walker
-	var near := _near(where)
-	on_landing = near >= 0
-	goal = paths[near].get_closest_point(where) if on_landing else where
-	roam_curve = -1
-	for i in paths.size():
-		if shown(i) and paths[i].get_closest_point(walker).distance_to(walker)<3.0 and paths[i].get_closest_point(goal).distance_to(goal)<3.0:
-			roam_curve = i
-			break
-	afloat = roam_curve < 0
-	roam_start = 0.0
-	roam_end = walker.distance_to(goal)
-	if roam_curve >= 0:
-		roam_start = paths[roam_curve].get_closest_offset(walker)
-		roam_end = paths[roam_curve].get_closest_offset(goal)
-	roam_length = absf(roam_end-roam_start)
-	roaming = true
-	if reduced or roam_length < 1:
-		_roam_step(roam_end)
+func walk_to_stop(advance: bool) -> void:
+	if advance:
+		var index := next_path()
+		_set_goal(index, paths[index].get_baked_length())
+	else:
+		_set_goal(station_path, station_distance)
+
+func _set_goal(index: int, distance: float) -> void:
+	goal_path = index
+	goal_distance = distance
+	goal = paths[index].sample_baked(distance)
+	walking = travel_path != goal_path or travel_distance != goal_distance
 	queue_redraw()
 
-func _roam_step(distance: float) -> void:
-	var dest := goal
-	if not is_equal_approx(distance,roam_end):
-		dest = paths[roam_curve].sample_baked(distance,true) if roam_curve>=0 else roam_from.lerp(goal,distance/roam_length)
-	else:
-		roaming = false
-		afloat = not on_landing
-	_step_to(dest)
-
-func follow(fraction: float) -> void:
-	var curve := paths[travel_path]
-	travel_distance = curve.get_baked_length() * fraction
-	var next := curve.sample_baked(travel_distance, true)
-	_step_to(next)
+func walk(delta: float) -> void:
+	if not walking:
+		return
+	# Before the route is chosen both arms start at the same pier. Afterwards
+	# the visible bridges form a single ordered chain, traversable both ways.
+	var switching := forked and local_step == 0
+	var forward := goal_path > travel_path
+	var road := paths[travel_path]
+	var limit := goal_distance
+	if travel_path != goal_path:
+		limit = road.get_baked_length() if forward and not switching else 0.0
+	travel_distance = move_toward(travel_distance, limit, WALK_SPEED * minf(delta, 0.08))
+	_step_to(road.sample_baked(travel_distance))
+	if travel_distance != limit:
+		return
+	if travel_path == goal_path:
+		walking = false
+		return
+	# Always visit the joint. A screen-space crossing is never a junction.
+	var adjacent := open_paths.find(travel_path) + (1 if forward else -1)
+	travel_path = open_paths[adjacent]
+	travel_distance = 0.0 if forward or switching else paths[travel_path].get_baked_length()
 
 func _step_to(next: Vector2) -> void:
 	if walker.distance_squared_to(next)>0.001:
@@ -234,7 +249,7 @@ func _step_to(next: Vector2) -> void:
 	stride += walker.distance_to(next)
 	walker = next
 	var foot := floori(stride / 82)
-	if last_foot != foot and not afloat and not reduced:
+	if last_foot != foot and not reduced:
 		weather.cue("step", walker, -9.0, 0.94 if foot % 2 else 1.08)
 		last_foot = foot
 	queue_redraw()
@@ -243,11 +258,8 @@ func _draw() -> void:
 	for i in paths.size():
 		if not shown(i):
 			continue
-		var from_step := i
-		if forked:
-			from_step = floori(i / 2.0) if i < 4 else i - 2
 		var on_path := i == next_path() and (focus_branch != -1 or local_step > 0 or not forked)
-		var visited := from_step < local_step
+		var visited := _from_step(i) < local_step
 		_ribbon(i, visited, on_path and not visited)
 	for i in stops.size():
 		if forked and local_step > 0 and i in [1,2] and i != chosen + 1:
@@ -263,7 +275,7 @@ func _draw() -> void:
 		draw_circle(p, radius-4, Color("b84429") if i > current_point else Color("205359"), true, -1, true)
 		if live:
 			draw_arc(p, 21+3*sin(time*4), 0, TAU, 44, GOLD, 2, true)
-	if roaming:
+	if walking:
 		draw_arc(goal,20+sin(time*6)*4,0,TAU,44,INK,5,true)
 		draw_arc(goal,20+sin(time*6)*4,0,TAU,44,GOLD,2.5,true)
 		draw_circle(goal,5,Color("a2ffde"),true,-1,true)

@@ -194,7 +194,7 @@ func _footer() -> void:
 	status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	status.alignment = BoxContainer.ALIGNMENT_CENTER
 	detail = _label(status,"",20,PAPER)
-	_label(status,"点击移动  ·  拖动查看  ·  滚轮缩放  ·  空格定位",15,Color("c3d6dd"))
+	_label(status,"点栈桥行走  ·  拖动查看  ·  滚轮缩放  ·  空格定位",15,Color("c3d6dd"))
 	if choosing:
 		for i in options.size():
 			var button := _button(bar, Journey.STATIONS[options[i]][0], _preview.bind(i))
@@ -322,6 +322,16 @@ func _pan_limits(magnification: float) -> Vector2:
 	return (size*0.5/magnification - Vector2(85,98)*room).min(EXTENT*0.5)
 
 func _process(delta: float) -> void:
+	if trail.walking:
+		trail.walk(delta)
+		if game.reduce_chess_movement:
+			diorama._update_courier(0)
+		if following:
+			if not game.reduce_chess_movement:
+				target_center = trail.walker - Vector2(0,60)
+			if not trail.walking:
+				_finish_walk()
+				return
 	if not following:
 		var pan := Vector2(Input.get_axis("ui_left","ui_right"), Input.get_axis("ui_up","ui_down"))
 		pan += Vector2(int(Input.is_key_pressed(KEY_D))-int(Input.is_key_pressed(KEY_A)),int(Input.is_key_pressed(KEY_S))-int(Input.is_key_pressed(KEY_W)))
@@ -372,9 +382,7 @@ func _gui_input(event: InputEvent) -> void:
 			if point.distance_to(weather.bell_point())<85 or point.distance_to(weather.vent_point())<65:
 				weather.tap(point)
 			else:
-				trail.explore(point.clamp(Vector2(8,12),EXTENT-Vector2(8,8)))
-				if game.reduce_chess_movement:
-					diorama._update_courier(0)
+				trail.explore(point, departure or can_go)
 	elif event is InputEventMouseMotion and dragging:
 		moved = moved or event.position.distance_to(down) > 4.0
 		target_center -= event.relative / zoom
@@ -395,12 +403,7 @@ func back() -> void:
 func _travel() -> void:
 	if following or game.stage_transition:
 		return
-	if not departure and not can_go:
-		back()
-		return
-	if game.reduce_chess_movement:
-		_arrive()
-		return
+	trail.walk_to_stop(can_go)
 	following = true
 	dragging = false
 	confirm.disabled = true
@@ -408,41 +411,27 @@ func _travel() -> void:
 	game.stage_transition = true
 	for button in controls:
 		button.disabled = true
-	if departure:
-		_close_gate()
+	if not trail.walking:
+		_finish_walk()
 		return
-	var away := trail.walker.distance_to(trail.stops[trail.current_point])>1
-	trail.roaming = false
-	trail.afloat = false
-	trail.travelling = true
-	trail.travel_path = trail.next_path()
-	weather.release_steam()
-	target_zoom = _normal_zoom()*1.1
-	target_center = trail.walker
 	detail.text = "去往  ·  " + destination
-	var walk := create_tween()
-	walk.tween_interval(0.16)
-	var route := trail.paths[trail.travel_path]
-	var start := route.get_closest_offset(trail.walker)/route.get_baked_length()
-	if away and route.get_closest_point(trail.walker).distance_to(trail.walker) > 4:
-		var length := trail.walker.distance_to(route.sample_baked(start*route.get_baked_length()))
-		trail.afloat = true
-		walk.tween_method(_fly_to,trail.walker,route.sample_baked(start*route.get_baked_length()),clampf(length/520,0.18,2.6))
-		walk.tween_callback(func(): trail.afloat = false)
-	var duration := clampf(route.get_baked_length()*(1-start)/350.0,0.24 if away else 1.18,3.05)
-	walk.tween_method(_stride,start,1.0,duration).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
-	walk.tween_callback(_close_gate)
+	if game.reduce_chess_movement:
+		target_zoom = _min_zoom()
+		target_center = EXTENT * 0.5
+	else:
+		weather.release_steam()
+		target_zoom = _normal_zoom()*1.1
+		target_center = trail.walker
 
-func _fly_to(p: Vector2) -> void:
-	trail._step_to(p)
-	target_center = p-Vector2(0,60)
-
-func _stride(progress: float) -> void:
-	trail.follow(progress)
-	target_center = trail.walker - Vector2(0,60)
-
-func _close_gate() -> void:
-	trail.travelling = false
+func _finish_walk() -> void:
+	if not departure and not can_go:
+		game.stage_transition = false
+		game._close_modal()
+		return
+	if game.reduce_chess_movement:
+		game.stage_transition = false
+		_arrive()
+		return
 	weather.chime()
 	var door := Shutter.new()
 	game.modal_layer.get_parent().add_child(door)

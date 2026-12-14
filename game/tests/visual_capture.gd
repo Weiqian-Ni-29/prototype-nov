@@ -594,21 +594,28 @@ func capture_maps() -> void:
 	root.push_input(release,true)
 	expect(opening.center.x > first_center.x and opening.center.y < first_center.y, "Drag pans both map axes")
 	var destination_point := Vector2(610,570)
+	var pier: Vector2 = opening.trail.walker
 	await click_at(opening.world.to_global(destination_point))
 	await create_timer(0.21).timeout
-	expect(opening.trail.roaming and opening.trail.afloat and opening.diorama.skiff.visible,
-		"An empty water click starts an uncommitted glider trip")
-	await capture("atlas-glide")
-	var reroute: Vector2 = opening.trail.paths[1].sample_baked(248)
-	await click_at(opening.world.to_global(reroute))
-	await create_timer(1.0).timeout
-	expect(opening.trail.walker.distance_to(reroute)<4 and not opening.trail.afloat and not opening.following,
-		"A second click can interrupt the trip and land on the bridge")
+	expect(opening.trail.walker == pier and not opening.trail.walking and opening.diorama.courier.current_animation == "idle",
+		"An empty water click leaves the courier on the pier")
 	var walk_to: Vector2 = opening.trail.paths[1].sample_baked(386)
 	await click_at(opening.world.to_global(walk_to))
-	await create_timer(0.14).timeout
-	expect(opening.diorama.courier.current_animation == "walk" and not opening.trail.afloat,
-		"The traveler walks along the deck when the points share a bridge")
+	await create_timer(0.46).timeout
+	await click_at(opening.world.to_global(destination_point))
+	expect(opening.diorama.courier.current_animation == "walk" and opening.trail.goal.distance_to(walk_to)<1,
+		"An off-bridge click cannot interrupt a walk")
+	await capture("atlas-footpath")
+	var reroute: Vector2 = opening.trail.paths[0].sample_baked(405)
+	await click_at(opening.world.to_global(reroute))
+	var visited_pier := false
+	var walk_deadline := Time.get_ticks_msec()+5500
+	while opening.trail.walking and Time.get_ticks_msec() < walk_deadline:
+		visited_pier = visited_pier or opening.trail.walker.distance_to(pier)<1
+		await process_frame
+	expect(visited_pier and opening.trail.walker.distance_to(reroute)<1 and not opening.following,
+		"Changing the preview route walks back via the pier before taking the other bridge")
+	await capture("atlas-fork-return")
 	game._close_modal()
 	game.departure_draft = {}
 	game._start_new()
@@ -656,9 +663,17 @@ func capture_maps() -> void:
 			await capture("atlas-fork-" + atlas.district.art)
 		if chapter == 0:
 			var initial: Vector2 = atlas.trail.walker
+			await click_at(atlas.world.to_global(atlas.trail.paths[0].sample_baked(410)))
+			await create_timer(0.43).timeout
+			expect(atlas.trail.travel_path == 0 and atlas.trail.walker.distance_to(initial)>25, "Walk partway down the other branch")
 			await click_at(atlas.world.to_global(atlas.trail.stops[2]))
+			var deadline_fork := Time.get_ticks_msec()+3000
+			while atlas.trail.travel_path == 0 and Time.get_ticks_msec() < deadline_fork:
+				await process_frame
+			expect(atlas.following and atlas.trail.walker.distance_to(initial)<1 and journey.step == 0,
+				"Confirming the other branch revisits the physical junction before advancing")
 			await create_timer(0.55).timeout
-			expect(atlas.following and atlas.trail.walker.distance_to(initial)>20.0, "Courier follows the selected path")
+			expect(atlas.trail.travel_path == 1 and atlas.trail.walker.distance_to(initial)>20.0, "Courier follows the selected path")
 			expect(atlas.diorama.courier.current_animation == "walk", "Travel switches to the walking clip")
 			await capture("atlas-walk")
 			var timeout := Time.get_ticks_msec()+5500

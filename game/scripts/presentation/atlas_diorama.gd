@@ -26,7 +26,6 @@ var weather: Weather
 var sea := ShaderMaterial.new()
 var courier: AnimationPlayer
 var walker: Node3D
-var skiff: Node3D
 var landing_light: Node3D
 var mechanisms: Array[AnimationPlayer] = []
 var falls: Array[ShaderMaterial] = []
@@ -69,11 +68,6 @@ func setup(index: int, route: Trail, air: Weather, quiet: bool) -> void:
 	space.add_child(walker)
 	walker.scale = Vector3.ONE * 1.26
 	courier = animated("courier",Vector3.ZERO,"idle",walker)
-	skiff = Node3D.new()
-	space.add_child(skiff)
-	var wings := animated("skiff",Vector3.ZERO,"glide",skiff)
-	wings.get_animation("glide").loop_mode = Animation.LOOP_LINEAR
-	mechanisms.append(wings)
 	landing_light = prop("halo",deck(trail.walker))
 	landing_light.scale = Vector3.ONE*0.74
 	for child in walker.find_children("*", "MeshInstance3D", true, false):
@@ -380,21 +374,18 @@ func _update_courier(delta: float) -> void:
 	# At fixed pitch, an offset along the camera axis preserves the foot position.
 	# Draw the courier above the scenery even beside the press and elevated rails.
 	walker.position = point(p, 14.) + Vector3.UP*.04
-	skiff.visible = trail.afloat
-	landing_light.visible = not (trail.afloat or trail.roaming or trail.travelling)
+	landing_light.visible = not trail.walking
 	landing_light.position = point(p, 13.96)
-	if trail.afloat:
-		# Keep the kite above the tallest roof without changing its projected destination.
-		walker.position = point(p,18.)+Vector3.UP*(0.03+sin(weather.time*3)*0.067)
-		skiff.position = walker.position
-		skiff.rotation.z = sin(weather.time*2.1)*0.06
 	var yaw := 0.38*trail.facing
-	if trail.travelling or trail.roaming:
+	if trail.walking:
 		yaw = atan2(trail.heading.x,trail.heading.y/sin(pitch))
 	walker.rotation.y = lerp_angle(walker.rotation.y,yaw,1.0 if delta==0 else 1.0-exp(-17*delta))
-	var clip := "walk" if (trail.travelling or trail.roaming) and not trail.afloat else "idle"
+	var clip := "walk" if trail.walking else "idle"
 	if courier.current_animation != clip:
-		courier.play(clip,0.1)
+		courier.play(clip,0.0 if reduced else 0.1)
+		if reduced:
+			courier.pause()
+			courier.seek(0.0, true)
 	if clip == "walk":
 		courier.seek(fposmod(trail.stride / 148.0,1.0)*courier.current_animation_length,true)
 
