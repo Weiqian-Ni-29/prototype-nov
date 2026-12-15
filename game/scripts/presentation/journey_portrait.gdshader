@@ -10,14 +10,15 @@ uniform float attention = 0.0;
 void fragment() {
 	vec3 paint = COLOR.rgb;
 	float value = dot(paint, vec3(0.2126, 0.7152, 0.0722));
-	if (coat > 0) {
-		float cloth = smoothstep(0.012, 0.105, paint.b - max(paint.r, paint.g));
-		vec3 dye = coat == 1 ? vec3(1.90, 0.66, 0.48) : vec3(0.35, 1.22, 1.02);
-		paint = mix(paint, value * dye, cloth);
+	if (coat >= 0) {
+		float cloth = smoothstep(0.005, 0.064, paint.b - max(paint.r, paint.g));
+		vec3 dye = coat == 0 ? vec3(1.18,1.21,1.21) :
+			(coat == 1 ? vec3(.65,.68,.74) : vec3(1.36,.96,.72));
+		paint = mix(paint, value * dye, cloth * smoothstep(.24,.41,UV.y));
 	}
-	paint = mix(vec3(value), paint, coat < 0 ? 1.2 : 1.06);
+	paint = mix(vec3(value), paint, coat < 0 ? 0.76 : 0.85);
 	// Reflect the landscape on the lit side, leaving the linework intact.
-	paint *= mix(vec3(1.0), sky.rgb, 0.18 * UV.x) * (1.065 + attention * 0.06);
+	paint *= mix(vec3(1.0), sky.rgb, 0.14 * UV.x) * (0.98 + attention * 0.04);
 	vec2 d = UV - lamp;
 	float distance2 = dot(d, d);
 	paint += vec3(1.0, 0.46, 0.10) * light *

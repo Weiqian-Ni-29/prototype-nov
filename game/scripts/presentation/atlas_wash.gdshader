@@ -1,5 +1,5 @@
 shader_type spatial;
-render_mode diffuse_lambert, specular_disabled;
+render_mode diffuse_burley, specular_schlick_ggx;
 
 uniform sampler2D painting : source_color, filter_linear_mipmap, repeat_disable;
 uniform vec2 projection;
@@ -27,12 +27,17 @@ void fragment() {
 	float grain_detail = pixels_per_unit < 40. ? (.087 + pigment*.24) : .107;
 	vec3 color = mix(dye, wash, pigment) + (paint-wash)*grain_detail;
 	if (pigment>.8) { color = mix(dye,paint,pigment); }
-	vec3 ink = color*(1.01+patina+grain-.49*line);
-	ALBEDO = ink*.71;
-	ROUGHNESS = brass?.52:.86;
-	METALLIC = brass?.17:0.;
+	vec3 ink = color*(1.01+patina+grain*.56-.44*line);
+	// Cool the undersides and reserve metal highlights for copper and brass.
+	float metal = brass ? smoothstep(.09,.31,dye.r-dye.b)*smoothstep(.25,.57,dye.g) : 0.;
+	float up = (INV_VIEW_MATRIX * vec4(NORMAL,0.)).y;
+	float shade = smoothstep(-.52,.78,up);
+	ALBEDO = ink * mix(vec3(.69,.752,.78),vec3(.90,.87,.83),shade);
+	ROUGHNESS = .85-metal*.39+patina;
+	METALLIC = .24*metal;
+	SPECULAR = .13+.31*metal;
 	bool lamp = dye.r > .96 && dye.g > .64 && dye.b < .47;
-	EMISSION = lamp?vec3(.73,.38,.111):ink*.33+vec3(.043,.023,.034);
+	EMISSION = lamp?vec3(.64,.32,.088):ink*.145+vec3(.019,.024,.034);
 	if (cloud_ring) {
 		float cloud = smoothstep(420.,643.,pixel.y);
 		ALBEDO *= 1.-cloud;

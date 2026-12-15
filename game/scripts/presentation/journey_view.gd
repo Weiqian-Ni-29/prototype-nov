@@ -6,8 +6,9 @@ const Trail = preload("res://scripts/presentation/atlas_trail.gd")
 const Lettering = preload("res://scripts/presentation/lettering.gd")
 const Portrait = preload("res://scripts/presentation/story_portrait.gdshader")
 const Stage = preload("res://scripts/presentation/journey_stage.gd")
+const River = preload("res://scripts/presentation/river_ui.gd")
 const Choice = preload("res://scripts/presentation/journey_choice.gd")
-const STAKE_COLORS = [Color("96e4ca"), Color("ffce7b"), Color("ff9476")]
+const STAKE_COLORS = [River.MINT, River.GOLD, Color("df9980")]
 var weather: Weather
 var vignette: Stage
 var layout: VBoxContainer
@@ -27,15 +28,15 @@ func _paint_scene(game: Node, passage: Dictionary, finished: bool) -> void:
 	var journey: Dictionary = game.run.data.journey
 	var step := int(journey.step)
 
-	var illustration := TextureRect.new()
-	var scene: String = passage.scene
-	illustration.texture = game._story_texture(scene)
-	illustration.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	illustration.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-	illustration.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(illustration)
 	if finished:
+		var illustration := TextureRect.new()
+		illustration.texture = game._story_texture(passage.scene)
+		illustration.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		illustration.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		illustration.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(illustration)
 		illustration.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		River.backdrop(illustration,Journey.chapter_index(step,journey))
 	else:
 		var chapter := Journey.chapter_index(step, journey)
 		var width := Journey.span(journey)
@@ -44,13 +45,10 @@ func _paint_scene(game: Node, passage: Dictionary, finished: bool) -> void:
 		var focus := Trail.landmark(chapter, stage, branch, width)
 		var zoom := 1.0 if stage == 0 else 1.30 if Journey.BOSSES.has(Journey.node_id(game.run.data)) else 1.54
 
-		illustration.size = illustration.texture.get_size()
 		weather = Weather.new()
-		illustration.add_child(weather)
-		weather.setup(chapter,game.reduce_chess_movement)
 		vignette = Stage.new()
 		add_child(vignette)
-		vignette.setup(game, illustration, passage, chapter, focus, zoom)
+		vignette.setup(game, weather, passage, chapter, focus, zoom, stage, branch, width)
 
 	var shade := TextureRect.new()
 	var gradient := Gradient.new()
@@ -118,10 +116,12 @@ func show_passage(game: Node) -> void:
 	resources.name = "JourneyResources"
 	resources.autowrap_mode = TextServer.AUTOWRAP_OFF
 	top.add_spacer(false).mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var bar := PanelContainer.new()
+	bar.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	bar.add_theme_stylebox_override("panel",River.sheet(5,River.GLASS,16))
+	top.add_child(bar)
 	var navigation := HBoxContainer.new()
-	navigation.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-	navigation.add_theme_constant_override("separation", 8)
-	top.add_child(navigation)
+	bar.add_child(navigation)
 	if not finished:
 		game._button(navigation, "卡组", game._deck_dialog)
 		game._button(navigation, "背包", game._inventory_dialog.bind("hero"))
@@ -130,8 +130,7 @@ func show_passage(game: Node) -> void:
 	game._button(navigation, "旅途记录", game._journey_history)
 	game._button(navigation, "设置", game._settings_dialog)
 	game._button(navigation, "主菜单", game._to_menu)
-	for button in navigation.get_children():
-		button.add_theme_stylebox_override("normal",game._style(Color("0c1e32d9"),Color("d4af725c"),4))
+	River.toolbar(navigation)
 
 	var gap := Control.new()
 	gap.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -150,8 +149,8 @@ func show_passage(game: Node) -> void:
 	elif not finished and Journey.STATIONS.has(Journey.node_id(run.data)):
 		var station: Array = Journey.STATIONS[Journey.node_id(run.data)]
 		_line(game, story, station[0] + "  ·  " + Journey.SIGNPOSTS[station[1]], 18, game.muted)
-	_line(game, story, passage.title, 44, Color("ffda8a")).name = "JourneyStoryTitle"
-	var words := _line(game, story, passage.summary if finished else passage.text, 22, Color("fff3d9"))
+	_line(game, story, passage.title, 42, Color("e6c28c")).name = "JourneyStoryTitle"
+	var words := _line(game, story, passage.summary if finished else passage.text, 22, River.PAPER)
 	words.name = "JourneyStoryBody"
 	words.add_theme_constant_override("line_spacing",4)
 
@@ -167,7 +166,6 @@ func show_passage(game: Node) -> void:
 			_line(game, actions, settlement(entry), 16, game.gold)
 		game._button(actions, "查看结局", game._ending_story)
 	elif entry.is_empty():
-		_heading(game, actions, "作出选择")
 		for index in passage.choices.size():
 			var choice: Dictionary = passage.choices[index]
 			var stake: int = choice.stakes
@@ -245,10 +243,7 @@ func _panel(game: Node, parent: Container, choices: bool = false) -> VBoxContain
 	var frame: StyleBoxFlat = game._style(Color("09172ad9") if choices else Color.TRANSPARENT, Color.TRANSPARENT, 6)
 	frame.set_content_margin_all(16 if choices else 0)
 	if choices:
-		frame.border_color = Color("e5b96473")
-		frame.set_border_width_all(1)
-		frame.shadow_color = Color("020b1c66")
-		frame.shadow_size = 12
+		frame = River.sheet(13,River.PANEL)
 	panel.add_theme_stylebox_override("panel", frame)
 	parent.add_child(panel)
 	var content := VBoxContainer.new()

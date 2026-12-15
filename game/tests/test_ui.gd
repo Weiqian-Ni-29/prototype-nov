@@ -800,7 +800,7 @@ func execute() -> void:
 	var prep = game.modal_layer.get_node("DeparturePrep")
 	prep.alias_field.text = "叶七"
 	await click("守闸人")
-	await click("松青")
+	await click("茶褐")
 	await click("赤绳结")
 	expect(contains_text(prep, "那里还欠你一个回答") and prep.pack.table.leaves.size() == 5,
 		"The departure screen includes the mission and the first five cards")

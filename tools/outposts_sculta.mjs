@@ -81,8 +81,8 @@ await save('salt_stall');
 for(const k of both){
   const x=k*.899;
   box([x,0,.153],[.51,.514,.332],sandstone);
-  cyl([x,0,1.071],.138,1.756,ivory,12);
-  for(const h of [.355,1.405,1.879])cyl([x,0,h],.197,.132,gold,12);
+  cyl([x,0,1.071],.138,1.756,ivory,24);
+  for(const h of [.355,1.405,1.879])cyl([x,0,h],.197,.132,gold,24);
   lampion(x,-.222,1.637,.73);
   rail([x,0,1.468],[.389*k,0,1.883],.043,green);
 }
@@ -90,8 +90,8 @@ box([0,0,1.952],[2.42,.427,.186],green);
 tileRoof(0,0,2.584,2.586,1.255,green);
 for(const k of both)box([k*1.327,0,2.041],[.432,1.26,.078],green,0,[0,-29*k,0]);
 cyl([0,0,1.787],.036,.34,brass);
-taper([0,0,1.486],.29,.132,.383,brass,16);
-hoop([0,0,1.291],.29,.037,gold);
+taper([0,0,1.486],.29,.132,.383,brass,40);
+hoop([0,0,1.291],.29,.037,gold,null,48);
 ball([0,0,1.222],[.077,.077,.121],lamp);
 await save('echo_portal');
 
@@ -108,29 +108,29 @@ for(let j=0;j<15;j++) {
   ball([x,-1.03,-h*.72],[.054,.058,h*.38],j%2?'ad7bad':'795792',8);
 }
 await save('mill_house');
-for(const z of [-.208,.208])hoop([0,z,0],.812,.059,pine,vertical);
+for(const z of [-.208,.208])hoop([0,z,0],.812,.059,pine,vertical,80);
 radial(16,(u,v,a,i)=>{
   box([.816*u,0,.816*v],[.197,.536,.078],i%2?brass:green,0,[0,-a,0]);
   if(i%2===0)box([.442*u,0,.442*v],[.889,.082,.085],wood,0,[0,-a,0]);
 });
-cyl([0,0,0],.184,.566,brass,12,vertical);
-cyl([0,-.306,0],.104,.083,dark,12,vertical);
+cyl([0,0,0],.184,.566,brass,32,vertical);
+cyl([0,-.306,0],.104,.083,dark,24,vertical);
 await save('mill_wheel');
 
 for(const k of both){
   box([k*.831,0,1.026],[.147,.237,2.052],iron);
   rod([[k*.831,0,1.699],[k*.831,0,2.255],[k*.63,0,2.448],[k*.206,0,2.448]],.111,copper);
-  for(const h of [.186,.854,1.618,1.987])cyl([k*.831,0,h],.162,.131,brass,12);
+  for(const h of [.186,.854,1.618,1.987])cyl([k*.831,0,h],.162,.131,brass,24);
   box([k*.842,-.128,.592],[.076,.072,.472],lamp);
 }
 for(let i=0;i<8;i++){
   const h=i*.169+.332;
-  taper([0,0,h],.543,.714,.103,i%2?rust:dark);
-  taper([0,0,h+.091],.718,.551,.085,copper);
+  taper([0,0,h],.543,.714,.103,i%2?rust:dark,40);
+  taper([0,0,h+.091],.718,.551,.085,copper,40);
 }
-for(const h of [.127,1.744])cyl([0,0,h],.718,.224,iron);
-cyl([0,0,2.073],.282,.55,brass);
-hoop([0,0,2.4],.27,.071,gold);
+for(const h of [.127,1.744])cyl([0,0,h],.718,.224,iron,40);
+cyl([0,0,2.073],.282,.55,brass,32);
+hoop([0,0,2.4],.27,.071,gold,null,48);
 await save('bellows_tower');
 
 for(const k of both) {
@@ -140,9 +140,9 @@ for(const k of both) {
   rail([k*.61,0,1.838],[k*.525,0,.879],.042,black);
 }
 box([0,0,1.889],[2.087,.366,.261],rust);
-taper([0,0,.766],.402,.632,.652,iron,16,[18,0,0]);
-cyl([0,-.116,1.081],.597,.085,lamp,16,[18,0,0]);
-for(const k of both)cyl([.578*k,0,.8],.148,.21,brass,12,[0,90,0]);
+taper([0,0,.766],.402,.632,.652,iron,40,[18,0,0]);
+cyl([0,-.116,1.081],.597,.085,lamp,40,[18,0,0]);
+for(const k of both)cyl([.578*k,0,.8],.148,.21,brass,24,[0,90,0]);
 for(const k of [-1,0,1])rod([[k*.077,-.276,1.093],[k*.087,-.748,.912],[k*.082,-.826,.401],[k*.179,-.911,.127]],.056,k?'!ff8b24':lamp);
 await save('pour_station');
 
@@ -165,11 +165,11 @@ for(const k of both) {
 box([0,0,.018],[2.326,1.273,.095],gold);
 await save('wind_gallery');
 
-for(const r of [.367,.726,1.047])hoop([0,0,0],r,.032,gold,vertical,48);
-hoop([0,0,0],.933,.044,brass,[26,23,0],48);
+for(const r of [.367,.726,1.047])hoop([0,0,0],r,.032,gold,vertical,104);
+hoop([0,0,0],.933,.044,brass,[26,23,0],104);
 radial(24,(u,v,a,i)=>{
   box([.905*u,0,.905*v],[i%3?.107:.326,.044,.043],i%3?cream:brass,0,[0,-a,0]);
   if(i%6===0)ball([.715*u,0,.715*v],[.097,.097,.097],lamp);
 });
-ball([0,0,0],[.237,.237,.237],lamp,20);
+ball([0,0,0],[.237,.237,.237],lamp,40);
 await save('meridian_ring');

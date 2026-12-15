@@ -26,7 +26,9 @@ void fragment() {
 	vec2 direction = sign(vec2(.5)-uv);
 	vec2 coord = clamp(uv,0.,1.) + direction*outside*vec2(.84,.47);
 	float margin = length(outside*vec2(1.4,1.));
-	vec3 col = texture(painting,coord).rgb;
+	// Preserve the chunky painted skyline of the early district maps.
+	vec2 grid = vec2(840.,473.);
+	vec3 col = textureLod(painting,(floor(coord*grid)+.5)/grid,1.).rgb;
 	col = mix(col,textureLod(painting,coord,4.8).rgb,smoothstep(0.,.061,margin));
 	float edge = smoothstep(0.,.109,margin);
 	col = mix(col,ground,edge*.94);
@@ -45,6 +47,6 @@ void fragment() {
 		glint = area(vec2(540,99),vec2(116))*(.075+.023*sin(t));
 	}
 	vec3 paint = col * (district==3?.83:.802);
-	ALBEDO = paint*.26;
-	EMISSION = paint*.79 + glint*(district==1?vec3(.8,1.,.99):vec3(1.,.65,.31));
+	ALBEDO = paint*.23;
+	EMISSION = paint*.70 + glint*(district==1?vec3(.62,.78,.76):vec3(.81,.55,.28));
 }

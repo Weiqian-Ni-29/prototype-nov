@@ -7,9 +7,12 @@ const Weather = preload("res://scripts/presentation/atlas_weather.gd")
 const Shutter = preload("res://scripts/presentation/stage_shutter.gd")
 const Diorama = preload("res://scripts/presentation/atlas_diorama.gd")
 const Lettering = preload("res://scripts/presentation/lettering.gd")
-const PAPER := Color("fff2d6")
-const GOLD := Color("ffcf79")
-const INK := Color("0b2130")
+const Sign = preload("res://scripts/presentation/atlas_sign.gd")
+const Stamp = preload("res://scripts/presentation/atlas_stamp.gd")
+const River = preload("res://scripts/presentation/river_ui.gd")
+const PAPER := River.PAPER
+const GOLD := River.GOLD
+const TENDENCIES := {"shop":"商店","event":"事件","chest":"宝箱","rest":"休整","elite":"精英"}
 const PAINTING := Vector2(1672,941)
 const MOODS := ["涨潮前，先穿过鲸口闸。", "沿着水声，向悬崖上的温室走。", "秤的一头是金子，另一头是整座城。", "云海之上，只剩最后一次投递。"]
 
@@ -31,6 +34,15 @@ var diorama: Diorama
 var trail: Trail
 var weather: Weather
 var pins := {}
+var stamps: Array[Stamp] = []
+var collect: Button
+var sight_cursor := -1
+var status: Label
+var inspecting := -1
+var notice_time := 0.0
+var base_detail := ""
+var controls_bg: PanelContainer
+var heading: VBoxContainer
 var controls: Array[Button] = []
 var confirm: Button
 var detail: Label
@@ -97,6 +109,7 @@ func setup(host: Node, intro: bool) -> void:
 	_header()
 	_footer()
 	_make_pins()
+	_make_sights()
 	if choosing:
 		_preview(branch, false)
 	else:
@@ -113,6 +126,8 @@ func setup(host: Node, intro: bool) -> void:
 		else:
 			confirm.text = "回到现场  →"
 		detail.text = MOODS[chapter] if departure or can_go or arriving else "本站结算后才能前进。" if game.run.data.status == "exploring" else "旅途已经结束。"
+	base_detail = detail.text
+	status.text = _hint()
 	confirm.grab_focus()
 	resized.connect(_resize_chart)
 	_resize_chart()
@@ -135,12 +150,13 @@ func _stop_title(index: int) -> String:
 
 func _shade() -> void:
 	var pane := TextureRect.new()
+	pane.z_index = 1
 	pane.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	pane.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	var fade := GradientTexture2D.new()
 	fade.gradient = Gradient.new()
 	fade.gradient.offsets = PackedFloat32Array([0.0,0.18,0.79,0.92,1.0])
-	fade.gradient.colors = PackedColorArray([Color("081326d9"), Color("08132600"), Color("08132600"), Color("071320e9"), Color("071320")])
+	fade.gradient.colors = PackedColorArray([Color("09151dcf"), Color("0c1c2600"), Color("0b1d2700"), Color("0c1821f5"), Color("09141c")])
 	fade.fill_to = Vector2(0,1)
 	pane.texture = fade
 	add_child(pane)
@@ -157,14 +173,13 @@ func _label(owner: Control, text: String, size_pt: int, color: Color) -> Label:
 
 func _button(parent: Node, text: String, action: Callable) -> Button:
 	var button: Button = game._button(parent, text, action)
-	button.custom_minimum_size = Vector2(96, 46)
+	button.custom_minimum_size = Vector2(80, 50)
 	button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	button.add_theme_stylebox_override("normal",game._style(Color("102539ed"),Color("c69756"),5))
-	button.add_theme_stylebox_override("hover",game._style(Color("21536a"),GOLD,5))
 	return button
 
 func _header() -> void:
 	var title := VBoxContainer.new()
+	heading = title
 	title.z_index = 2
 	title.position = Vector2(54,30)
 	title.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -173,15 +188,22 @@ func _header() -> void:
 	var caption := "%s     /     %s     ·     %02d   —   %02d" % [district.chapter, district.sky, local_step+1, chapter_size]
 	_label(title,caption,17,GOLD)
 	Lettering.title(title, district.name, chapter)
+	controls_bg = PanelContainer.new()
+	controls_bg.z_index = 3
+	controls_bg.add_theme_stylebox_override("panel",River.sheet(5,River.GLASS,16))
+	add_child(controls_bg)
+	controls_bg.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	controls_bg.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	controls_bg.offset_right = -44
+	controls_bg.offset_left = -44
+	controls_bg.offset_top = 32
+	controls_bg.offset_bottom = 32
 	var tools := HBoxContainer.new()
-	tools.z_index = 2
-	add_child(tools)
-	tools.add_theme_constant_override("separation",10)
-	tools.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	tools.offset_left = -497
-	tools.offset_top = 41
-	tools.alignment = BoxContainer.ALIGNMENT_END
-	tools.offset_right = -45
+	controls_bg.add_child(tools)
+	collect = _button(tools,"",_find_sight)
+	collect.name = "FindSeal"
+	collect.custom_minimum_size.x = 130
+	collect.add_theme_color_override("font_color",GOLD)
 	var locate := _button(tools,"定位", _locate)
 	locate.name = "LocateCourier"
 	overview = _button(tools,"全景", _overview)
@@ -190,11 +212,13 @@ func _header() -> void:
 	scenic_button.name = "Scenery"
 	var leave := _button(tools,"返回整装" if departure else "返回旅途",back)
 	leave.name = "MapBack"
-	hud.append_array([locate, overview, leave])
+	hud.append_array([collect,locate, overview, leave])
+	River.toolbar(tools)
 
 func _toggle_scenery() -> void:
 	if following or game.stage_transition:
 		return
+	_reset_notice()
 	scenic = not scenic
 	for item in hud:
 		item.visible = not scenic
@@ -220,65 +244,174 @@ func _footer() -> void:
 	bar.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
 	bar.offset_left = 49
 	bar.offset_right = -49
-	bar.offset_top = -136
-	bar.offset_bottom = -43
+	bar.offset_top = -126
+	bar.offset_bottom = -32
 	bar.add_theme_constant_override("separation",16)
-	var status := VBoxContainer.new()
-	bar.add_child(status)
-	status.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	status.alignment = BoxContainer.ALIGNMENT_CENTER
-	detail = _label(status,"",20,PAPER)
-	_label(status,"点栈桥行走  ·  拖动查看  ·  滚轮缩放  ·  空格定位",15,Color("c3d6dd"))
+	var readout := VBoxContainer.new()
+	bar.add_child(readout)
+	readout.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	readout.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	readout.alignment = BoxContainer.ALIGNMENT_CENTER
+	readout.add_theme_constant_override("separation",6)
+	status = _label(readout,"",15,GOLD)
+	detail = _label(readout,"",19,PAPER)
+	detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	if choosing:
 		for i in options.size():
-			var button := _button(bar, Journey.STATIONS[options[i]][0], _preview.bind(i))
+			var station: Array = Journey.STATIONS[options[i]]
+			var button := _button(bar,station[0],_preview.bind(i))
 			button.name = "MapOption_" + options[i]
-			button.custom_minimum_size.x = 168
+			button.custom_minimum_size = Vector2(180,68)
 			button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-			button.custom_minimum_size.y = 62
+			button.tooltip_text = Journey.SIGNPOSTS[station[1]]
+			button.accessibility_name = station[0] + "，" + button.tooltip_text
+			button.text += "  ·  " + TENDENCIES[station[1]]
 			controls.append(button)
 	confirm = _button(bar,"",_travel)
 	confirm.name = "MapConfirm" if can_go or departure else "ReturnToStop"
-	confirm.custom_minimum_size = Vector2(260,64)
+	confirm.custom_minimum_size = Vector2(244,68)
 	confirm.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	Lettering.stroke(confirm,Lettering.Paint.GOLD,26)
-	confirm.add_theme_stylebox_override("focus",StyleBoxEmpty.new())
+	confirm.focus_mode = Control.FOCUS_CLICK
 
 func _make_pins() -> void:
 	for i in trail.stops.size():
 		if chapter < 3 and local_step > 0 and i in [1,2] and i != trail.chosen+1:
 			continue
-		var enabled := choosing and i in [1,2]
-		var next_index := trail.next_stop()
-		var next := can_go and not choosing and not next_chapter and i == next_index
-		var current := i == trail.current_point
-		var lead := "●  " if current else "◆  " if enabled or next else ""
-		var pin := _button(self,lead + _stop_title(i),_pin_clicked.bind(i))
+		var pin := Sign.new()
+		var number: int = (i if chapter < 3 and i >= 2 else i+1)
+		pin.setup(_stop_title(i),number,_sign_state(i))
+		pin.name = "Pin_" + (str(options[i-1]) if choosing and i in [1,2] else str(i))
 		pin.z_index = 2
-		pin.name = "Pin_" + (str(options[i-1]) if enabled else str(i))
-		pin.theme_type_variation = &"BrushButton"
-		pin.add_theme_font_size_override("font_size",22 if enabled or current or next else 19)
-		pin.custom_minimum_size = Vector2(111,41)
-		if current or next:
-			pin.add_theme_stylebox_override("normal",game._style(Color("104649") if current else INK,GOLD,6))
-			pin.add_theme_color_override("font_color",Color("a6fbe7") if current else GOLD)
-		if not (enabled or next or current):
-			pin.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			pin.focus_mode = Control.FOCUS_NONE
-			pin.modulate.a = 0.94
-		if enabled:
-			pin.tooltip_text = Journey.SIGNPOSTS[Journey.STATIONS[options[i-1]][1]] + " · 点击动身"
-		pin.size = pin.get_combined_minimum_size()
+		pin.tooltip_text = _stop_info(i)
+		pin.pressed.connect(_pin_clicked.bind(i))
+		add_child(pin)
 		pins[i] = pin
+
+func _sign_state(i: int) -> Sign.State:
+	if i == inspecting:
+		return Sign.State.INSPECT
+	if i == trail.current_point:
+		return Sign.State.HERE
+	if choosing and i in [1,2]:
+		return Sign.State.SELECTED if trail.focus_branch == i-1 else Sign.State.AVAILABLE
+	if can_go and not next_chapter and i == trail.next_stop():
+		return Sign.State.SELECTED
+	return Sign.State.VISITED if i < trail.current_point else Sign.State.LATER
+
+func _stop_info(i: int) -> String:
+	var kind: String
+	if chapter < 3 and i == 0:
+		return MOODS[chapter]
+	elif chapter < 3 and i in [1,2]:
+		kind = options[i-1]
+	else:
+		kind = tail[i if chapter == 3 else i-3]
+	if Journey.STATIONS.has(kind):
+		return Journey.SIGNPOSTS[Journey.STATIONS[kind][1]]
+	if Journey.BOSSES.has(kind):
+		return "关口之战，出发前记得整备卡组。"
+	return "灯路尽头，去听一封回信。" if kind != "clock_core" else "最后一站，亲手决定这座城的明天。"
+
+func _hint() -> String:
+	if choosing:
+		return "出发后不可折返   ·   点拾印寻找机关"
+	return "点站牌查看沿途   ·   点星芒触动机关"
+
+func _signs_changed() -> void:
+	for i in pins:
+		pins[i].state = _sign_state(i)
+		pins[i].queue_redraw()
+
+func _reset_notice() -> void:
+	notice_time = 0.0
+	inspecting = -1
+	status.text = _hint()
+	detail.text = base_detail
+	for stamp in stamps:
+		stamp.highlight = false
+		stamp.queue_redraw()
+	_signs_changed()
+
+func _notice(heading: String, text: String) -> void:
+	status.text = heading
+	detail.text = text
+	notice_time = 5.5
+
+func _make_sights() -> void:
+	for i in diorama.landmarks().size():
+		var site: Dictionary = diorama.landmarks()[i]
+		var stamp := Stamp.new()
+		stamp.name = "Sight%d" % i
+		stamp.z_index = 2
+		stamp.tooltip_text = site.name + "  ·  " + site.verb
+		stamp.accessibility_name = stamp.tooltip_text
+		add_child(stamp)
+		stamp.pressed.connect(_activate.bind(i))
+		stamps.append(stamp)
+	_refresh_seals()
+
+func _refresh_seals() -> void:
+	var bits := 0 if departure else Journey.atlas_marks(game.run.data.journey,chapter)
+	var n := 0
+	for i in stamps.size():
+		var stamp := stamps[i]
+		stamp.found = (bits & (1 << i)) != 0
+		n += int(stamp.found)
+		stamp.queue_redraw()
+	collect.text = "寻机关" if departure else "拾印  %d / %d" % [n,stamps.size()]
+	collect.tooltip_text = "定位下一处机关" if n < stamps.size() else "本章已集齐，重访机关"
+
+func _find_sight() -> void:
+	if following or scenic or game.stage_transition:
+		return
+	_reset_notice()
+	for k in stamps.size():
+		sight_cursor = (sight_cursor + 1) % stamps.size()
+		if not stamps[sight_cursor].found or stamps.all(func(s): return s.found):
+			break
+	var site: Dictionary = diorama.landmarks()[sight_cursor]
+	target_zoom = _normal_zoom()
+	target_center = site.point
+	stamps[sight_cursor].highlight = true
+	stamps[sight_cursor].queue_redraw()
+	_notice("机关  /  "+site.name, "点星芒" + site.verb + "。")
+
+func _activate(index: int) -> void:
+	if following or game.stage_transition:
+		return
+	_reset_notice()
+	sight_cursor = index
+	var site: Dictionary = diorama.landmarks()[index]
+	diorama.activate_landmark(index)
+	var prefix := "重访"
+	if departure or game.run.data.status != "exploring":
+		prefix = "赏景"
+	elif not stamps[index].found:
+		if game.run.collect_atlas_mark(chapter,index):
+			_refresh_seals()
+			prefix = "本章印记已集齐" if stamps.all(func(s): return s.found) else "拾得新印"
+		else:
+			prefix = "未能存档，请重试"
+	_notice(prefix + "  /  " + site.name, site.note)
 
 func _pin_clicked(index: int) -> void:
 	if following or game.stage_transition:
 		return
 	if choosing and index in [1,2]:
 		_preview(index - 1, false)
-	elif index == trail.current_point and can_go:
-		_locate()
+	elif index == trail.current_point:
+		if can_go:
+			_locate()
+			return
+	elif not can_go or next_chapter or index != trail.next_stop():
+		_reset_notice()
+		inspecting = index
+		_signs_changed()
+		var prefix := "已走过" if index < trail.current_point else "沿途预览"
+		_notice(prefix + "  /  " + _stop_title(index), _stop_info(index))
+		target_center = trail.stops[index] - Vector2(0,80)
+		target_zoom = _normal_zoom()
 		return
 	_travel()
 
@@ -287,19 +420,28 @@ func _preview(index: int, move_focus: bool = true) -> void:
 		return
 	selected = options[index]
 	destination = Journey.STATIONS[selected][0]
-	detail.text = Journey.SIGNPOSTS[Journey.STATIONS[selected][1]] + "   ·   确认后不可折返"
+	base_detail = Journey.SIGNPOSTS[Journey.STATIONS[selected][1]]
 	confirm.text = "前往" + destination + "  →"
 	trail.focus_branch = index
 	trail.queue_redraw()
+	_reset_notice()
 	for i in options.size():
 		var active := i == index
-		Lettering.stroke(controls[i], Lettering.Paint.RED if active else Lettering.Paint.INK, 23)
-		var style: StyleBoxFlat = game._style(Color("8c3d24") if active else Color("102539ee"), GOLD if active else Color("b59261"), 5)
-		style.set_border_width_all(2 if active else 1)
-		pins[i+1].add_theme_stylebox_override("normal",style)
-		pins[i+1].add_theme_color_override("font_color",PAPER)
+		var button := controls[i]
+		button.add_theme_stylebox_override("normal",River.box(Color("30544e") if active else River.SOFT,14,12,6))
+		button.add_theme_color_override("font_color",River.MINT if active else PAPER)
+		button.add_theme_font_size_override("font_size",20)
+		button.toggle_mode = true
+		button.set_pressed_no_signal(active)
+		var picked := River.box(Color("304f4a"),14,12,6)
+		picked.set_border_width_all(1)
+		picked.border_color = Color("95bcae")
+		button.add_theme_stylebox_override("pressed",picked)
+		button.add_theme_stylebox_override("hover_pressed",picked)
+		button.add_theme_color_override("font_pressed_color",River.MINT)
 	if move_focus:
-		target_center = trail.stops[index+1]
+		# Compare both routes without panning the other choice off screen.
+		_locate()
 		confirm.grab_focus()
 
 func _min_zoom() -> float:
@@ -317,6 +459,7 @@ func _resize_chart() -> void:
 	_transform_chart()
 
 func _locate() -> void:
+	_reset_notice()
 	target_center = trail.walker
 	target_zoom = _normal_zoom()
 	if choosing:
@@ -343,11 +486,12 @@ func _transform_chart() -> void:
 	world.position = size * 0.5 - center * zoom
 	diorama.frame(center,zoom)
 	overview.text = "近看" if is_equal_approx(target_zoom,_min_zoom()) else "全景"
-	var occupied: Array[Rect2] = []
+	var occupied: Array[Rect2] = [heading.get_rect().grow(5),controls_bg.get_rect().grow(6)]
 	for i in pins:
 		var pin: Button = pins[i]
 		var point := world.position + trail.stops[i]*zoom
-		pin.visible = not scenic and not following and Rect2(Vector2(0,75),size-Vector2(0,194)).has_point(point)
+		var under_title := occupied[0].has_point(point) or occupied[1].has_point(point)
+		pin.visible = not scenic and not following and not under_title and Rect2(Vector2(0,75),size-Vector2(0,194)).has_point(point)
 		if not pin.visible:
 			continue
 		var bottom_label: bool = i == trail.current_point or (chapter == 3 and i == trail.stops.size() - 1)
@@ -359,18 +503,45 @@ func _transform_chart() -> void:
 		var x := clampf(point.x - pin.size.x*0.5,12,size.x-pin.size.x-12)
 		# At panorama scale adjacent docks can be closer than the sign width.
 		var rect := Rect2(Vector2(x,point.y+y),pin.size)
-		for other in occupied:
-			if rect.intersects(other):
-				var below := point.y + 23.0
-				rect.position.y = below if below + pin.size.y <= size.y - 139 and below > other.end.y else other.position.y-pin.size.y-7
+		var clear := false
+		for offset in [y, 25.0, -72.0, -117.0, 76.0]:
+			rect.position.y = point.y + offset
+			if rect.position.y < 20 or rect.end.y > size.y - 134:
+				continue
+			clear = true
+			for other in occupied:
+				if rect.intersects(other):
+					clear = false
+					break
+			if clear:
+				break
+		if not clear:
+			pin.hide()
+			continue
 		pin.position = rect.position
+		pin.align_to(point-pin.position)
 		occupied.append(rect.grow(5))
+	for i in stamps.size():
+		var stamp := stamps[i]
+		var spot: Vector2 = world.position + diorama.landmarks()[i].point*zoom
+		stamp.visible = not scenic and not following and Rect2(26,100,size.x-52,size.y-250).has_point(spot)
+		if not stamp.visible:
+			continue
+		stamp.position = spot-stamp.size*.5
+		for rect in occupied:
+			if rect.intersects(stamp.get_rect()):
+				stamp.visible = false
+				break
 
 func _pan_limits(magnification: float) -> Vector2:
 	var room := smoothstep(_min_zoom(),_normal_zoom(),magnification)
 	return (size*0.5/magnification - Vector2(85,98)*room).min(extent*0.5)
 
 func _process(delta: float) -> void:
+	if notice_time > 0.0:
+		notice_time -= delta
+		if notice_time <= 0:
+			_reset_notice()
 	if trail.walking:
 		trail.walk(delta)
 		if game.reduce_chess_movement:
@@ -425,15 +596,24 @@ func _gui_input(event: InputEvent) -> void:
 			for i in pins:
 				var pin: Button = pins[i]
 				var point := world.position + trail.stops[i]*zoom
-				if pin.visible and pin.mouse_filter != Control.MOUSE_FILTER_IGNORE and point.distance_to(event.position) < maxf(25, 21*zoom):
+				if pin.visible and point.distance_to(event.position) < maxf(25, 21*zoom):
 					_pin_clicked(i)
 					return
 			var point: Vector2 = (event.position-world.position)/zoom
 			var painted := point / trail.units
+			for i in stamps.size():
+				var offset: Vector2 = point - diorama.landmarks()[i].point
+				if offset.length() <= maxf(26 / zoom, 48 * trail.units):
+					_activate(i)
+					return
 			if painted.distance_to(weather.bell_point())<85 or painted.distance_to(weather.vent_point())<65:
 				weather.tap(painted)
-			elif not scenic:
-				trail.explore(point, departure or can_go)
+			else:
+				var toy := diorama.toy_at(event.position)
+				if toy:
+					diorama.nudge(toy)
+				elif not scenic:
+					trail.explore(point, departure or can_go)
 	elif event is InputEventMouseMotion and dragging:
 		moved = moved or event.position.distance_to(down) > 4.0
 		target_center -= event.relative / zoom
@@ -443,6 +623,8 @@ func _gui_input(event: InputEvent) -> void:
 		_zoom_at(event.position,event.factor)
 	elif event is InputEventPanGesture:
 		target_center += event.delta*24.0 / zoom
+	elif event is InputEventMouseMotion:
+		mouse_default_cursor_shape = CURSOR_POINTING_HAND if diorama.toy_at(event.position) else CURSOR_DRAG
 
 func back() -> void:
 	if not following and not game.stage_transition:
@@ -456,6 +638,8 @@ func back() -> void:
 func _travel() -> void:
 	if scenic or following or game.stage_transition:
 		return
+	_reset_notice()
+	controls_bg.hide()
 	trail.walk_to_stop(can_go)
 	following = true
 	dragging = false
@@ -488,7 +672,10 @@ func _finish_walk() -> void:
 	weather.chime()
 	var door := Shutter.new()
 	game.modal_layer.get_parent().add_child(door)
-	door.play(game,_arrive,destination)
+	if next_chapter:
+		door.cross(game,_arrive,destination,chapter)
+	else:
+		door.play(game,_arrive,destination)
 
 func _arrive() -> void:
 	if departure:

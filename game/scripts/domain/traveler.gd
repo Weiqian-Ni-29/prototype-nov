@@ -1,8 +1,8 @@
 extends RefCounted
 ## Only the signed departure changes a run. Legacy travelers retain their stats.
 const POSTS := ["行脚驿使","守闸人","逐潮客"]
-const LIVERY := ["靛蓝","朱砂","松青"]
-const COLORS := ["2249ba","e84a29","0db298"]
+const LIVERY := ["烟灰","玄黑","茶褐"]
+const COLORS := ["565959","292930","694b39"]
 const GIFTS := ["灯铢袋","青玉扣","赤绳结"]
 const BENEFITS := ["开局多带 3 枚灯铢。","每场战斗初始护甲 +1。","每场战斗生命上限 +2。"]
 const STATS := [Vector3i(4,13,1),Vector3i(3,14,2),Vector3i(5,11,0)]

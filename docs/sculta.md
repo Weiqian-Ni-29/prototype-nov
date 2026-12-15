@@ -49,6 +49,12 @@ godot_console --headless --path game --import
 
 ## 对齐、播放与验证
 
+在 Godot 编辑器里打开 [preview.tscn](../game/tests/preview.tscn) 按 F6。上排切换四章，连续点「点机关」可轮看三处地标。下排播放入战、命中及收尾，点「翻牌」可重置一排五种品质的牌。这个场景直接引用游戏组件，没有存档对象。主场景仍使用 F5。
+
+地图、到站选择与棋盘的 3D 子视口各自启用 4× MSAA。章节日光、轮廓光和窗口局部光由 [atlas_lighting.gd](../game/scripts/presentation/atlas_lighting.gd) 设置。[atlas_architecture.gd](../game/scripts/presentation/atlas_architecture.gd) 合批补上屋檐、栏杆和窗格。[atlas_particles.gd](../game/scripts/presentation/atlas_particles.gd) 以原画坐标放置雨、雾、余烬和星尘。反复点机关时复用同一个短促粒子发射器，隐藏场景和减少动效时停止发射。
+
+换色只覆盖当前角色实例的表面材质。原始衣色编号 0、1、2 依次映射到烟灰、玄黑和茶褐。若局部重建邮差，先执行 `node tools/build_sculta.mjs courier`，再执行 `node tools/animate_sculta.mjs courier` 并重新导入。
+
 [atlas_diorama.gd](../game/scripts/presentation/atlas_diorama.gd) 以原来的地图像素为基准，将每条路径按海拔反投影到三维空间。人物步态读取曲线弧长，栈桥、按钮与位置音效跟随同一镜头。大量重复的栈桥、桥柱和树木由 MultiMesh 合批绘制。
 
 [atlas_trail.gd](../game/scripts/presentation/atlas_trail.gd) 用桥段编号和弧长记录脚下的位置。点选桥面和确认前往站点共用步行逻辑，只有走到相连的端点才能换桥。未决定岔路时，两条支路共用出发点。选定后，已走过的桥段和通向下一站的桥段按顺序连接。画面中的交叉处不会自动连通。减少动效时保留沿路步行，关闭镜头追踪和闸门动画。

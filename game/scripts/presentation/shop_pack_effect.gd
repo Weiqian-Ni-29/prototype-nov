@@ -23,6 +23,7 @@ var targets: Array[Rect2] = []
 var icons: Array[Texture2D] = []
 var table: Table
 var from_rect := Rect2()
+var reveal_ink := JADE
 
 func _ready() -> void:
 	mouse_filter = MOUSE_FILTER_IGNORE
@@ -125,7 +126,7 @@ func _finale() -> void:
 	var card_size := from_rect.size.lerp(Vector2(height * 0.665, height) * (1.0 + pulse * 0.08), enter * (1.0 - back))
 	var shade := smoothstep(0.0, 0.26, age) * (1.0 - smoothstep(0.94, FINALE_TIME, age))
 	draw_rect(Rect2(Vector2.ZERO, size), Color(0.022, 0.043, 0.034, shade * 0.87))
-	_light(center, Vector2(235, 198), JADE, shade * 0.35)
+	_light(center, Vector2(265, 236), reveal_ink, shade * 0.69)
 	_sigil(center, minf(size.x * 0.44, 230.0), shade * 0.94, age * 0.72)
 	_eruption(center, age - FINALE_IMPACT, 0.86)
 	_embers(center, age - FINALE_IMPACT, 0.76, 44)
@@ -210,7 +211,7 @@ func _eruption(center: Vector2, elapsed: float, scale_value: float) -> void:
 		var distance := minf(size.x * .47, 440.0) * (0.65 + float(ray % 4) * 0.09)
 		var tip := center + normal * distance
 		var edge := normal.orthogonal()
-		var tint := JADE if ray % 4 == 0 else GOLD
+		var tint := reveal_ink if mode == "finale" else JADE if ray % 4 == 0 else GOLD
 		var warm := Color(tint, power * 0.83)
 		var cold := Color(tint, 0)
 		draw_polygon(PackedVector2Array([center + edge, tip + edge * 13, tip - edge * 11, center - edge]),

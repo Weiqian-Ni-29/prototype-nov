@@ -3,6 +3,8 @@ extends "res://scripts/presentation/sculta_stage.gd"
 ## projection at different elevations to connect them with a walkable 3D deck.
 const Trail = preload("res://scripts/presentation/atlas_trail.gd")
 const Weather = preload("res://scripts/presentation/atlas_weather.gd")
+const Sights = preload("res://scripts/presentation/atlas_landmarks.gd")
+const Dust = preload("res://scripts/presentation/atlas_particles.gd")
 const Sea = preload("res://scripts/presentation/district_sea.gdshader")
 const SCALE := 48.0
 const ORIGIN := Vector2(836,470.5)
@@ -20,6 +22,11 @@ var seal: MeshInstance3D
 var tram: MeshInstance3D
 var outpost_rotor: MeshInstance3D
 var cars: Array[MeshInstance3D] = []
+var sights: Sights
+var dust := Dust.new()
+var drive: AnimationPlayer
+var cable_phase := 0.0
+var cascade: MeshInstance3D
 
 var chapter: int
 var trail: Trail
@@ -29,6 +36,9 @@ var courier: AnimationPlayer
 var walker: Node3D
 var landing_light: Node3D
 var mechanisms: Array[AnimationPlayer] = []
+var toys: Array[Dictionary] = []
+var toy_boost := {}
+var rail_phase := 0.0
 var falls: Array[ShaderMaterial] = []
 var valve: AnimationPlayer
 var reduced := false
@@ -41,6 +51,9 @@ func setup(index: int, route: Trail, air: Weather, quiet: bool) -> void:
 	units = route.units
 	weather = air
 	reduced = quiet
+	sights = Sights.new()
+	weather.add_child(sights)
+	sights.setup(index, units, reduced)
 	random.seed = 7683+chapter
 	var palette: Array = MOODS[index]
 	start_stage(37, Color(palette[0]), Color(palette[1]), Color(palette[2]), 90.0 * units)
@@ -70,6 +83,13 @@ func setup(index: int, route: Trail, air: Weather, quiet: bool) -> void:
 		_outposts()
 	finish_batches()
 	_finish_scenery()
+	preload("res://scripts/presentation/atlas_architecture.gd").build(self)
+	preload("res://scripts/presentation/atlas_lighting.gd").build(self)
+	sights.attach_flight(self)
+	space.add_child(dust)
+	dust.setup(self)
+	visibility_changed.connect(_sync_air)
+	_sync_air()
 	_move_scenery(0.)
 	walker = Node3D.new()
 	space.add_child(walker)
@@ -85,6 +105,70 @@ func setup(index: int, route: Trail, air: Weather, quiet: bool) -> void:
 		for motor in mechanisms:
 			motor.pause()
 		set_process(false)
+
+func _sync_air() -> void:
+	dust.active(is_visible_in_tree() and not reduced)
+
+func landmarks() -> Array[Dictionary]:
+	return sights.sites
+
+func activate_landmark(index: int) -> void:
+	if index < 0 or index >= sights.sites.size():
+		return
+	sights.activate(index)
+	var at: Vector2 = sights.sites[index].point / units
+	dust.pulse(point(at, 7.0))
+	match chapter * 3 + index:
+		Sights.LANTERNS: weather.cue("bell", at, -12, 1.68)
+		Sights.PUMP, Sights.GARDEN, Sights.BELLOWS: weather.release_steam()
+		Sights.BEACON, Sights.CLOCK: weather.chime()
+		Sights.FALLS: weather.cue("steam", at, -12, 0.6)
+		Sights.LIFT: weather.cue("latch", at, -8, 1.2)
+		Sights.KILN: weather.cue("steam", at, -11, 0.79)
+		Sights.SCALES: weather.cue("bell", at, -9, 0.69)
+		Sights.PRESS: weather.cue("latch", at, -7, 0.83)
+		Sights.GEAR: weather.cue("latch", at, -10, 1.55)
+
+# Small toys share the real 3D pivots. Hit testing by projection keeps the
+# moving vehicles tappable at all zoom levels without more permanent labels.
+func toy_at(screen_point: Vector2) -> Node3D:
+	var hit: Node3D
+	var best := 1.0
+	var ratio := size.y / maxf(.1,camera.size)
+	for item in toys:
+		var pivot: Node3D = item.pivot
+		var p := camera.unproject_position(pivot.global_position) + Vector2.UP * float(item.rise)*ratio
+		var distance := p.distance_to(screen_point) / maxf(22,ratio*float(item.radius))
+		if distance < best:
+			hit = pivot
+			best = distance
+	return hit
+
+func nudge(pivot: Node3D) -> void:
+	var at := Vector2(pivot.position.x,pivot.position.z*sin(pitch)-pivot.position.y*cos(pitch))*SCALE/units+ORIGIN
+	if pivot in cars:
+		activate_landmark(2)
+		return
+	if not reduced:
+		toy_boost[pivot] = 1.0
+	weather.cue("latch" if pivot == tram else "tick",at,-9.0,0.82 if pivot == tram else 1.28)
+
+func _respond(delta: float) -> void:
+	if toy_boost.is_empty():
+		return
+	for item in toys:
+		var pivot: Node3D = item.pivot
+		if not toy_boost.has(pivot):
+			continue
+		var remaining := move_toward(float(toy_boost[pivot]),0.0,delta*.59)
+		toy_boost[pivot] = remaining
+		var impulse := remaining*remaining
+		if pivot == tram:
+			rail_phase += delta * 2.1 * impulse
+		elif item.has("motor"):
+			item.motor.speed_scale = item.speed + (4.7 if item.speed > 0 else -4.7)*impulse
+		if remaining == 0:
+			toy_boost.erase(pivot)
 
 # Set dressing is authored against the original paintings. The route, courier
 # and camera use walkable coordinates. Bridge timbers and footsteps keep their
@@ -258,6 +342,9 @@ func _mechanism(id: String, p: Vector3, factor := 1.0, speed := 1.0, yaw := 0.0)
 	space.add_child(pivot)
 	var motor := animated(id,Vector3.ZERO,"turn",pivot)
 	motor.speed_scale = speed
+	if id in ["mill","junk"]:
+		toys.append({"pivot":pivot, "motor":motor, "speed":speed,
+			"radius":factor * (.83 if id == "mill" else 1.2), "rise":factor*.54 if id == "junk" else 0.0})
 	mechanisms.append(motor)
 	return motor
 
@@ -266,6 +353,8 @@ func _boat(x: float, y: float, s: float, yaw: float) -> void:
 
 func _waterfall(p: Vector3) -> void:
 	var curtain := MeshInstance3D.new()
+	if falls.is_empty():
+		cascade = curtain
 	var height := p.y+(-SEA_LEVEL+1.38)*units
 	curtain.mesh = QuadMesh.new()
 	curtain.mesh.size = Vector2(1.51*units,height)
@@ -286,7 +375,7 @@ func _harbor() -> void:
 	_front("whale_lock",1236,570,.18,Vector3(1.111,1.063,1.072),.63)
 	_front("pilot_light",1259,150,7.38,Vector3.ONE*1.18,.36)
 	_front("pilot_light",1610,501,.72,Vector3.ONE*.69,.16)
-	_wheel(996,239,7.76,1.43,.69)
+	drive = _wheel(996,239,7.76,1.43,.69)
 	_building("pump_pair",857,539,1.12,1.78,.09)
 	_front("pump_pair",831,419,3.15,Vector3.ONE*.74)
 	_front("quay_cargo",1352,638,1.,Vector3.ONE*.86,.04)
@@ -298,7 +387,7 @@ func _harbor() -> void:
 	if units == 1.0:
 		_boat(119,764,.98,.22)
 	else:
-		_boat(422,821,.78,.22)
+		_boat(536,858,.68,.22)
 	_boat(674,895,.81,-.25)
 	_vent()
 
@@ -317,7 +406,7 @@ func _cliffs() -> void:
 	_building("freight_hoist",831,680,.92,1.37)
 	_front("pilot_light",119,581,2.63,Vector3.ONE*.84,.24)
 	_wheel(769,668,3.08,.519,-.71)
-	_wheel(1521,536,4.4,.72,.26)
+	drive = _wheel(1521,536,4.4,.72,.26)
 	for row in [[944,181,3.81],[405,724,2.61],[1062,494,2.62],[56,433,2.38]]:
 		_waterfall(point(Vector2(row[0],row[1]),row[2]))
 	# A moving return car travels on the same cables seen under the painted platform.
@@ -327,6 +416,7 @@ func _cliffs() -> void:
 		_beam(point(a,2.84),point(b,2.84),.032,"timber")
 		var car := _rig("cable_car",a.x,a.y,2.84,1.06,0.)
 		cars.append(car)
+		toys.append({"pivot":car,"radius":.76*sqrt(units),"rise":-.34*sqrt(units)})
 	_vent()
 
 func _foundry() -> void:
@@ -347,6 +437,7 @@ func _foundry() -> void:
 	balance = _rig("city_weighbeam",1232,104,8.07,1.31,.78)
 	balance.scale.y = 1.51 * units
 	tram = _rig("steam_tram",0,0,0,.99,0.)
+	toys.append({"pivot":tram,"radius":.94*sqrt(units),"rise":.37*sqrt(units)})
 	_vent()
 
 func _heavens() -> void:
@@ -358,7 +449,9 @@ func _heavens() -> void:
 		motor.get_parent().rotation.x = -pitch*.92
 		motor.seek(41 if i==0 else 7)
 	for row in [[861,372,1.89],[961,161,1.62],[1450,526,1.89],[184,377,2.136],[1163,513,.76]]:
-		_wheel(row[0],row[1],3.33,row[2],.22 if row[0]>925 else -.26)
+		var gear := _wheel(row[0],row[1],3.33,row[2],.22 if row[0]>925 else -.26)
+		if row[0] == 861:
+			drive = gear
 	_front("seal_backing",355,600,.24,Vector3.ONE*1.49,.61)
 	_front("seal_gantry",355,620,1.05,Vector3.ONE*1.48,.61)
 	seal = _rig("seal_piston",392,491,4.22,1.30,.66)
@@ -382,7 +475,7 @@ func _outposts() -> void:
 				_building("quay_house",site[0],site[1],site[2],site[2]*1.09,-.19)
 			for site in [[1065,787],[1201,804],[1301,769],[1439,719],[742,520]]:
 				_drop("quay_cargo",point(Vector2(site[0],site[1]),-.7),.83,.18)
-			_boat(1428,849,.79,-.18)
+			_boat(1270,535,.46,-.18)
 		1:
 			_front("echo_portal",973,382,1.04,Vector3.ONE*.73,.31)
 			_building("mill_house",468,708,1.43,1.29,.08)
@@ -418,22 +511,26 @@ func _move_scenery(t: float) -> void:
 		outpost_rotor.rotation.z = t * (-.47 if chapter == 1 else .133)
 	match chapter:
 		1:
+			cascade.scale.x = 1.0 + 1.3 * sights.pulse(Sights.FALLS)
+			drive.speed_scale = 0.26 + 3.8 * sights.pulse(Sights.LIFT)
 			for i in cars.size():
 				var from := Vector2(827,933+26*i)
 				var to := Vector2(1462,601+26*i)
-				var pos := from.lerp(to,.5+.46*cos(.32*t+1.18+i*PI))
+				var pos := from.lerp(to,.5+.46*cos(.32*t+cable_phase+1.18+i*PI))
 				cars[i].position = point(pos,2.84)
 				cars[i].rotation.z = sin(t*2+i)*.042
 		2:
-			balance.rotation.z = sin(t*.76)*.066
+			balance.rotation.z = sin(t*.76)*.066 + 0.16*sights.swing()
 			var path := trail.paths[trail.chosen if trail.local_step > 0 else 0]
-			var distance := path.get_baked_length()*(.48+.34*sin(t*.29))
+			var distance := path.get_baked_length()*(.48+.34*sin(t*.29+rail_phase))
 			tram.position = deck(path.sample_baked(distance))+Vector3.UP*.06
 			var ahead := deck(path.sample_baked(distance+3))
 			tram.rotation.y = -atan2(ahead.z-tram.position.z,ahead.x-tram.position.x)
 		3:
-			calendar.rotation.z = t*.026
+			drive.speed_scale = -.26 - 4.8*sights.pulse(Sights.GEAR)
+			calendar.rotation.z = t*.026 + .22*sights.pulse(Sights.CLOCK)
 			var drop := pow(maxf(0.0,sin(t*1.29)),5.0)
+			drop = lerpf(drop,1.35,sights.strike())
 			seal.position = point(Vector2(392,491+46*drop),4.22)
 			seal.rotation.z = .254-.025*drop
 
@@ -442,7 +539,7 @@ func _update_courier(delta: float) -> void:
 	# At fixed pitch, an offset along the camera axis preserves the foot position.
 	# Draw the courier above the scenery even beside the press and elevated rails.
 	walker.position = point(p, 14.) + Vector3.UP*.04
-	landing_light.visible = not trail.walking
+	landing_light.visible = walker.visible and not trail.walking
 	landing_light.position = point(p, 13.96)
 	var yaw := 0.38*trail.facing
 	if trail.walking:
@@ -460,8 +557,13 @@ func _update_courier(delta: float) -> void:
 func _process(delta: float) -> void:
 	if not is_instance_valid(walker):
 		return
-	_update_courier(delta)
+	if walker.visible:
+		_update_courier(delta)
 	var t := weather.time
+	_respond(delta)
+	if chapter == 1:
+		# Integrate the boost so a car never jumps back when the wheel slows.
+		cable_phase = fposmod(cable_phase + 1.6 * sights.pulse(Sights.LIFT) * delta, TAU)
 	_move_scenery(t)
 	landing_light.rotation.y = t*0.6
 	sea.set_shader_parameter("clock",t)

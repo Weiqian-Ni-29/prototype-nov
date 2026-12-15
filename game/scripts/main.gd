@@ -30,6 +30,7 @@ const PackShelf = preload("res://scripts/presentation/shop_pack_shelf.gd")
 const PackView = preload("res://scripts/presentation/shop_pack_view.gd")
 const Packs = preload("res://scripts/domain/shop_packs.gd")
 const Lettering = preload("res://scripts/presentation/lettering.gd")
+const River = preload("res://scripts/presentation/river_ui.gd")
 const Sound = preload("res://scripts/presentation/sound.gd")
 const SETTINGS_PATH = "user://settings.cfg"
 enum Screen { MENU, EXPEDITION }
@@ -57,9 +58,9 @@ var character_codex_state: Dictionary = {}
 var story_history: Array[Dictionary] = []
 var sound: Node
 var reduce_chess_movement := false
-var gold = Color("dec38e")
-var ink = Color("e9e5dc")
-var muted = Color("abb4c3")
+var gold = River.GOLD
+var ink = River.PAPER
+var muted = River.MUTED
 
 func _ready() -> void:
 	DisplayServer.window_set_title(OpeningStory.TITLE)
@@ -77,16 +78,8 @@ func _ready() -> void:
 	var theme = Theme.new()
 	Lettering.install(theme)
 	theme.set_color("font_color", "Label", ink)
-	theme.set_color("font_color", "Button", ink)
-	theme.set_stylebox("normal", "Button", _style(Color("2b3547"), Color("596577"), 6))
-	theme.set_stylebox("hover", "Button", _style(Color("3a4961"), gold, 6))
-	theme.set_stylebox("pressed", "Button", _style(Color("48576c"), gold, 6))
-	theme.set_stylebox("disabled", "Button", _style(Color("202735"), Color("3c4658"), 6))
-	theme.set_color("font_disabled_color", "Button", Color("8992a2"))
+	River.theme(theme)
 	theme.set_color("font_color", "TooltipLabel", ink)
-	theme.set_stylebox("panel", "TooltipPanel", _style(Color("1b2433"), gold.darkened(0.25), 8))
-	theme.set_stylebox("panel", "PopupMenu", _style(Color("262d39"), gold, 6))
-	theme.set_stylebox("normal", "LineEdit", _style(Color("242a35"), Color("5c6678"), 5))
 	theme.set_stylebox("background", "ProgressBar", _bar_style(Color("181f2a")))
 	theme.set_stylebox("fill", "ProgressBar", _bar_style(Color("92aa7a")))
 	ui.theme = theme
@@ -134,6 +127,7 @@ func _text(parent: Node, text: String, size: int = 17, color: Color = Color("e9e
 func _button(parent: Node, text: String, callback: Callable, disabled: bool = false) -> Button:
 	var button = Button.new()
 	button.text = text
+	button.mouse_default_cursor_shape = Control.CURSOR_ARROW if disabled else Control.CURSOR_POINTING_HAND
 	button.custom_minimum_size.y = 38
 	button.disabled = disabled
 	button.pressed.connect(func(): sound.play("click"); callback.call())
@@ -193,7 +187,7 @@ func _panel(parent: Node, rectangle: Rect2, background: Color = Color("1b2433f2"
 	var panel = PanelContainer.new()
 	panel.position = rectangle.position
 	panel.size = rectangle.size
-	panel.add_theme_stylebox_override("panel", _style(background, Color("525b6b"), 10))
+	panel.add_theme_stylebox_override("panel", River.sheet(12,background,16))
 	parent.add_child(panel)
 	var box = VBoxContainer.new()
 	box.add_theme_constant_override("separation", 8)
@@ -238,28 +232,33 @@ func _menu(screen: Vector2) -> void:
 	var cover = _opening_image(load("res://assets/atlas/cover.png"))
 	cover.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	cover.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	preload("res://scripts/presentation/harbor_rain.gd").install(cover,reduce_chess_movement,modal_layer)
 	var box = VBoxContainer.new()
 	box.position = Vector2(screen.x * 0.066, screen.y * 0.205)
 	box.size.x = minf(464, screen.x * 0.33)
-	box.add_theme_constant_override("separation", 11)
+	box.add_theme_constant_override("separation", 14)
 	ui.add_child(box)
-	var caption := _text(box, "砂 港 邮 政     ·     第 二 十 七 夜", 18, Color("ffdb91"))
+	var caption := _text(box, "砂 港 邮 政     ·     第 二 十 七 夜", 16, gold)
 	caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	Lettering.title(box,OpeningStory.TITLE)
 	var gap := Control.new()
 	gap.custom_minimum_size.y = 8
 	box.add_child(gap)
-	var new_run = _button(box, "开始新远征  →", _prepare)
-	new_run.custom_minimum_size.y = 66
-	Lettering.stroke(new_run,Lettering.Paint.GOLD,30)
-	if FileAccess.file_exists(run.save_path):
-		_button(box, "继续上次远征", _continue_run)
-	_button(box, "旅途种子", _seed_dialog)
-	_button(box, "设置与操作指南", _settings_dialog)
-	for child in box.get_children():
-		if child is Button and child != new_run:
-			child.custom_minimum_size.y = 52
-			Lettering.stroke(child,Lettering.Paint.INK,24)
+	var resume := FileAccess.file_exists(run.save_path)
+	if resume:
+		var go := _button(box, "继续上次远征", _continue_run)
+		go.custom_minimum_size.y = 65
+		Lettering.stroke(go,Lettering.Paint.GOLD,28)
+	var start := _button(box, "开始新远征" if resume else "开始新远征  →", _prepare)
+	start.custom_minimum_size.y = 54 if resume else 65
+	Lettering.stroke(start, Lettering.Paint.INK if resume else Lettering.Paint.GOLD, 24 if resume else 28)
+	var tools := HBoxContainer.new()
+	box.add_child(tools)
+	tools.add_theme_constant_override("separation",12)
+	for item in [_button(tools, "旅途种子", _seed_dialog), _button(tools, "设置与操作指南", _settings_dialog)]:
+		item.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		item.custom_minimum_size.y = 50
+		River.action(item,false,19)
 
 func _opening_image(texture: Texture2D) -> TextureRect:
 	var illustration = TextureRect.new()
@@ -1006,6 +1005,8 @@ func _deck_dialog(encounter: bool = false, back_to_rewards: Callable = Callable(
 	var back := "返回奖励" if back_to_rewards.is_valid() else "返回旅途" if run.data.has("journey") else ""
 	editor.setup(run.data.actors, run.card_deck(), encounter, opponent, run, back, reduce_chess_movement)
 	editor.completed.connect(func(deck: Array):
+		if stage_transition:
+			return
 		var saved: Dictionary = run.save_card_deck(deck)
 		if not saved.ok:
 			editor.show_error(saved.message)
@@ -1016,17 +1017,25 @@ func _deck_dialog(encounter: bool = false, back_to_rewards: Callable = Callable(
 			if not started.ok:
 				editor.show_error(started.message)
 				return
-			_close_modal()
-			combat = model
-			battle_timer = 0.65
-			toast_text = ""
-			_refresh()
+			if reduce_chess_movement:
+				_take_field(model)
+			else:
+				var door := preload("res://scripts/presentation/stage_shutter.gd").new()
+				modal_layer.get_parent().add_child(door)
+				door.play(self,_take_field.bind(model),opponent.get_slice(" · ",0).left(7),true)
 		elif back_to_rewards.is_valid():
 			back_to_rewards.call()
 		else:
 			_close_modal()
 			_refresh())
 	editor.cancelled.connect(back_to_rewards if back_to_rewards.is_valid() else _close_modal)
+
+func _take_field(model: RefCounted) -> void:
+	_close_modal()
+	combat = model
+	battle_timer = 0.65
+	toast_text = ""
+	_refresh()
 
 func _show_chess_view() -> void:
 	chess_view = ChessView.new()
@@ -1171,7 +1180,7 @@ func _victory_loot_summary(parent: Container, items: Array[Dictionary]) -> void:
 	CardUI.label(parent, "卡组 %d 张" % run.card_deck().size(), 16, muted)
 
 func _process(delta: float) -> void:
-	if combat == null or modal_layer.get_child_count() > 0:
+	if stage_transition or combat == null or modal_layer.get_child_count() > 0:
 		return
 	if is_instance_valid(chess_view) and chess_view.is_action_playing():
 		return
@@ -1668,6 +1677,9 @@ func _settings_dialog() -> void:
 	motion.button_pressed = reduce_chess_movement
 	motion.toggled.connect(func(enabled: bool):
 		reduce_chess_movement = enabled
+		var rain := ui.find_child("HarborRain",true,false)
+		if rain:
+			rain.set_reduced(enabled)
 		var journey := ui.get_node_or_null("JourneyScreen") as JourneyView
 		if journey != null:
 			journey.set_reduced(enabled)

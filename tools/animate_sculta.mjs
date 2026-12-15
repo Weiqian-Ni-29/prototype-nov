@@ -99,10 +99,78 @@ function step(mode) {
     };
   };
 }
+// The courier carries the lantern at arm's length. A planted boot stays on
+// the deck as the hips pass over it. Solve the knee for each Sculta sample.
+function hangLantern(roll,lean,arm,lag) {
+  // Bring world up into the gripping hand's local space, then align the
+  // hanging handle with it. Yaw around world up has no effect on gravity.
+  const rad=Math.PI/180;
+  let x=0, y=0, z=1;
+  const undoRoll=angle=>{
+    const c=Math.cos(rad*angle), s=Math.sin(rad*angle);
+    [x,z]=[c*x-s*z,s*x+c*z];
+  };
+  const undoPitch=angle=>{
+    const c=Math.cos(rad*angle), s=Math.sin(rad*angle);
+    [y,z]=[c*y+s*z,-s*y+c*z];
+  };
+  undoRoll(roll);
+  undoPitch(lean);
+  undoRoll(-19);
+  undoPitch(arm);
+  return [Math.atan2(Math.hypot(x,y),z)/rad+lag,0,Math.atan2(x,-y)/rad];
+}
+
+function courierPose(mode) {
+  return t=>{
+    const a=t*Math.PI*2, sway=Math.sin(a), wind=Math.cos(a);
+    const walk=mode==="walk", stride=walk?sway:0;
+    const reach=mode==="strike"?Math.sin(Math.PI*t)**3:0;
+    const recoil=mode==="hurt"?Math.sin(Math.PI*Math.sqrt(t)):0;
+    const height=.925-.064*stride**2-.064*reach-.093*recoil;
+    const lean=(walk?6:1.5)+11*reach-15*recoil;
+    const twist=walk?8*stride:-5-18*reach;
+    const p={
+      Body:[[0,0,height],[lean,walk?2.6*wind:0,twist]],
+      Head:[[0,-.014,.663+(walk?0:.006*wind)],[-7-lean*.68-4*recoil,1.6*sway,4-.5*twist+3*wind]],
+      Ponytail:[[0,.201,.393],[4*wind,-7*sway-16*Number(walk),134+9*wind]],
+      Tail:[[-.177,.06,.59],[9*sway,11*wind+6*recoil,151+9*sway-13*Number(walk)]],
+      Cloak:[[0,.133,.022],[16+6*sway+12*Number(walk),-9+6*wind,4*sway]]
+    };
+    for(const k of [-1,1]){
+      const side=k<0?"Left":"Right";
+      const footY=k*(walk?-.341*stride:.083+.033*reach);
+      const footZ=.105+(walk?.132*Math.max(0,k*wind)**2:0);
+      const dy=height-footZ;
+      const angle=Math.atan2(footY,dy)*180/Math.PI;
+      const bend=Math.acos(Math.min(1,Math.hypot(footY,dy)/.84))*180/Math.PI;
+      p[side+"Thigh"]=[[k*.12,0,height],[angle-bend,0,k*5]];
+      p[side+"Boot"]=[[0,0,-.42],[2*bend,0,0]];
+      p[side+"Foot"]=[[0,0,-.42],[-angle-bend,0,0]];
+      p[side+"Hem"]=[[k*.115,-.137,.022],[Math.min(-14,angle-bend-5)-lean,-k*6,k*25]];
+      // Breathe through the shoulder, with a small opposing motion of the
+      // free arm. The grip and lamp still compensate in the parent's space.
+      const shoulder=(k>0?-21+13*stride-51*reach+8*recoil:6-25*stride+21*reach+11*recoil)
+        + (mode==="idle"?k*1.9*sway:0);
+      const elbow=k>0?-54+4*wind+32*reach:-15+3*wind-19*recoil;
+      p[side+"Arm"]=[[k*.254,0,.499],[shoulder,-k*(k>0?19:15),0]];
+      p[side+"Grip"]=[[0,0,-.294],[elbow,0,0]];
+      if(k>0) p.Lamp=[[0,0,-.277],hangLantern(p.Body[1][1],lean,shoulder+elbow,3*sway+10*stride-13*reach)];
+    }
+    return p;
+  };
+}
+
 await animate("courier", [
-  ["Body","rider"],["Tail","sash","Body"],["LeftBoot","boot","Body"],["RightBoot","boot","Body"],
-  ["LeftArm","sleeve","Body"],["RightArm","sleeve","Body"],["Lamp","handlamp","RightArm"]
-], [["idle",2.4,step("idle")],["walk",.56,step("walk")],["strike",.54,step("strike")],["hurt",.36,step("hurt")]]);
+  ["Body","rider"],["Head","rider_head_body","Body"],["Ponytail","rider_mane_body","Head"],
+  ["Tail","sash","Body"],["Cloak","rider_coat_body","Body"],
+  ...["Left","Right"].flatMap(side=>[
+    [side+"Arm","sleeve","Body"],[side+"Grip","rider_grip_body",side+"Arm"],
+    [side+"Hem","rider_"+side.toLowerCase()+"_body","Body"],
+    [side+"Thigh","rider_thigh_body"],[side+"Boot","rider_boot_body",side+"Thigh"],
+    [side+"Foot","rider_foot_body",side+"Boot"]
+  ]),["Lamp","handlamp","RightGrip"]
+],["idle","walk","strike","hurt"].map((clip,i)=>[clip,[3.2,.56,.54,.36][i],courierPose(clip)]));
 for(const [name,source,seconds,degrees] of [
   ["mill","gear",14,t=>360*t],["pendulum","balance",7,t=>7*Math.sin(2*Math.PI*t)],
   ["dial","needle",60,t=>360*t]

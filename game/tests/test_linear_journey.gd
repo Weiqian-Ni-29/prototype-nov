@@ -118,6 +118,39 @@ func check_maps() -> void:
 			expect(hits == 0 if weight == 0 else absi(hits - (weight + 50) * 10) < 90,
 				"Signposts only boost eligible encounters: %s/%d" % [bias, stake])
 
+func check_atlas_marks() -> void:
+	var run := new_run(seed_for("chest", 2))
+	expect(run.save_game().ok and run.load_game().ok and Journey.atlas_marks(run.data.journey, 0) == 0,
+		"A save without souvenirs starts with no marks.")
+	var before: Dictionary = run.data.duplicate(true)
+	var rng_state: int = run.rng.state
+	expect(not run.collect_atlas_mark(1, 0) and not run.collect_atlas_mark(-1, 0)
+		and not run.collect_atlas_mark(0, -1) and not run.collect_atlas_mark(0, 3),
+		"Only current chapter landmarks can be marked.")
+	run.save_path = save_path + "/missing"
+	expect(not run.collect_atlas_mark(0, 2) and run.data == before, "An unwritable mark leaves no partial record.")
+	run.save_path = save_path
+	expect(run.collect_atlas_mark(0, 2) and not run.collect_atlas_mark(0, 2) and run.collect_atlas_mark(0, 0),
+		"A landmark can be recorded once, in any order.")
+	before.journey.atlas_marks = 5
+	before.transaction += 2
+	expect(run.data == before and run.rng.state == rng_state, "Souvenirs do not settle a stop, alter resources or roll encounters.")
+	expect(run.load_game().ok and Journey.atlas_marks(run.data.journey, 0) == 5 and Journey.atlas_marks(run.data.journey, 1) == 0,
+		"Reload restores separate landmark bits.")
+	expect(Journey.choose(run, 0, 2).ok and Journey.current(run.data).kind == "chest"
+		and run.collect_atlas_mark(0, 1) and Journey.atlas_marks(run.data.journey, 0) == 7
+		and Journey.advance(run, 0, "market").ok and run.load_game().ok and Journey.atlas_marks(run.data.journey, 0) == 7,
+		"Completing a district collection preserves the seeded choice and the next stop.")
+	for malformed in [-1, 1.5, "1", 8, 4096]:
+		var corrupt: Dictionary = run.data.duplicate(true)
+		corrupt.journey.atlas_marks = malformed
+		expect(not Journey.valid(corrupt), "A mark must be a whole bit field limited to reached chapters.")
+	for status in ["failed", "won", "battle"]:
+		run.data.status = status
+		run.data.journey.erase("atlas_marks")
+		expect(not run.collect_atlas_mark(0, 1), "No marks during battle or after the ending.")
+	expect(not new_run(42, false).collect_atlas_mark(0, 0), "The earlier hex map has no chapter landmarks.")
+
 func check_checkpoints() -> void:
 	var seed_value := seed_for("chest", 2)
 	var run := new_run(seed_value)
@@ -471,6 +504,7 @@ func execute() -> void:
 	check_walks()
 	check_pools()
 	check_maps()
+	check_atlas_marks()
 	check_checkpoints()
 	check_shop_and_companion()
 	check_migration_and_failure()

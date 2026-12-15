@@ -8,6 +8,8 @@ const Packs = preload("res://scripts/domain/shop_packs.gd")
 const Relics = preload("res://scripts/domain/relic_catalog.gd")
 const Effect = preload("res://scripts/presentation/shop_pack_effect.gd")
 const Table = preload("res://scripts/presentation/card_table.gd")
+const Preview = preload("res://scripts/presentation/pack_preview.gd")
+const Sparks = preload("res://scripts/presentation/pack_sparks.gd")
 const Art = preload("res://scripts/presentation/card_style.gd")
 const TAVERN = preload("res://assets/story/tavern.png")
 
@@ -30,6 +32,7 @@ var elapsed := 0.0
 var impact_played := false
 var dragging := false
 var held_at := Vector2.ZERO
+var preview: Preview
 
 func setup(expedition: RefCounted, audio: Node, reduce_motion: bool) -> void:
 	name = "ShopPackView"
@@ -92,6 +95,7 @@ func _receipt() -> Dictionary:
 	return run.data.pending_pack
 
 func _render() -> void:
+	preview = null
 	UI.clear(stage)
 	UI.clear(actions)
 	cards.clear()
@@ -155,7 +159,7 @@ func _cards(pack: Dictionary) -> void:
 	var all: bool = pack.revealed.size() == Packs.CARD_COUNT
 	title.text = "卡包已入库" if all else "翻开行旅卡牌"
 	var refunds: int = pack.entries.filter(func(entry): return entry.refund).size()
-	detail.text = "已翻开 %d／5" % pack.revealed.size()
+	detail.text = "已翻开 %d／5   ·   悬停或按住划过查看线索，轻点翻牌" % pack.revealed.size()
 	if all:
 		detail.text = "%d 张入库" % (Packs.CARD_COUNT - refunds)
 		if refunds > 0:
@@ -176,6 +180,9 @@ func _cards(pack: Dictionary) -> void:
 			if card is Button:
 				card.grab_focus()
 				break
+		preview = Preview.new()
+		stage.add_child(preview)
+		preview.setup(cards,pack.entries.map(func(e): return Preview.hint(e.id,run.data)),reduced)
 
 func _back(index: int) -> Button:
 	var button := UI.button(row, "", _flip.bind([index]))
@@ -183,19 +190,7 @@ func _back(index: int) -> Button:
 	button.size_flags_horizontal = SIZE_EXPAND_FILL
 	button.size_flags_vertical = SIZE_EXPAND_FILL
 	button.accessibility_name = "翻开压轴牌" if index == 4 else "翻开第 %d 张牌" % (index + 1)
-	var regular := UI.box(Art.INK, Art.GOLD if index == 4 else Art.LINE, 6)
-	button.add_theme_stylebox_override("normal", regular)
-	button.add_theme_stylebox_override("hover", UI.box(Color("3d4552"), UI.GOLD, 6))
-	var body := VBoxContainer.new()
-	UI.button_body(button, body, 6)
-	var image := TextureRect.new()
-	image.texture = Effect.BACK
-	image.size_flags_vertical = SIZE_EXPAND_FILL
-	image.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	image.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	image.mouse_filter = MOUSE_FILTER_IGNORE
-	body.add_child(image)
-	UI.label(body, "翻开压轴牌" if index == 4 else "翻开", 15, UI.GOLD).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	button.accessibility_description = Preview.hint(_receipt().entries[index].id,run.data).caption
 	return button
 
 func _face(entry: Dictionary, index: int, all: bool) -> Control:
@@ -219,7 +214,9 @@ func _face(entry: Dictionary, index: int, all: bool) -> Control:
 	UI.cost_badge(image, def.cost).position = Vector2(5, 5)
 	UI.card_tag(image, def)
 	frame.accessibility_description = UI.Marks.description(def)
-	UI.label(info, def.name, 17, UI.GOLD, true)
+	var hint := Preview.hint(entry.id,run.data)
+	UI.label(info, def.name.get_slice(" · ",0), 18, UI.GOLD, true)
+	UI.label(info,hint.caption,15,hint.color)
 	UI.label(info, ("压轴 · " if index == 4 else "") + UI.Marks.effect(def), 14, Art.JADE, true)
 	var extra := UI.Marks.condition(def)
 	if not extra.is_empty():
@@ -315,19 +312,45 @@ func _flip(indices: Array) -> void:
 				continue
 			var card := cards[int(index)]
 			card.modulate.a = 0.0
+			var aura := TextureRect.new()
+			aura.texture = Effect.glow_texture
+			aura.name = "RevealLight"
+			aura.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			aura.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			aura.modulate = Preview.hint(pack.entries[index].id,run.data).color
+			aura.modulate.a = 0.
+			table.add_child(aura)
+			table.move_child(aura,0)
 			table.add_leaf(index,Cards.owned_definition(pack.entries[index].id,run.data),"unseal")
 			var tween := table.create_tween()
-			tween.tween_method(_turn_card.bind(card,table,index),0.0,1.0,0.36).set_delay(newly.find(index)*.055)
+			var delay := newly.find(index)*.055
+			tween.tween_method(_turn_card.bind(card,table,index,aura),0.0,1.0,Preview.FLIP_TIME).set_delay(delay)
+			tween.parallel().tween_callback(_burst.bind(index)).set_delay(delay+Preview.FLIP_TIME*.42)
 			tween.tween_callback(_land_card.bind(card,table,index))
 	if 4 in newly:
 		_play("finale", newly.find(4) * .055)
 	else:
 		sound.play("pack_flip")
 
-func _turn_card(t: float, card: Control, table: Table, index: int) -> void:
-	var center := card.get_global_rect().get_center()-stage.global_position
+func _burst(index: int) -> void:
+	var card := cards[index]
+	var box := Preview.base_rect(Rect2(card.global_position-stage.global_position,card.size))
+	box.position.y -= 26.
+	var host := stage
+	if index == 4:
+		host = effect
+		var height := minf(stage.size.y*.81,300.)
+		box.size = Vector2(height*.665,height)
+		box.position = stage.size*Vector2(.5,.48)-box.size*.5
+	Sparks.new().light(host,box,Preview.hint(_receipt().entries[index].id,run.data),true)
+
+func _turn_card(t: float, card: Control, table: Table, index: int, aura: TextureRect) -> void:
+	var box := Preview.base_rect(Rect2(card.global_position-stage.global_position,card.size))
 	var rise := sin(t*PI)
-	table.pose(index,center-Vector2(0,13*rise),minf(card.size.x,card.size.y/1.4)*(0.92+rise*.13),0,t)
+	aura.size = box.size*Vector2(2.1,1.65)
+	aura.position = box.get_center()-aura.size*.5-Vector2(0,26*rise)
+	aura.modulate.a = rise*rise*.82
+	table.pose(index,box.get_center()-Vector2(0,26*rise),box.size.x*(1.+rise*.11),.05*rise,t)
 
 func _land_card(card: Control, table: Table, index: int) -> void:
 	card.modulate.a = 1.0
@@ -368,6 +391,9 @@ func _effect() -> Control:
 
 func _play(kind: String, delay: float = 0.0) -> void:
 	cinematic = kind
+	if preview != null:
+		preview.set_process_input(false)
+		preview.visible = kind == "finale"
 	elapsed = -delay
 	impact_played = false
 	UI.clear(actions)
@@ -395,9 +421,7 @@ func _play(kind: String, delay: float = 0.0) -> void:
 		for card in cards:
 			var bounds := Rect2(card.global_position - stage.global_position, card.size)
 			if effect.type == "card":
-				var width := minf(bounds.size.x * .94, bounds.size.y * .67)
-				bounds = Rect2(bounds.get_center() - Vector2(width, width * 1.47) / 2.0 - Vector2(0, 12),
-					Vector2(width, width * 1.47))
+				bounds = Preview.base_rect(bounds)
 			else:
 				bounds = Rect2(bounds.get_center() - Vector2(45, 95), Vector2(90, 90))
 			effect.targets.append(bounds)
@@ -408,7 +432,8 @@ func _play(kind: String, delay: float = 0.0) -> void:
 		var entry: Dictionary = _receipt().entries[4]
 		var definition := Cards.owned_definition(entry.id, run.data)
 		effect.display_cards([definition])
-		effect.from_rect = Rect2(card.global_position - stage.global_position, card.size).grow(-2)
+		effect.from_rect = Preview.base_rect(Rect2(card.global_position - stage.global_position, card.size))
+		effect.reveal_ink = Preview.hint(entry.id,run.data).color
 	set_process(true)
 
 func _process(delta: float) -> void:
@@ -419,6 +444,8 @@ func _process(delta: float) -> void:
 	var impact := Effect.FINALE_IMPACT if finale else Effect.IMPACT
 	if elapsed >= impact and not impact_played:
 		impact_played = true
+		if finale:
+			_burst(4)
 		sound.play("pack_finale" if finale else "pack_burst")
 	var shake := elapsed - impact
 	if shake >= 0.0 and shake <= (0.28 if finale else 0.36):

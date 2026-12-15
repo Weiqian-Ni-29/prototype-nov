@@ -62,6 +62,9 @@ func new_run(seed_value: int, profession: String, use_journey: bool = false, map
 		Journey.begin(self, map_id)
 	note("砂港没有天亮。你背起拒收回执，沿灯路去钟心。")
 
+func collect_atlas_mark(chapter: int, index: int) -> bool:
+	return Journey.collect_atlas_mark(self, chapter, index)
+
 func migrate_to_journey() -> Dictionary:
 	if data.has("journey"):
 		return success()

@@ -14,7 +14,9 @@ func start_stage(angle: float, sky: Color, sun: Color, ambient: Color, shadow_ra
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	stretch = true
 	viewport_3d.own_world_3d = true
-	viewport_3d.msaa_3d = Viewport.MSAA_2X
+	# SubViewports own their MSAA state, independent of the main window.
+	viewport_3d.msaa_3d = Viewport.MSAA_4X
+	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	viewport_3d.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE
 	add_child(viewport_3d)
 	viewport_3d.gui_disable_input = true
@@ -83,17 +85,15 @@ func dress(actor: Node3D, coat: int) -> void:
 	var dye := Color(preload("res://scripts/domain/traveler.gd").COLORS[coat])
 	for mesh in actor.find_children("*","MeshInstance3D",true,false):
 		for i in mesh.mesh.get_surface_count():
-			if coat == 0:
-				if mesh.get_surface_override_material(i):
-					mesh.set_surface_override_material(i,null)
-				continue
 			var original := mesh.mesh.surface_get_material(i) as ShaderMaterial
-			var finish := ShaderMaterial.new()
-			finish.shader = original.shader
-			for prop_name in ["brass","lantern"]:
-				finish.set_shader_parameter(prop_name,original.get_shader_parameter(prop_name))
-			finish.set_shader_parameter("livery",dye)
-			mesh.set_surface_override_material(i,finish)
+			# Several parts of the rig share the same base material. Hold each
+			# dye until the viewport is gone, including during a wardrobe swap.
+			var key := "coat_%d_%d" % [coat,original.get_instance_id()]
+			if not finishes.has(key):
+				var finish := original.duplicate() as ShaderMaterial
+				finish.set_shader_parameter("livery",dye)
+				finishes[key] = finish
+			mesh.set_surface_override_material(i,finishes[key])
 
 func prop(id: String, at: Vector3, parent: Node3D = space) -> MeshInstance3D:
 	var child := MeshInstance3D.new()

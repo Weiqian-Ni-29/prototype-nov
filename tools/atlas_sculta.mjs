@@ -9,7 +9,22 @@ const arc=(p,r,h,a,b,w,c,n=18)=>rod(Array.from({length:n+1},(_,i)=>{
   const t=rad(a+(b-a)*i/n);
   return [p[0]+Math.cos(t)*r,p[1],p[2]+Math.sin(t)*h]
 }),w,c);
-const pin=(x,y,z,r,c)=>cyl([x,y,z],r,.064,c,8,vertical);
+const pin=(x,y,z,r,c)=>cyl([x,y,z],r,.064,c,r>.13?40:8,vertical);
+
+// Refine only the curved portion of a silhouette. Keep the ends where they
+// meet a pier, a metal collar or the axis of a lathed solid.
+function roundProfile(points) {
+  for(let pass=0;pass<2;pass++) {
+    const smooth=[points[0]];
+    for(let j=1;j<points.length;j++) {
+      const [x,y]=points[j-1], [u,v]=points[j];
+      for(const t of [.25,.75]) smooth.push([x+(u-x)*t,y+(v-y)*t]);
+    }
+    smooth.push(points.at(-1));
+    points=smooth;
+  }
+  return points;
+}
 function pane(x,y,z,w,h,color=lamp) {
   box([x,y,z],[w+.08,.08,h+.08],dark);
   box([x,y-.05,z],[w,.04,h],color);
@@ -50,8 +65,8 @@ for(const k of both) {
 }
 await save("seal_backing");
 
-cyl([0,0,0],.95,.22,rim,24,vertical);
-for(const r of [.417,.834,.985])hoop([0,-.122,0],r,.064,brass,vertical);
+cyl([0,0,0],.95,.22,rim,56,vertical);
+for(const r of [.417,.834,.985])hoop([0,-.122,0],r,.064,brass,vertical,72);
 radial(12,(u,v,a,i)=>{
   box([u*.616,-.153,v*.616],[.66,.082,.111],i%2?brass:gilt,0,[0,-a,0]);
   pin(u*.68,-.211,v*.68,.039,rim);
@@ -114,13 +129,13 @@ function shedArch(w,h,r,d,col) {
     box([k*r0,0,h*.5],[.14,d,h],rim);
     for(let i=-2;i<=2;i++) box([k*r0,y*.48*i,h*.49],[.19,.117,h],brass);
   }
-  const count=16;
+  const count=48;
   for(let i=0;i<count;i++) {
     const a=i*Math.PI/count,b=(i+1)*Math.PI/count;
     const segment=(t,s)=>[s*r0*Math.cos(t),h+s*r*Math.sin(t)];
-    profile([0,0,0],[segment(a,1),segment(b,1),segment(b,.94),segment(a,.94)],d,(i%4===1)?patina:col);
+    profile([0,0,0],[segment(a,1),segment(b,1),segment(b,.94),segment(a,.94)],d,Math.floor(i/3)%4===1?patina:col);
     for(const j of [-1,-.4,.28,1]) tube([r0*Math.cos(a),y*j,h+r*Math.sin(a)],[r0*Math.cos(b),y*j,h+r*Math.sin(b)],j===-1?.082:.044,j===-1?brass:rim);
-    pin(r0*Math.cos(a),-y-.091,h+r*Math.sin(a),.04,gilt);
+    if(i%3===0) pin(r0*Math.cos(a),-y-.091,h+r*Math.sin(a),.04,gilt);
   }
   box([0,y,h*.5],[w,.15,h],dark);
   for(let i=-3;i<=3;i++) pane(i*w*.125,y-.11,h*.5,w*.093,h*.61);
@@ -140,9 +155,11 @@ smokestack(.7,1.17,2.4,1.33,.192);
 await save("hull_market");
 
 // The whale's brow is a sloped iron shell. Each tooth hangs from the lintel.
-const brow=[[-6.1,0],[-5.76,2.51],[-5.07,4.76],[-4.25,5.85],[-3.25,6.67],
+const edgePoints=[[-6.1,0],[-5.76,2.51],[-5.07,4.76],[-4.25,5.85],[-3.25,6.67],
   [-1.73,7.25],[.37,7.86],[3.47,8.68],[4.32,8.74],[5.09,8.38],[5.63,7.7],[5.61,6.89],
   [5.31,6.38],[4.41,5.89],[3.99,5.59],[3.83,0],[2.98,0],[2.98,5.32],[1.1,5.06],[-1.64,4.73],[-2.53,4.32],[-3.24,3.53],[-3.49,2.28],[-3.49,0]];
+const brow=[edgePoints[0], ...roundProfile(edgePoints.slice(1,14)), ...edgePoints.slice(14,18),
+  ...roundProfile(edgePoints.slice(18,23)), edgePoints[23]];
 profile([0,0,0],brow,1.92,'*73615a');
 for(const y of [-.997,.997]) {
   rod(brow.map(([x,z])=>[x,y,z]),.081,rim);
@@ -150,8 +167,8 @@ for(const y of [-.997,.997]) {
 }
 for(let i=0;i<=12;i++) {
   const x=-2.88+i*.47, z=4.4+.146*(x+3);
-  taper([x,-.47,z-.286],.038,.184,.99-(i%3)*.14,'ab7352',8);
-  cyl([x,-.47,z+.105],.214,.136,rim,10);
+  taper([x,-.47,z-.286],.038,.184,.99-(i%3)*.14,'ab7352',18);
+  cyl([x,-.47,z+.105],.214,.136,rim,20);
 }
 for(let i=-3;i<=4;i++) {
   const x=i+.27,edge=7.71+x*.248;
@@ -172,20 +189,20 @@ for(const x of [5.09,5.79]) {
   const end=x>5.4?3.77:2.95;
   tube([x,0,end],[x,0,7.38],.037,rim);
   box([x,0,7.38],[.71,.38,.22],brass);
-  for(let i=0;i<4;i++) cyl([x,0,end-i*.19],.302,.171,brass,14);
+  for(let i=0;i<4;i++) cyl([x,0,end-i*.19],.302,.171,brass,32);
 }
 await save("whale_lock");
-for(const z of [0,.37,1.64])cyl([0,0,z],1.06,.13,rim,24);
-cyl([0,0,.99],.749,1.2,lamp,12);
+for(const z of [0,.37,1.64])cyl([0,0,z],1.06,.13,rim,64);
+cyl([0,0,.99],.749,1.2,lamp,50);
 radial(10,(u,v)=>cyl([.78*u,.78*v,1],.036,1.34,brass,8));
-for(const z of [.52,.84,1.27,1.57])hoop([0,0,z],.8,.039,rim);
-taper([0,0,1.99],1.14,.15,.65,rust,20);
-ball([0,0,2.42],[.13,.13,.21],gilt,10);
+for(const z of [.52,.84,1.27,1.57])hoop([0,0,z],.8,.039,rim,null,64);
+taper([0,0,1.99],1.14,.15,.65,rust,64);
+ball([0,0,2.42],[.13,.13,.21],gilt,20);
 await save("pilot_light");
 for(const k of both){
   const x=.71*k;
-  lathe([x,0,0],[[0,0],[.57,0],[.57,1.76],[.51,1.97],[.32,2.13],[0,2.19]],k===1?patina:rust,16);
-  for(const z of [.21,1.55,1.81])cyl([x,0,z],.608,.101,brass,16);
+  lathe([x,0,0],[[0,0],[.57,0],[.57,1.76],[.51,1.97],[.32,2.13],[0,2.19]],k===1?patina:rust,40);
+  for(const z of [.21,1.55,1.81])cyl([x,0,z],.608,.101,brass,40);
   rod([[x,0,2],[x,0,2.38],[x*1.16,0,2.54],[x*2.29,0,2.54],[x*2.52,0,2.31],[x*2.52,0,.04]],.127,brass);
   pin(x,-.61,1.29,.257,rim);
   pin(x,-.66,1.29,.214,ivory);
@@ -210,27 +227,27 @@ function palm(x,y,z,s) {
 }
 for(const k of both) {
   const x=k*2.41;
-  cyl([x,0,.475],2.35,.95,'d6c099',24);
-  for(const h of [.27,.93])cyl([x,0,h],2.42,.147,ivory,24);
+  cyl([x,0,.475],2.35,.95,'d6c099',64);
+  for(const h of [.27,.93])cyl([x,0,h],2.42,.147,ivory,64);
   // The far glazed half is backed by tinted curved glass and visible planting.
-  lathe([x,.25,.89],[[0,0],[1.76,0],[1.76,2.17],[1.61,2.91],[1.15,3.66],[.57,4.04],[0,4.19]],'74a599',24);
-  for(const [h,r] of [[1,2.28],[1.81,2.28],[2.69,2.27],[3.44,2.22],[4.13,1.975],[4.72,1.52],[5.18,.83]])hoop([x,0,h],r,.04,brass,[0,0,0],32);
+  lathe([x,.25,.89],[[0,0],[1.76,0],...roundProfile([[1.76,2.17],[1.61,2.91],[1.15,3.66],[.57,4.04],[0,4.19]])],'74a599',64);
+  for(const [h,r] of [[1,2.28],[1.81,2.28],[2.69,2.27],[3.44,2.22],[4.13,1.975],[4.72,1.52],[5.18,.83]])hoop([x,0,h],r,.04,brass,[0,0,0],80);
   radial(20,(u,v,a,i)=>{
-    const curve=[[2.27,.92],[2.27,2.76],[2.22,3.44],[1.975,4.13],[1.52,4.72],[.83,5.18],[.18,5.4]];
+    const curve=[[2.27,.92],...roundProfile([[2.27,2.76],[2.22,3.44],[1.975,4.13],[1.52,4.72],[.83,5.18],[.18,5.4]])];
     rod(curve.map(([r,h])=>[x+u*r,v*r,h]),.039,i%4?rim:brass);
     if(i%2===0) cyl([x+2.31*u,2.31*v,.46],.087,.91,sand,8);
     if(v<-.15 && i%2===1) palm(x+1.92*u,2.054*v,.94,.85+(i%3)*.39);
   });
-  cyl([x,0,5.37],.46,.24,brass,16);
+  cyl([x,0,5.37],.46,.24,brass,32);
   taper([x,0,5.72],.318,.046,.54,gilt);
   rod([[x,.11,5.32],[x,.11,5.78],[x*.82,.11,6.1],[x*.6,.11,6.1],[x*.34,.11,5.76],[x*.34,.11,4.41]],.161,brass);
 }
-lathe([0,.2,0],[[0,0],[.69,0],[.69,3.23],[1.08,4.53],[.55,5.31],[.35,5.47],[0,5.47]],rust,16);
-for(let i=0;i<9;i++) cyl([0,.2,3.22+i*.208],1.112-Math.abs(i-5)*.075,.108,brass,20);
+lathe([0,.2,0],[[0,0],[.69,0],[.69,3.23],[1.08,4.53],[.55,5.31],[.35,5.47],[0,5.47]],rust,48);
+for(let i=0;i<9;i++) cyl([0,.2,3.22+i*.208],1.112-Math.abs(i-5)*.075,.108,brass,48);
 smokestack(0,.2,5.23,1.23,.269);
 box([0,-1.68,1.103],[2.29,1.52,2.204],ivory,.052);
-cyl([0,-2.27,2.026],1.12,.36,ivory,24,vertical);
-arc([0,-2.49,2.026],1.11,1.11,0,180,.074,brass);
+cyl([0,-2.27,2.026],1.12,.36,ivory,48,vertical);
+arc([0,-2.49,2.026],1.11,1.11,0,180,.074,brass,36);
 for(const a of [0,90]) box([0,-2.59,2.442],[.565,.09,.167],zinnia,0,[0,a,0]);
 box([0,-2.52,.61],[.92,.064,1.21],lamp);
 pin(0,-2.54,1.21,.468,lamp);
@@ -238,8 +255,8 @@ for(const k of both){
   cyl([k*.72,-2.86,.8],.079,1.6,brass,12);
   lantern(k*.93,-2.65,1.27,1.41);
 }
-arc([0,-2.86,1.56],.92,.506,0,180,.117,jade);
-arc([0,-2.67,1.56],.92,.506,0,180,.137,jade);
+arc([0,-2.86,1.56],.92,.506,0,180,.117,jade,32);
+arc([0,-2.67,1.56],.92,.506,0,180,.137,jade,32);
 await save("lung_garden");
 
 palm(0,0,0,1.4);
@@ -253,14 +270,14 @@ for(let i=0;i<12;i++) {
 }
 await save("hanging_fern");
 
-cyl([0,0,.1],1.18,.2,ivory,12);
+cyl([0,0,.1],1.18,.2,ivory,48);
 radial(10,(u,v)=>{
   cyl([u,v,.966],.045,1.87,brass,8);
   cyl([u,v,.36],.076,.43,sand,8);
   rod([[u,v,1.84],[u*.91,v*.91,2.21],[u*.52,v*.52,2.48],[0,0,2.58]],.037,gilt);
 });
-for(const h of [.51,1.8,1.88])hoop([0,0,h],1.026,.063,brass);
-lathe([0,0,1.899],[[0,0],[1.13,0],[.92,.25],[.38,.61],[0,.638]],'72a387',20);
+for(const h of [.51,1.8,1.88])hoop([0,0,h],1.026,.063,brass,null,64);
+lathe([0,0,1.899],[[0,0],[1.13,0],[.92,.25],[.38,.61],[0,.638]],'72a387',56);
 lantern(0,0,1.42,2.3);
 taper([0,0,2.714],.11,.02,.36,gilt);
 await save("spring_pavilion");
@@ -276,21 +293,21 @@ box([0,0,-1.026],[.98,.71,.044],gilt);
 await save("cable_car");
 
 // Council colonnade, balance and mining district.
-for(const [h,r,height,col] of [[.1,3.48,.2,sand],[.32,3.28,.24,ivory],[1.28,2.35,2.27,'784534'],[2.41,3.16,.22,sand],[2.62,3.32,.21,ivory],[2.84,3.12,.26,brass],[3.03,2.83,.17,rim]])cyl([0,0,h],r,height,col,32);
+for(const [h,r,height,col] of [[.1,3.48,.2,sand],[.32,3.28,.24,ivory],[1.28,2.35,2.27,'784534'],[2.41,3.16,.22,sand],[2.62,3.32,.21,ivory],[2.84,3.12,.26,brass],[3.03,2.83,.17,rim]])cyl([0,0,h],r,height,col,80);
 radial(20,(u,v,a,i)=>{
   const x=3.02*u, y=3.02*v;
-  taper([x,y,1.453],.124,.098,2.12,'d6b68e',12);
-  for(const z of [.56,2.22])cyl([x,y,z],.182,.215,ivory,12);
-  for(const z of [.73,2.09])cyl([x,y,z],.148,.079,brass,12);
+  taper([x,y,1.453],.124,.098,2.12,'d6b68e',24);
+  for(const z of [.56,2.22])cyl([x,y,z],.182,.215,ivory,24);
+  for(const z of [.73,2.09])cyl([x,y,z],.148,.079,brass,24);
   box([u*2.33,v*2.33,1.36],[.124,.377,1.62],lamp,0,[0,0,a+9]);
   if(i%3===0)box([u*3.236,v*3.236,1.61],[.051,.49,1.36],red,0,[0,0,a+9]);
   cyl([3.1*u,3.1*v,3.14],.046,.621,brass,8);
   ball([3.1*u,3.1*v,3.46],[.09,.09,.1],gilt,8);
 });
-hoop([0,0,3.318],3.13,.044,gilt,null,36);
+hoop([0,0,3.318],3.13,.044,gilt,null,80);
 for(let i=0;i<6;i++)box([0,-3.62+.16*i,.041*(i+1)],[1.5-.049*i,.35,.08*i+.078],sand);
-lathe([0,0,3.09],[[0,0],[2.22,0],[1.89,.24],[1.43,.41],[.74,.63],[.494,1.13],[.33,3.26],[.73,3.57],[.43,3.88],[0,3.88]],brass,24);
-for(const [h,r] of [[3.52,1.34],[3.82,.79],[4.16,.574],[5.2,.48],[6.39,.54],[6.64,.77]])cyl([0,0,h],r,.127,gilt,20);
+lathe([0,0,3.09],[[0,0],[2.22,0],[1.89,.24],[1.43,.41],[.74,.63],[.494,1.13],[.33,3.26],[.73,3.57],[.43,3.88],[0,3.88]],brass,64);
+for(const [h,r] of [[3.52,1.34],[3.82,.79],[4.16,.574],[5.2,.48],[6.39,.54],[6.64,.77]])cyl([0,0,h],r,.127,gilt,48);
 await save("council_hall");
 
 for(const k of both) {
@@ -298,8 +315,8 @@ for(const k of both) {
   profile([0,0,0],[[.05*k,-.22],[1.35*k,-.19],[2.83*k,.21],[3.49*k,.14],[3.49*k,.48],[2.72*k,.54],[1.29*k,.25],[0,.41]],.251,brass);
   rod([[.04*k,-.147,.28],[1.4*k,-.147,.103],[2.64*k,-.147,.411],[x,-.147,.327]],.047,gilt);
   for(let j=1;j<7;j++) pin(k*.453*j,-.151,.059+j*.02,.05,gilt);
-  hoop([x,0,.346],.252,.085,gilt,vertical,18);
-  hoop([x,0,.04],.115,.036,rim,vertical,16);
+  hoop([x,0,.346],.252,.085,gilt,vertical,48);
+  hoop([x,0,.04],.115,.036,rim,vertical,32);
   // Open links run to the three suspension points on each pan.
   radial(3,(u,v)=>{
     const dx=u*1.46,dy=v*1.46;
@@ -309,7 +326,7 @@ for(const k of both) {
       hoop([x+dx*s,dy*s,-2.74*s],.079,.021,j%2?gilt:rim,[90,0,j%2?25:0],10);
     }
   });
-  lathe([x,0,-3.28],[[0,0],[.41,0],[.99,.124],[1.28,.32],[1.48,.555],[1.45,.62],[0,.62]],brass,24);
+  lathe([x,0,-3.28],[[0,0],[.41,0],[.99,.124],[1.28,.32],[1.48,.555],[1.45,.62],[0,.62]],brass,72);
   hoop([x,0,-2.68],1.481,.054,gilt);
   if(k<0) {
     for(let j=-1;j<=1;j++){
@@ -366,7 +383,7 @@ await save("steam_tram");
 
 // Moon bridge, concentric pierced calendar and brass press.
 for(const [r,w,col] of [[1.23,.073,gilt],[1.79,.072,brass],[2.38,.092,gilt],[3.46,.077,brass],[4.17,.13,ivory],[4.32,.043,gilt],[5.11,.065,gilt],[5.23,.105,brass],[5.85,.097,ivory]])
-  hoop([0,0,0],r,w,col,vertical,80);
+  hoop([0,0,0],r,w,col,vertical,192);
 radial(24,(u,v,a,i)=>{
   const spoke=(r,y,h,w,c)=>box([u*r,y,v*r],[h,.103,w],c,0,[0,-a,0]);
   if(i%2===0){
@@ -385,17 +402,17 @@ radial(24,(u,v,a,i)=>{
   spoke(3.366,0,.303,.064,brass);
   if(i%3===0)ball([2.38*u,-.182,2.38*v],[.18,.18,.18],gilt,12);
 });
-for(let i=0;i<4;i++)arc([0,-.04,0],6.36,6.36,90*i+8,90*i+78,.153,brass);
-ball([0,-.13,0],[.774,.774,.774],lamp,28);
-for(let j=0;j<6;j++)hoop([0,-.137,0],.792,.027,brass,[0,90,j*30],36);
+for(let i=0;i<4;i++)arc([0,-.04,0],6.36,6.36,90*i+8,90*i+78,.153,brass,48);
+ball([0,-.13,0],[.774,.774,.774],lamp,56);
+for(let j=0;j<6;j++)hoop([0,-.137,0],.792,.027,brass,[0,90,j*30],72);
 for(let j=-1;j<=1;j++)hoop([0,-.137,.366*j],j===0?.801:.724,.023,gilt);
-hoop([0,0,0],.919,.081,brass,vertical,48);
+hoop([0,0,0],.919,.081,brass,vertical,96);
 await save("astral_calendar");
 
 for(const k of both){
   const x=2.44*k;
-  for(const h of [.1,.72,3.75,4.12])cyl([x,0,h],.542,.194,brass,16);
-  cyl([x,0,2.13],.259,4.26,patina,14);
+  for(const h of [.1,.72,3.75,4.12])cyl([x,0,h],.542,.194,brass,48);
+  cyl([x,0,2.13],.259,4.26,patina,40);
   box([x,0,.408],[.952,1.03,.76],rim,.046);
   for(let i=1;i<=6;i++)pin(x,-.278,.5+i*.466,.057,gilt);
 }
@@ -406,12 +423,12 @@ for(const k of both){
   pin(k*2.417,-.591,4.312,.146,rim);
 }
 box([0,0,.147],[5.95,2.276,.292],sand,.066);
-cyl([0,0,.467],1.724,.367,rim,32);
-cyl([0,0,.68],1.53,.08,ivory,32);
+cyl([0,0,.467],1.724,.367,rim,80);
+cyl([0,0,.68],1.53,.08,ivory,80);
 await save("seal_gantry");
 
-lathe([0,0,0],[[0,0],[1.578,0],[1.589,.292],[1.464,.634],[.724,1.42],[.496,1.55],[.496,4.36],[.97,4.87],[1.44,5.295],[1.679,5.826],[1.604,6.242],[1.255,6.65],[.624,6.93],[0,6.999]],'*9a3933',36);
-for(const [z,r,h,c] of [[.368,1.663,.174,brass],[.722,1.48,.182,gilt],[1.209,1.019,.126,brass],[1.512,.741,.268,gilt],[2.89,.62,2.639,rim],[4.133,.755,.217,gilt],[4.378,.681,.134,brass],[5.955,1.697,.104,brass]])cyl([0,0,z],r,h,c,32);
+lathe([0,0,0],[[0,0],[1.578,0],[1.589,.292],[1.464,.634],[.724,1.42],[.496,1.55],...roundProfile([[.496,4.36],[.97,4.87],[1.44,5.295],[1.679,5.826],[1.604,6.242],[1.255,6.65],[.624,6.93],[0,6.999]])],'*9a3933',80);
+for(const [z,r,h,c] of [[.368,1.663,.174,brass],[.722,1.48,.182,gilt],[1.209,1.019,.126,brass],[1.512,.741,.268,gilt],[2.89,.62,2.639,rim],[4.133,.755,.217,gilt],[4.378,.681,.134,brass],[5.955,1.667,.104,brass]])cyl([0,0,z],r,h,c,80);
 radial(18,(u,v)=>ball([1.655*u,1.655*v,.356],[.062,.062,.062],gilt,8));
 await save("seal_piston");
 

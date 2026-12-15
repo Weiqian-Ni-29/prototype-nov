@@ -340,12 +340,16 @@ func capture_choices() -> void:
 	await process_frame
 	expect(scene.selected == 0, "Leaving a hovered button restores the keyboard selection")
 	screen.set_reduced(true)
+	expect(not scene.city.dust.visible and not scene.city.dust.currents[0].emitting,
+		"Quiet mode stops the active city's particle streams")
 	hover_at(wall.get_global_rect().get_center())
 	await process_frame
 	expect(not scene.is_processing() and not screen.weather.is_processing() and scene.house.wall == 1.0
 		and scene.look == Vector2.ZERO, "Reduced motion stops both layers and retains instant feedback")
 	expect(before == game.run.data, "Motion, focus and previews do not reveal or roll a result")
 	screen.set_reduced(false)
+	expect(scene.city.dust.visible and scene.city.dust.currents[0].emitting,
+		"Weather resumes in the same city after quiet mode")
 	await click_at(first.get_global_rect().get_center())
 	await create_timer(0.42).timeout
 	var stamp := game.ui.find_child("ChoiceStamp", true, false) as Label
@@ -585,6 +589,33 @@ func finish(test_save: String) -> void:
 	print("VISUAL FIXTURES: %d checks; failed=%s; captures=%s" % [checks, failed, ProjectSettings.globalize_path(destination)])
 	quit(1 if failed else 0)
 
+func capture_gate() -> void:
+	game._close_modal()
+	game.reduce_chess_movement = false
+	game._start_new(false)
+	var pos: String = game.run.actor("hero").position
+	game.run.data.tiles[pos].enemies = ["boar"]
+	game.run.data.pending_battle = {"position":pos,"origin":pos,"npc":"","ambush":false}
+	game._deck_dialog(true)
+	var editors: Array = game.modal_layer.find_children("*","Control",true,false).filter(func(c): return c.get_script() == game.DeckEditor)
+	expect(editors.size() == 1, "Battle preparation exists")
+	if editors.is_empty():
+		return
+	editors[0].completed.emit(game.run.card_deck())
+	var door = game.ui.get_parent().get_node_or_null("StageShutter")
+	expect(door != null and game.stage_transition and game.combat == null, "The clash covers the handoff before combat")
+	if not door:
+		return
+	var deadline := Time.get_ticks_msec()+3500
+	while is_instance_valid(door) and door.elapsed < .09 and Time.get_ticks_msec() < deadline:
+		await process_frame
+	expect(is_instance_valid(door) and door.closure > .99 and door.audio.size() >= 3, "Metal impact coincides with closed gate")
+	await capture("battle-iron")
+	while game.stage_transition and Time.get_ticks_msec() < deadline:
+		await process_frame
+	expect(not game.stage_transition and game.ui.has_node("ChessBattle"), "Opening the gate releases battle controls")
+	game.combat = null
+
 func capture_board_layout() -> void:
 	var original_size := root.size
 	var previous_motion: bool = game.reduce_chess_movement
@@ -813,6 +844,30 @@ func capture_maps() -> void:
 		await create_timer(0.5).timeout
 		expect(atlas.zoom < zoom and not atlas.center.is_equal_approx(before), "Overview pans away from the player and zooms out")
 		await capture("atlas-" + atlas.district.art)
+		expect(atlas.diorama.viewport_3d.msaa_3d == Viewport.MSAA_4X, "District uses 4x edge sampling")
+		expect(atlas.stamps.size() == 3, "Each city has three physical landmarks")
+		var air = atlas.diorama.dust
+		expect(air.visible and air.currents.size() >= 2 and air.currents[0].emitting, "3D district weather is active")
+		var route_before: Array = journey.route.duplicate()
+		var state_before: int = game.run.rng.state
+		var future: Button = atlas.pins[atlas.trail.stops.size()-1]
+		expect(future.is_visible_in_tree(), "The last stop has an overview label")
+		await click_at(future.get_global_rect().get_center())
+		expect(atlas.inspecting == atlas.trail.stops.size()-1 and not atlas.following, "Far station previews never start a walk")
+		atlas._overview()
+		await create_timer(.55).timeout
+		for marker in atlas.stamps:
+			expect(marker.is_visible_in_tree(), "Each map mark is visible in overview")
+			var aim: Vector2 = marker.get_global_rect().get_center()
+			await click_at(aim)
+			var saved: int = game.run.data.transaction
+			await click_at(aim)
+			expect(marker.found and game.run.data.transaction == saved, "Tap to collect once, repeat to play again")
+			expect(air.burst.visible and air.burst.position != Vector3.ZERO and air.get_child_count() == air.currents.size()+1,
+				"Repeat taps reuse one particle burst at the landmark")
+		expect(journey.route == route_before and game.run.rng.state == state_before and not atlas.following,
+			"Exploring changes neither the journey nor its next roll")
+		await capture("seals-" + atlas.district.art)
 		var outposts: Array = [["slipway", "salt_stall"], ["echo_portal","mill_wheel"], ["bellows_tower","pour_station"], ["wind_gallery","meridian_ring"]][chapter]
 		for id in outposts:
 			expect(atlas.diorama.space.has_node(id), "Additional 3D landmark " + id)
@@ -899,6 +954,7 @@ func capture_maps() -> void:
 		await capture("atlas-next-chapter")
 		await click_at(arrival.confirm.get_global_rect().get_center())
 		await capture("atlas-clock-approach")
+	await capture_gate()
 	await capture_board_layout()
 	game.run.new_run(41, "wayfarer", true)
 	game.reduce_chess_movement = original
