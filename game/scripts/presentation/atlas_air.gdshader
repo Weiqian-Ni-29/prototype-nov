@@ -14,20 +14,24 @@ void vertex() {
 	POSITION = vec4(VERTEX.xy, 1., 1.);
 }
 
-float contact(vec2 uv, float z) {
+vec2 edge(vec2 uv, float z, float pen) {
 	float diff = (textureLod(depth, uv, 0.).r - z) * span;
-	return smoothstep(0.035, 0.32, diff) * (1. - smoothstep(0.42, 2.8, diff));
+	float contact = smoothstep(.035,.32,diff) * (1.-smoothstep(.42,2.8,diff));
+	return vec2(contact, smoothstep(.38,1.65,-diff)*pen);
 }
 
 void fragment() {
 	vec2 uv = SCREEN_UV;
 	vec2 dx = 1. / VIEWPORT_SIZE;
 	float z = textureLod(depth, uv, 0.).r;
-	vec2 v = dx * vec2(1.55, 0.82);
-	float occ = 0.;
+	// Use the nearest four depth taps for a fine, dark line on the near
+	// side of silhouettes. The outer taps only contribute contact shadows.
+	vec2 offsets[4] = vec2[4](vec2(1.,0.),vec2(0.,1.),vec2(2.,2.),vec2(2.,-2.));
+	vec2 detail = vec2(0.);
 	for (int i = 0; i < 4; i++) {
-		occ += contact(uv + v, z) + contact(uv - v, z);
-		v = vec2(v.x-v.y, v.x+v.y) * 0.99;
+		vec2 v = dx * offsets[i];
+		float pen = i < 2 ? 1. : 0.;
+		detail += edge(uv + v,z,pen) + edge(uv - v,z,pen);
 	}
 	vec3 c = textureLod(scene, uv, 0.).rgb;
 	float y = dot(c, vec3(0.25,0.64,0.11));
@@ -36,9 +40,10 @@ void fragment() {
 	float lamp = smoothstep(.68,.95,c.r) * smoothstep(.18,.52,c.r-c.b);
 	float behind = 1. - smoothstep(.36,.57,z);
 	c = mix(vec3(y),c,chroma + .16*lamp);
-	c *= (1. - min(occ*.058, .28)) * vec3(.99,1.0,1.01);
+	c *= (1. - min(detail.x*.064,.28)) * vec3(.99,1.0,1.01);
+	c = mix(c, c*vec3(.37,.33,.34),min(detail.y*.29,.47)*(1.-.47*lamp));
 	c += vec3(.008,.023,.034) * (1.-y);
-	c = mix(c,mist,behind*.20);
+	c = mix(c,mist,behind*.16);
 	float air = exp(-2.9*length(uv-sunward));
 	c += vec3(.101,.083,.052) * air * (0.45+behind);
 	c *= 1.0 - .13*dot(uv-.5,uv-.5);

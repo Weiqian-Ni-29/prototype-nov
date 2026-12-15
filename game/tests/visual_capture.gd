@@ -778,7 +778,8 @@ func capture_maps() -> void:
 	await capture("atlas-intro")
 	var opening = game.modal_layer.get_node("RouteMap")
 	var first_center: Vector2 = opening.center
-	var origin := root.get_visible_rect().size * 0.5
+	var origin := root.get_visible_rect().size * Vector2(.33,.37)
+	expect(not opening.trail.can_explore(opening.world.to_local(origin),true), "The panning gesture starts away from the street")
 	var press := InputEventMouseButton.new()
 	press.button_index = MOUSE_BUTTON_LEFT
 	press.position = origin
@@ -817,6 +818,24 @@ func capture_maps() -> void:
 	expect(visited_pier and opening.trail.walker.distance_to(reroute)<1 and not opening.following,
 		"Changing the preview route walks back via the pier before taking the other bridge")
 	await capture("atlas-fork-return")
+	# A held walk follows the road. Releasing over the deck must not
+	# also click a station, pan the map, or let the last target keep moving.
+	var held_center: Vector2 = opening.center
+	var hold_start: Vector2 = opening.trail.walker
+	press.position = opening.world.to_global(hold_start)
+	root.push_input(press,true)
+	drag.position = opening.world.to_global(opening.trail.paths[0].sample_baked(430))
+	drag.relative = drag.position-press.position
+	root.push_input(drag,true)
+	await create_timer(.31).timeout
+	expect(opening.guiding and opening.trail.walking and opening.trail.walker.distance_to(hold_start)>10,
+		"Hold and steer along the street")
+	release.position = drag.position
+	root.push_input(release,true)
+	var held_end: Vector2 = opening.trail.walker
+	await create_timer(.21).timeout
+	expect(not opening.guiding and not opening.trail.walking and not opening.following and opening.trail.walker == held_end
+		and opening.center.distance_to(held_center)<1, "Releasing the button stops on the street without panning or entering")
 	game._close_modal()
 	game.departure_draft = {}
 	game._start_new()
@@ -851,7 +870,18 @@ func capture_maps() -> void:
 		var route_before: Array = journey.route.duplicate()
 		var state_before: int = game.run.rng.state
 		var future: Button = atlas.pins[atlas.trail.stops.size()-1]
-		expect(future.is_visible_in_tree(), "The last stop has an overview label")
+		expect(atlas.diorama.space.has_node("HighStreet") and atlas.diorama.wayposts.size()==atlas.pins.size(),
+			"Live 3D streets and mail flags cover every stop")
+		expect(future.is_visible_in_tree(), "The last stop has an interactive flag")
+		hover_at(future.get_global_rect().get_center())
+		await process_frame
+		await process_frame
+		expect(future.lit(), "A hovered waypost reveals its station name")
+		var flag_label: Rect2 = future.frame
+		flag_label.position += future.position
+		expect(flag_label.has_area() and atlas.stamps.all(func(stamp): return not stamp.visible or not stamp.get_rect().intersects(flag_label)),
+			"Mail flag captions stay clear of interactive landmarks")
+		await capture("flag-" + atlas.district.art)
 		await click_at(future.get_global_rect().get_center())
 		expect(atlas.inspecting == atlas.trail.stops.size()-1 and not atlas.following, "Far station previews never start a walk")
 		atlas._overview()
@@ -912,6 +942,9 @@ func capture_maps() -> void:
 			await create_timer(0.43).timeout
 			expect(atlas.trail.travel_path == 0 and atlas.trail.walker.distance_to(initial)>25, "Walk partway down the other branch")
 			await click_at(atlas.world.to_global(atlas.trail.stops[2]))
+			expect(not atlas.following and not game.stage_transition and journey.step == 0,
+				"Clicking the street at a fork landing does not confirm the branch")
+			await click_at(atlas.pins[2].get_global_rect().get_center())
 			var deadline_fork := Time.get_ticks_msec()+3000
 			while atlas.trail.travel_path == 0 and Time.get_ticks_msec() < deadline_fork:
 				await process_frame

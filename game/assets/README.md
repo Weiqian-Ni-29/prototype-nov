@@ -27,6 +27,8 @@ The four chapter paintings, cover, shutters, compass board, six walking frames, 
 
 The 33 new Sculta meshes for the four extended districts are original geometry. [atlas_sculta.mjs](../../tools/atlas_sculta.mjs) defines the buildings, mechanical parts, vehicles and bridges. [atlas_diorama.gd](../scripts/presentation/atlas_diorama.gd) assembles and animates each district.
 
+The three 1K diffuse JPEGs in `atlas/surfaces/` come from [Poly Haven under CC0](https://polyhaven.com/license). [Weathered Planks](https://polyhaven.com/a/weathered_planks) by Dario Barresi and Dimitrios Savva covers the shipyard decks. [Cobblestone Floor 001](https://polyhaven.com/a/cobblestone_floor_001) by Rob Tuytel covers the garden paths. The mine and the clock district use [Stone Floor](https://polyhaven.com/a/stone_floor) by Dimitrios Savva. The original scans are stored unchanged. The [street shader](../scripts/presentation/atlas_road.gdshader) tints them at runtime with the corresponding chapter painting.
+
 The larger districts add nine original landmark components from [outposts_sculta.mjs](../../tools/outposts_sculta.mjs) and twelve patrols from [district_sculta.mjs](../../tools/district_sculta.mjs). The engine renders their enemy card portraits from the animated GLB files using [render_patrols.gd](../../tools/render_patrols.gd).
 
 The interactive maps and battle boards use original meshes in [sculta](sculta/). The [build scripts and asset notes](../../docs/sculta.md) describe how Sculta 0.4.6 generates meshes and instance transforms, how the animation tracks are packed into GLB, and how the game projects route controls and tiles. The game loads those assets directly.

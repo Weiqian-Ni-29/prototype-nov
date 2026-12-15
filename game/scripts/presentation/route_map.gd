@@ -58,6 +58,10 @@ var target_zoom := 1.0
 var target_center := PAINTING*0.5
 var tail: Array
 var dragging := false
+var guiding := false
+var on_road := false
+var held_time := 0.0
+var pointer := Vector2.ZERO
 var down := Vector2.ZERO
 var moved := false
 var destination: String
@@ -218,6 +222,7 @@ func _header() -> void:
 func _toggle_scenery() -> void:
 	if following or game.stage_transition:
 		return
+	_end_gesture()
 	_reset_notice()
 	scenic = not scenic
 	for item in hud:
@@ -283,7 +288,7 @@ func _make_pins() -> void:
 		pin.setup(_stop_title(i),number,_sign_state(i))
 		pin.name = "Pin_" + (str(options[i-1]) if choosing and i in [1,2] else str(i))
 		pin.z_index = 2
-		pin.tooltip_text = _stop_info(i)
+		pin.accessibility_description = _stop_info(i)
 		pin.pressed.connect(_pin_clicked.bind(i))
 		add_child(pin)
 		pins[i] = pin
@@ -314,9 +319,11 @@ func _stop_info(i: int) -> String:
 	return "灯路尽头，去听一封回信。" if kind != "clock_core" else "最后一站，亲手决定这座城的明天。"
 
 func _hint() -> String:
-	if choosing:
-		return "出发后不可折返   ·   点拾印寻找机关"
-	return "点站牌查看沿途   ·   点星芒触动机关"
+	if departure:
+		return "点路试走   ·   按住跟随   ·   拖空地看景"
+	if not can_go:
+		return "点驿旗看沿途   ·   拖空地看景"
+	return "点路行走   ·   按住跟随   ·   点驿旗进站"
 
 func _signs_changed() -> void:
 	for i in pins:
@@ -488,50 +495,37 @@ func _transform_chart() -> void:
 	overview.text = "近看" if is_equal_approx(target_zoom,_min_zoom()) else "全景"
 	var occupied: Array[Rect2] = [heading.get_rect().grow(5),controls_bg.get_rect().grow(6)]
 	for i in pins:
-		var pin: Button = pins[i]
-		var point := world.position + trail.stops[i]*zoom
-		var under_title := occupied[0].has_point(point) or occupied[1].has_point(point)
-		pin.visible = not scenic and not following and not under_title and Rect2(Vector2(0,75),size-Vector2(0,194)).has_point(point)
-		if not pin.visible:
-			continue
-		var bottom_label: bool = i == trail.current_point or (chapter == 3 and i == trail.stops.size() - 1)
-		var y := 31.0 if bottom_label else -64.0
-		if point.y + y > size.y-162:
-			y = -(Trail.HEIGHT * zoom + 55.0) if i == trail.current_point else -66.0
-		if point.y+y < 105:
-			y = 31
-		var x := clampf(point.x - pin.size.x*0.5,12,size.x-pin.size.x-12)
-		# At panorama scale adjacent docks can be closer than the sign width.
-		var rect := Rect2(Vector2(x,point.y+y),pin.size)
-		var clear := false
-		for offset in [y, 25.0, -72.0, -117.0, 76.0]:
-			rect.position.y = point.y + offset
-			if rect.position.y < 20 or rect.end.y > size.y - 134:
-				continue
-			clear = true
-			for other in occupied:
-				if rect.intersects(other):
-					clear = false
-					break
-			if clear:
-				break
-		if not clear:
-			pin.hide()
-			continue
-		pin.position = rect.position
-		pin.align_to(point-pin.position)
-		occupied.append(rect.grow(5))
+		var pin: Sign = pins[i]
+		# Only the flag takes a click. Walking across the landing, even at
+		# the exact centre, cannot accidentally commit the player's choice.
+		var point := diorama.flag_position(i)
+		var radius := clampf(29.0*sqrt(trail.units)*zoom,20.,35.)
+		pin.size = Vector2.ONE*radius*2.0
+		pin.position = point - pin.size*.5
+		var hidden := occupied[0].has_point(point) or occupied[1].has_point(point)
+		pin.visible = not scenic and not following and not hidden and Rect2(Vector2(4,10),size-Vector2(8,136)).has_point(point)
+		diorama.wayposts[i].set_active(pin.lit())
+		if pin.visible:
+			occupied.append(pin.get_rect())
 	for i in stamps.size():
 		var stamp := stamps[i]
 		var spot: Vector2 = world.position + diorama.landmarks()[i].point*zoom
 		stamp.visible = not scenic and not following and Rect2(26,100,size.x-52,size.y-250).has_point(spot)
 		if not stamp.visible:
 			continue
-		stamp.position = spot-stamp.size*.5
-		for rect in occupied:
-			if rect.intersects(stamp.get_rect()):
-				stamp.visible = false
-				break
+		var placed := false
+		for nudge in [Vector2.ZERO,Vector2(0,-30),Vector2(-36,0),Vector2(36,0)]:
+			var candidate := Rect2(spot-stamp.size*.5+nudge,stamp.size)
+			if candidate.position.y < 10 or occupied.any(func(rect): return rect.intersects(candidate)):
+				continue
+			stamp.position = candidate.position
+			occupied.append(candidate)
+			placed = true
+			break
+		stamp.visible = placed
+	for pin in pins.values():
+		if pin.lit():
+			pin.place_caption(occupied)
 
 func _pan_limits(magnification: float) -> Vector2:
 	var room := smoothstep(_min_zoom(),_normal_zoom(),magnification)
@@ -542,6 +536,14 @@ func _process(delta: float) -> void:
 		notice_time -= delta
 		if notice_time <= 0:
 			_reset_notice()
+	if on_road:
+		held_time += delta
+		if moved or held_time >= .18:
+			guiding = true
+			if trail.follow_pointer((pointer-world.position)/zoom,departure or can_go):
+				_follow_branch()
+			elif game.reduce_chess_movement:
+				diorama._update_courier(0)
 	if trail.walking:
 		trail.walk(delta)
 		if game.reduce_chess_movement:
@@ -584,47 +586,73 @@ func _input(event: InputEvent) -> void:
 			_: return
 		get_viewport().set_input_as_handled()
 
+func _follow_branch() -> void:
+	if choosing and trail.walking and trail.goal_path in [0,1] and trail.focus_branch != trail.goal_path:
+		_preview(trail.goal_path,false)
+
+func _end_gesture() -> void:
+	if guiding:
+		trail.stop_walking()
+		if game.reduce_chess_movement:
+			diorama._update_courier(0)
+	on_road = false
+	guiding = false
+	held_time = 0.
+	dragging = false
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_WINDOW_FOCUS_OUT and (on_road or dragging):
+		_end_gesture()
+
 func _gui_input(event: InputEvent) -> void:
 	if following or game.stage_transition:
 		return
-	if event is InputEventMouseButton and event.button_index in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_MIDDLE]:
-		dragging = event.pressed
-		if dragging:
+	if event is InputEventMouseButton and event.button_index in [MOUSE_BUTTON_LEFT,MOUSE_BUTTON_MIDDLE]:
+		if event.pressed:
+			_end_gesture()
 			down = event.position
+			pointer = down
 			moved = false
-		elif not moved and event.button_index == MOUSE_BUTTON_LEFT:
-			for i in pins:
-				var pin: Button = pins[i]
-				var point := world.position + trail.stops[i]*zoom
-				if pin.visible and point.distance_to(event.position) < maxf(25, 21*zoom):
-					_pin_clicked(i)
-					return
-			var point: Vector2 = (event.position-world.position)/zoom
-			var painted := point / trail.units
-			for i in stamps.size():
-				var offset: Vector2 = point - diorama.landmarks()[i].point
-				if offset.length() <= maxf(26 / zoom, 48 * trail.units):
-					_activate(i)
-					return
-			if painted.distance_to(weather.bell_point())<85 or painted.distance_to(weather.vent_point())<65:
-				weather.tap(painted)
-			else:
-				var toy := diorama.toy_at(event.position)
-				if toy:
-					diorama.nudge(toy)
-				elif not scenic:
-					trail.explore(point, departure or can_go)
-	elif event is InputEventMouseMotion and dragging:
-		moved = moved or event.position.distance_to(down) > 4.0
-		target_center -= event.relative / zoom
-		center = target_center
-		_transform_chart()
+			var where := (down-world.position)/zoom
+			on_road = not scenic and event.button_index == MOUSE_BUTTON_LEFT and trail.can_explore(where,departure or can_go)
+			dragging = not on_road
+		else:
+			var tap: bool = (dragging or on_road) and not moved and not guiding and event.button_index == MOUSE_BUTTON_LEFT
+			_end_gesture()
+			if tap:
+				_tap(event.position)
+	elif event is InputEventMouseMotion:
+		pointer = event.position
+		if on_road or dragging:
+			moved = moved or pointer.distance_to(down) > 5.
+			if dragging and moved:
+				target_center -= event.relative / zoom
+				center = target_center
+				_transform_chart()
+		else:
+			var walkable := not scenic and trail.can_explore((pointer-world.position)/zoom,departure or can_go)
+			mouse_default_cursor_shape = CURSOR_POINTING_HAND if walkable or diorama.toy_at(pointer) else CURSOR_DRAG
 	elif event is InputEventMagnifyGesture:
 		_zoom_at(event.position,event.factor)
 	elif event is InputEventPanGesture:
 		target_center += event.delta*24.0 / zoom
-	elif event is InputEventMouseMotion:
-		mouse_default_cursor_shape = CURSOR_POINTING_HAND if diorama.toy_at(event.position) else CURSOR_DRAG
+
+func _tap(at: Vector2) -> void:
+	var point := (at-world.position)/zoom
+	var painted := point/trail.units
+	var toy := diorama.toy_at(at)
+	if toy:
+		diorama.nudge(toy)
+		return
+	if not scenic and trail.explore(point,departure or can_go):
+		_follow_branch()
+		return
+	for i in stamps.size():
+		var offset: Vector2 = point - diorama.landmarks()[i].point
+		if offset.length() <= maxf(26 / zoom,48 * trail.units):
+			_activate(i)
+			return
+	weather.tap(painted)
 
 func back() -> void:
 	if not following and not game.stage_transition:
@@ -638,6 +666,7 @@ func back() -> void:
 func _travel() -> void:
 	if scenic or following or game.stage_transition:
 		return
+	_end_gesture()
 	_reset_notice()
 	controls_bg.hide()
 	trail.walk_to_stop(can_go)

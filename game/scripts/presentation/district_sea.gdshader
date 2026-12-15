@@ -26,10 +26,18 @@ void fragment() {
 	vec2 direction = sign(vec2(.5)-uv);
 	vec2 coord = clamp(uv,0.,1.) + direction*outside*vec2(.84,.47);
 	float margin = length(outside*vec2(1.4,1.));
-	// Preserve the chunky painted skyline of the early district maps.
-	vec2 grid = vec2(840.,473.);
-	vec3 col = textureLod(painting,(floor(coord*grid)+.5)/grid,1.).rgb;
-	col = mix(col,textureLod(painting,coord,4.8).rgb,smoothstep(0.,.061,margin));
+	// Keep the ink at native resolution. At close range tighten the linear
+	// filter around texel centres without snapping the moving camera to a grid.
+	vec2 texels = vec2(textureSize(painting,0));
+	vec2 sample_pos = coord*texels - .5;
+	vec2 f = fract(sample_pos);
+	float footprint = max(abs(dFdx(chart.x)),abs(dFdy(chart.y)));
+	vec2 shift = (smoothstep(vec2(0.),vec2(1.),f)-f)*.66*(1.-smoothstep(.25,.95,footprint));
+	float lod = max(0.,log2(max(footprint,1.))-.2);
+	vec3 col = textureLod(painting,coord+shift/texels,lod).rgb;
+	if (margin > 0.) {
+		col = mix(col,textureLod(painting,coord,3.4).rgb,smoothstep(0.,.085,margin));
+	}
 	float edge = smoothstep(0.,.109,margin);
 	col = mix(col,ground,edge*.94);
 	vec2 p = chart;
@@ -44,8 +52,16 @@ void fragment() {
 	} else if (district==2) {
 		glint = area(vec2(1021,815),vec2(290,188))*(.08+.06*sin(.061*p.x+.098*p.y+t*1.65));
 	} else {
+		// Separate the turning dial from the painted clock behind it.
+		float dial = 1.-smoothstep(194.,486.,length(chart-vec2(1338,301)));
+		col = mix(col,vec3(.22,.24,.39),.71*dial);
 		glint = area(vec2(540,99),vec2(116))*(.075+.023*sin(t));
 	}
+	// A thin watercolour glaze separates the backdrop from the raised deck.
+	// Leave the chapter skylines clear; painted piers are scenery, not roads.
+	float haze = smoothstep(170.,470.,p.y) * (1.-smoothstep(684.,902.,p.y));
+	vec3 paper = district==1?vec3(.37,.44,.40):district==3?vec3(.26,.26,.40):vec3(.39,.32,.29);
+	col = mix(col,paper,haze*.17);
 	vec3 paint = col * (district==3?.83:.802);
 	ALBEDO = paint*.23;
 	EMISSION = paint*.70 + glint*(district==1?vec3(.62,.78,.76):vec3(.81,.55,.28));

@@ -44,6 +44,7 @@ var valve: AnimationPlayer
 var reduced := false
 var random := RandomNumberGenerator.new()
 var units: float
+var wayposts := {}
 
 func setup(index: int, route: Trail, air: Weather, quiet: bool) -> void:
 	chapter = index
@@ -93,10 +94,9 @@ func setup(index: int, route: Trail, air: Weather, quiet: bool) -> void:
 	_move_scenery(0.)
 	walker = Node3D.new()
 	space.add_child(walker)
-	walker.scale = Vector3.ONE * 1.26
+	walker.scale = Vector3.ONE * 1.35
 	courier = animated("courier",Vector3.ZERO,"idle",walker)
-	landing_light = prop("halo",deck(trail.walker))
-	landing_light.scale = Vector3.ONE*0.74
+	landing_light = _foot_shadow()
 	for child in walker.find_children("*", "MeshInstance3D", true, false):
 		child.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_update_courier(0.0)
@@ -105,6 +105,28 @@ func setup(index: int, route: Trail, air: Weather, quiet: bool) -> void:
 		for motor in mechanisms:
 			motor.pause()
 		set_process(false)
+
+func _foot_shadow() -> MeshInstance3D:
+	var shade := MeshInstance3D.new()
+	var disc := PlaneMesh.new()
+	disc.size = Vector2(1.29,.94)
+	var wash := GradientTexture2D.new()
+	wash.gradient = Gradient.new()
+	wash.gradient.set_color(0,Color("1f1620cb"))
+	wash.gradient.set_color(1,Color("23151900"))
+	wash.gradient.add_point(.56,Color("24171d92"))
+	wash.fill = GradientTexture2D.FILL_RADIAL
+	wash.fill_from = Vector2(.5,.5)
+	wash.fill_to = Vector2(1,.5)
+	var mat := StandardMaterial3D.new()
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.albedo_texture = wash
+	disc.material = mat
+	shade.mesh = disc
+	shade.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	space.add_child(shade)
+	return shade
 
 func _sync_air() -> void:
 	dust.active(is_visible_in_tree() and not reduced)
@@ -213,17 +235,20 @@ func _finish_scenery() -> void:
 			pigment = 0.17 if units > 1 else 0.12
 		elif id in ["slipway","echo_portal","salt_stall","mill_wheel","wind_gallery","meridian_ring","bellows_tower","pour_station"]:
 			pigment = 0.16
-		if not washes.has(pigment):
+		var piling := id.begins_with("pier") and chapter != 3
+		var key := -pigment if piling else pigment
+		if not washes.has(key):
 			var finish := ShaderMaterial.new()
 			finish.shader = preload("res://scripts/presentation/atlas_wash.gdshader")
 			finish.set_shader_parameter("painting", painting)
 			finish.set_shader_parameter("pixels_per_unit", SCALE / units)
 			finish.set_shader_parameter("pigment", pigment)
 			finish.set_shader_parameter("cloud_ring", id == "astral_calendar")
+			finish.set_shader_parameter("piling", piling)
 			finish.set_shader_parameter("projection", Vector2(sin(pitch), -cos(pitch)))
 			finish.set_shader_parameter("brass", pigment < 0.5)
-			washes[pigment] = finish
-		node.material_override = washes[pigment]
+			washes[key] = finish
+		node.material_override = washes[key]
 
 func _rock(p: Vector3, width: float, depth: float) -> void:
 	var h := clampf((p.y / units - SEA_LEVEL + 0.65) / 3.12, .86, 1.95)
@@ -235,66 +260,26 @@ func _beam(a: Vector3, b: Vector3, thick: float, material: String, height := 0.0
 	var axis := Vector3.RIGHT if absf(a.direction_to(b).y) > 0.98 else Vector3.UP
 	place("span_" + material, (a+b)*0.5, Vector3(thick, height if height > 0 else thick, a.distance_to(b) + 0.012), Basis.looking_at(b-a,axis))
 
+func street_point(p: Vector2) -> Vector3:
+	# Reserve a continuous walkable layer in front of the cutaway city.
+	# The optical axis is perpendicular to the canvas and preserves footfall.
+	return deck(p) + camera.basis.z * [1.9,5.5,4.4,1.4][chapter] * units
+
 func _bridges() -> void:
-	var board: String = ["walk_wharf", "walk_terrace", "walk_rail", "walk_lunar"][chapter]
-	var post: String = ["railpost_oak", "railpost_iron", "railpost_iron", "railpost_sun"][chapter]
-	var trim: String = ["timber", "bronze", "timber", "gold"][chapter]
-	for i in trail.paths.size():
-		if not trail.shown(i):
-			continue
-		var path := trail.paths[i]
-		var count := maxi(1, ceili(path.get_baked_length() / 16.0))
-		var last := deck(path.sample_baked(0))
-		var prev: Array[Vector3] = []
-		for j in range(count + 1):
-			var offset := path.get_baked_length() * j / count
-			var p := deck(path.sample_baked(offset, true))
-			var tangent := deck(path.sample_baked(minf(offset+4, path.get_baked_length()))) - deck(path.sample_baked(maxf(offset-4, 0)))
-			var right := Basis.looking_at(tangent).x
-			if j > 0:
-				place(board, (last+p)*0.5, Vector3(1.04,1.0,p.distance_to(last)+0.051), Basis.looking_at(p-last))
-			if j % 4 == 0 or j == count:
-				for side in 2:
-					var foot := p + right * (-0.489 if side == 0 else 0.489)
-					_drop(post, foot, 0.82)
-					if j % 12 == 0 and side == 0 and j > 0 and j < count-1:
-						_drop("lightpost",foot,0.86)
-					if chapter < 3 and not (chapter == 1 and i in [2,3,4]):
-						var size_y := minf(3.48*units, (p.y - SEA_LEVEL*units + 0.3)/1.64)
-						place("pier",foot,Vector3(.73,size_y,.73))
-					if j == 0:
-						prev.append(foot)
-						continue
-					var old := prev[side]
-					prev[side] = foot
-					_beam(old+Vector3.UP*.422, foot+Vector3.UP*.422, .048, trim)
-					if chapter in [0,2]:
-						_beam(old-Vector3.UP*.9, foot-Vector3.UP*.15, .087,trim)
-						if chapter == 2:
-							_beam(old-Vector3.UP*.15,foot-Vector3.UP*.9,.081,trim)
-							_beam(old-Vector3.UP*.91,foot-Vector3.UP*.91,.093,"bronze")
-					else:
-						_beam(old+Vector3.UP*.16, foot+Vector3.UP*.16, .029, trim)
-						_beam(old-Vector3.UP*.22, foot-Vector3.UP*.22, .105, trim)
-						if chapter == 3:
-							var a := old-Vector3.UP*.26
-							for sub in 6:
-								var f := (sub+1)/6.0
-								var b := old.lerp(foot,f)-Vector3.UP*(.26+.58*sin(f*PI))
-								_beam(a,b,.091,"gold")
-								if side == 0:
-									_beam(a-Vector3.UP*.091,b-Vector3.UP*.091,.175,"paper",.12)
-									_drop("railpost_sun",b,.42)
-								a = b
-			last = p
+	preload("res://scripts/presentation/atlas_road.gd").new().build(self)
+	var scale_factor := sqrt(units)
 	for i in trail.stops.size():
 		if trail.forked and trail.local_step>0 and i in [1,2] and i != trail.chosen+1:
 			continue
-		var landing := deck(trail.stops[i])
-		place(board,landing-Vector3.UP*.018,Vector3(2.47,1.0,1.84))
-		for k in [-1,1]:
-			_drop("lightpost",landing+Vector3(1.072*k,0,-.72),.92)
-			place("pier",landing+Vector3(k*.98,0,.78),Vector3(1,(1.53 if chapter<3 else .44)*units,1))
+		var pole := preload("res://scripts/presentation/atlas_waypost.gd").new()
+		space.add_child(pole)
+		pole.position = street_point(trail.stops[i]) + Vector3(.61,.15,-.70)*scale_factor
+		pole.scale = Vector3.ONE*scale_factor
+		pole.setup(self,i)
+		wayposts[i] = pole
+
+func flag_position(index: int) -> Vector2:
+	return camera.unproject_position(wayposts[index].to_global(Vector3(.35,.92,0)))
 
 func _building(id: String, x: float, y: float, scale: float, depth: float, yaw := 0.0) -> Vector3:
 	var anchor := Vector2(x,y)
@@ -507,6 +492,8 @@ func _outposts() -> void:
 			_building("quay_house",427,824,1.02,1.15,.11)
 
 func _move_scenery(t: float) -> void:
+	for index in wayposts:
+		wayposts[index].pose(t,reduced)
 	if outpost_rotor != null:
 		outpost_rotor.rotation.z = t * (-.47 if chapter == 1 else .133)
 	match chapter:
@@ -523,8 +510,8 @@ func _move_scenery(t: float) -> void:
 			balance.rotation.z = sin(t*.76)*.066 + 0.16*sights.swing()
 			var path := trail.paths[trail.chosen if trail.local_step > 0 else 0]
 			var distance := path.get_baked_length()*(.48+.34*sin(t*.29+rail_phase))
-			tram.position = deck(path.sample_baked(distance))+Vector3.UP*.06
-			var ahead := deck(path.sample_baked(distance+3))
+			tram.position = street_point(path.sample_baked(distance))+Vector3.UP*.14
+			var ahead := street_point(path.sample_baked(distance+3))
 			tram.rotation.y = -atan2(ahead.z-tram.position.z,ahead.x-tram.position.x)
 		3:
 			drive.speed_scale = -.26 - 4.8*sights.pulse(Sights.GEAR)
@@ -539,7 +526,7 @@ func _update_courier(delta: float) -> void:
 	# At fixed pitch, an offset along the camera axis preserves the foot position.
 	# Draw the courier above the scenery even beside the press and elevated rails.
 	walker.position = point(p, 14.) + Vector3.UP*.04
-	landing_light.visible = walker.visible and not trail.walking
+	landing_light.visible = walker.visible
 	landing_light.position = point(p, 13.96)
 	var yaw := 0.38*trail.facing
 	if trail.walking:
@@ -552,7 +539,7 @@ func _update_courier(delta: float) -> void:
 			courier.pause()
 			courier.seek(0.0, true)
 	if clip == "walk":
-		courier.seek(fposmod(trail.stride / 148.0,1.0)*courier.current_animation_length,true)
+		courier.seek(fposmod(trail.stride / Trail.STRIDE_LENGTH,1.0)*courier.current_animation_length,true)
 
 func _process(delta: float) -> void:
 	if not is_instance_valid(walker):
@@ -565,7 +552,6 @@ func _process(delta: float) -> void:
 		# Integrate the boost so a car never jumps back when the wheel slows.
 		cable_phase = fposmod(cable_phase + 1.6 * sights.pulse(Sights.LIFT) * delta, TAU)
 	_move_scenery(t)
-	landing_light.rotation.y = t*0.6
 	sea.set_shader_parameter("clock",t)
 	for water in falls:
 		water.set_shader_parameter("clock",t)

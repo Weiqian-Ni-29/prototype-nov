@@ -149,7 +149,7 @@ func _tide() -> void:
 		var p := fposmod(time * 0.45 + i * 0.157, 1.0)
 		var at := Vector2(622 + 83 * sin(i * 99.0), 864 + 33 * cos(i * 87.0))
 		if i % 2 == 0:
-			at += Vector2(625, -103)
+			at += Vector2(319, -32)
 		if i % 5 == 1:
 			at = Vector2(1240 + sin(i * 34.0) * 84, 535 + cos(i * 86.0) * 31)
 		draw_set_transform(at + Vector2(p * 33, 0), 0, Vector2(1,0.18))
