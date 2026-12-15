@@ -4,6 +4,7 @@ const Catalog = preload("res://scripts/domain/catalog.gd")
 const Relics = preload("res://scripts/domain/relic_catalog.gd")
 
 const CHAPTER_LENGTH := 8
+const MARKS_PER_CHAPTER := 3
 const STOPS := 4 * CHAPTER_LENGTH - 2
 const LONG_STOPS := 22
 const LEGACY_STOPS := 14
@@ -84,6 +85,24 @@ static func chapter_index(step: int, journey: Dictionary = {}) -> int:
 
 static func district(step: int, journey: Dictionary = {}) -> Dictionary:
 	return DISTRICTS[chapter_index(step, journey)]
+
+# Each district occupies three bits. Keep souvenirs separate from story evidence
+# and the route so saves with shorter chapters use the same landmark indices.
+static func atlas_marks(journey: Dictionary, chapter: int) -> int:
+	if chapter < 0 or chapter >= DISTRICTS.size():
+		return 0
+	return (int(journey.get("atlas_marks", 0)) >> (chapter * MARKS_PER_CHAPTER)) & ((1 << MARKS_PER_CHAPTER) - 1)
+
+static func collect_atlas_mark(run: RefCounted, chapter: int, index: int) -> bool:
+	var data: Dictionary = run.data
+	if data.get("status") != "exploring" or not data.has("journey") or index < 0 or index >= MARKS_PER_CHAPTER:
+		return false
+	var journey: Dictionary = data.journey
+	if chapter != chapter_index(int(journey.step), journey) or (atlas_marks(journey, chapter) & (1 << index)) != 0:
+		return false
+	var previous := data.duplicate(true)
+	journey.atlas_marks = int(journey.get("atlas_marks", 0)) | (1 << (chapter * MARKS_PER_CHAPTER + index))
+	return _checkpoint(run, previous).ok
 
 static func scene_path(step: int, journey: Dictionary = {}) -> String:
 	return "res://assets/atlas/%s.png" % district(step, journey).art
@@ -463,6 +482,9 @@ static func valid(data: Dictionary) -> bool:
 		return false
 
 	var step: int = int(journey.step)
+	var reached := chapter_index(step, journey) + 1
+	if not _integer(journey.get("atlas_marks", 0), 0, (1 << (reached * MARKS_PER_CHAPTER)) - 1):
+		return false
 	if journey.history.size() not in [step, step + 1]:
 		return false
 	var earned := {"lamp": false, "berth": false, "reply": false}

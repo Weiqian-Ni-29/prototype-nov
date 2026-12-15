@@ -303,12 +303,22 @@ func execute() -> void:
 		"The native eight-cost filter shows both finishers")
 	root.get_texture().get_image().save_png("user://chess-deck-editor-8mana.png")
 	editor.find_child("ConfirmCardDeck", true, false).pressed.emit()
+	expect(game.stage_transition, "Deck confirmation closes the battle gate")
+	var deadline := Time.get_ticks_msec() + 3800
+	while game.combat == null and game.stage_transition and Time.get_ticks_msec() < deadline:
+		await process_frame
 	var b = game.combat
 	var chess = game.chess_view
 	expect(b != null and chess != null, "Native session starts through the deck editor")
+	if chess == null or b == null:
+		quit(1)
+		return
 	await process_frame
 	await process_frame
 	expect(chess.animating.size() == 3, "Opening hand uses the native draw tween")
+	while game.stage_transition and Time.get_ticks_msec() < deadline:
+		await process_frame
+	expect(not game.stage_transition, "Opening the gate returns control to the player")
 	await create_timer(0.6).timeout
 	await RenderingServer.frame_post_draw
 	root.get_texture().get_image().save_png("user://chess-opening.png")

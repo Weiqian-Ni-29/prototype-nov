@@ -5,9 +5,9 @@ const Battle = preload("res://scripts/domain/chess_battle.gd")
 const Attack = preload("res://scripts/presentation/chess_attack_effect.gd")
 const Movement = preload("res://scripts/presentation/chess_movement_effect.gd")
 const Piece = preload("res://scripts/presentation/piece_motion.gd")
+const SLATE = preload("res://assets/ui/battle-board-slate.webp")
 const ROW := 3.5
-const SIDE := 30
-var rails: Array[Node3D] = []
+const SIDE := 3
 var columns := 6.0
 var tiles: Array[Node3D] = []
 var actors := {}
@@ -16,23 +16,25 @@ var reduced := false
 func setup(quiet: bool) -> void:
 	name = "ScultaBoard"
 	reduced = quiet
-	start_stage(39,Color("0e1c28"),Color("ffe1b4"),Color("d2e4ff"),74)
-	for i in Battle.ROWS*Battle.COLS:
-		var tile := prop("tile_ember" if i < 6 else "tile_jade",Vector3.ZERO)
+	start_stage(39,Color("101e2b"),Color("ffe1b4"),Color("d2e4ff"),74)
+	# Map the painted slab once across all twelve shadow-receiving tiles.
+	# Buttons above it own the grid lines and action highlights.
+	for i in Battle.ROWS * Battle.COLS:
+		var row := floori(float(i) / Battle.COLS)
+		var material := StandardMaterial3D.new()
+		material.albedo_texture = SLATE
+		material.albedo_color = Color("e1aeac") if row < 2 else Color("80cede")
+		material.roughness = 1.0
+		material.metallic_specular = 0.0
+		material.uv1_scale = Vector3(1.0 / Battle.COLS, 1.0 / Battle.ROWS, 1.0)
+		material.uv1_offset = Vector3(i % Battle.COLS, row, 0.0) * material.uv1_scale
+		var floor_mesh := PlaneMesh.new()
+		floor_mesh.size = Vector2(6.0, ROW)
+		floor_mesh.material = material
+		var tile := MeshInstance3D.new()
+		tile.mesh = floor_mesh
+		space.add_child(tile)
 		tiles.append(tile)
-	for side in 2:
-		var rail := Node3D.new()
-		space.add_child(rail)
-		rails.append(rail)
-		for i in 4:
-			prop("chain_rail",Vector3(0,-0.19,ROW*(i-1.5)),rail)
-		prop("post_warm",Vector3(0,0,-ROW*2+0.97),rail).scale = Vector3.ONE*0.68
-		prop("post_cool",Vector3(0,0,ROW*2-0.36),rail).scale = Vector3.ONE*0.68
-		var gear := animated("mill",Vector3(0,0.15,0.26),"turn",rail)
-		gear.get_parent().scale = Vector3.ONE*.309
-		gear.speed_scale = .52
-		if reduced:
-			gear.pause()
 	resized.connect(_layout)
 	_layout()
 	set_process(not quiet)
@@ -43,10 +45,6 @@ func _layout() -> void:
 	var height := ROW*Battle.ROWS*sin(pitch)
 	columns = height*maxf(size.x-2*SIDE,1.0)/size.y/Battle.COLS
 	center_view(Vector3.ZERO,height)
-	var allowance := height*SIDE/size.y
-	for i in rails.size():
-		rails[i].scale.x = allowance/0.56
-		rails[i].position.x = (columns*1.5+allowance*0.5)*(-1 if i==0 else 1)
 	for i in tiles.size():
 		tiles[i].position = square_center(i)
 		tiles[i].scale.x = columns/6.0
@@ -62,7 +60,7 @@ func _anchor(sq: int) -> Vector3:
 func _settle(sq: int) -> void:
 	var piece: Piece = actors[sq]
 	piece.root.position = _anchor(sq)
-	piece.scale = minf(0.738,columns*0.19)
+	piece.scale = minf(0.663,columns*0.16)
 	if piece.name in ["eclipse_elite", "anchor_elite", "founder_elite", "orchid_elite", "star_reader"]:
 		piece.scale *= .87
 	piece.body.scale = Vector3.ONE * piece.scale
@@ -166,6 +164,21 @@ func attack_pose(effect: Attack) -> void:
 		_track(victim,target,effect.defender,effect.target_tile)
 		if effect.contacted and not reduced:
 			victim.play("hurt")
+	if effect.contacted:
+		if effect.attack.lethal:
+			fall(target, 1.0 - effect.defender.modulate.a)
+		if effect.retaliation.get("lethal", false):
+			fall(source, 1.0 - effect.attacker.modulate.a)
+
+func fall(square: int, progress: float) -> void:
+	var piece: Piece = actors.get(square)
+	if not piece:
+		return
+	piece.halo.hide()
+	if not reduced:
+		piece.body.rotation.z = 0.84 * progress * (1.0 if piece.rest_angle > 0 else -1.0)
+		piece.root.scale = Vector3.ONE * maxf(0.001, 1.0 - progress * progress)
+	piece.root.visible = progress < 1.0
 
 func _process(delta: float) -> void:
 	for piece: Piece in actors.values():

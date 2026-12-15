@@ -11,7 +11,9 @@ const Art = preload("res://scripts/presentation/card_style.gd")
 const Preview = preload("res://scripts/presentation/courier_preview.gd")
 const Opening = preload("res://scripts/domain/opening_story.gd")
 const Effect = preload("res://scripts/presentation/shop_pack_effect.gd")
+const Peek = preload("res://scripts/presentation/pack_preview.gd")
 const PAGE_SIZE := 5
+const CARD_GAP := 9.0
 var preview := Preview.new()
 var draft := {}
 var options := {}
@@ -19,6 +21,11 @@ var stats: Label
 var note: Label
 var alias_field: LineEdit
 var cards: Array
+var clues: Array[Dictionary] = []
+var backs := false
+var turned := {}
+var mode_button: Button
+var peek: Peek
 var page := 0
 var counter: Label
 var table: Control
@@ -32,6 +39,7 @@ func setup(initial: Dictionary, quiet: bool, sample: RefCounted, sound: Node) ->
 	audio = sound
 	for id in sample.card_deck():
 		cards.append(Cards.owned_definition(id, sample.data))
+		clues.append(Peek.hint(id,sample.data))
 	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	draft = Profile.normalize(initial)
 	if initial.has("deck"):
@@ -40,6 +48,7 @@ func setup(initial: Dictionary, quiet: bool, sample: RefCounted, sound: Node) ->
 	port.texture = load(preload("res://scripts/domain/journey.gd").scene_path(0))
 	port.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	port.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	Art.River.backdrop(port,0)
 	add_child(port)
 	port.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	var shade := ColorRect.new()
@@ -86,8 +95,6 @@ func setup(initial: Dictionary, quiet: bool, sample: RefCounted, sound: Node) ->
 	alias_field.text = draft.alias if draft.alias != "无名客" else ""
 	alias_field.accessibility_name = "江湖称号"
 	alias_field.custom_minimum_size.y = 48
-	alias_field.add_theme_stylebox_override("normal",UI.box(Color("071923"),Art.LINE,9,4))
-	alias_field.add_theme_stylebox_override("focus",UI.box(Color("071923"),Art.GOLD,9,4))
 	right.add_child(alias_field)
 	right.add_spacer(false)
 	_choices(right,"出身","post",Profile.POSTS)
@@ -138,6 +145,9 @@ func _pack_shelf(parent: Control, first_time: bool) -> void:
 	stack.add_child(bar)
 	var label := UI.label(bar, "阿墨的行囊", 24, Art.GOLD)
 	label.size_flags_horizontal = SIZE_EXPAND_FILL
+	mode_button = UI.button(bar,"看牌背",_toggle_backs)
+	mode_button.name = "StarterBacks"
+	Art.button(mode_button,17)
 	var again := UI.button(bar, "重看开包", _show_page.bind(0, true))
 	again.custom_minimum_size.x = 100
 	Art.button(again, 17)
@@ -151,7 +161,7 @@ func _pack_shelf(parent: Control, first_time: bool) -> void:
 		button.custom_minimum_size.x = 58
 		button.disabled = cards.size() <= PAGE_SIZE
 	table = Control.new()
-	table.custom_minimum_size.y = 154
+	table.custom_minimum_size.y = 190
 	table.clip_contents = true
 	stack.add_child(table)
 	table.resized.connect(_lay_cards)
@@ -159,6 +169,27 @@ func _pack_shelf(parent: Control, first_time: bool) -> void:
 
 func _turn(direction: int) -> void:
 	_show_page(posmod(page + direction, ceili(float(cards.size()) / PAGE_SIZE)), false)
+
+func _toggle_backs() -> void:
+	backs = not backs
+	turned.clear()
+	mode_button.text = "看正面" if backs else "看牌背"
+	_show_page(page,false)
+
+func _show_face(button: Button, card: Dictionary) -> void:
+	button.accessibility_name = card.name
+	button.accessibility_description = UI.Marks.description(card)
+	button.tooltip_text = UI.Marks.tooltip(card)
+
+func _lift_card(index: int, button: Button) -> void:
+	var number := page*PAGE_SIZE+index
+	if not backs or turned.has(number):
+		return
+	turned[number] = true
+	_show_face(button,cards[number])
+	peek.flip(index,cards[number])
+	if not reduced:
+		audio.play("pack_flip")
 
 func _show_page(index: int, animate: bool) -> void:
 	page = index
@@ -172,28 +203,47 @@ func _show_page(index: int, animate: bool) -> void:
 	pack.compact = true
 	table.add_child(pack)
 	pack.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
-	var faces := cards.slice(index * PAGE_SIZE, (index+1) * PAGE_SIZE)
-	pack.display_cards(faces)
-	for card in faces:
-		var tip := Control.new()
-		tip.accessibility_name = card.name
-		tip.accessibility_description = UI.Marks.description(card)
-		tip.tooltip_text = UI.Marks.tooltip(card)
+	var first := index * PAGE_SIZE
+	var faces := cards.slice(first,first+PAGE_SIZE)
+	var targets: Array[Control] = []
+	for i in faces.size():
+		var tip := Button.new()
+		tip.name = "StarterCard%d" % i
+		tip.pressed.connect(_lift_card.bind(i,tip))
+		if backs and not turned.has(first+i):
+			tip.accessibility_name = "翻开第 %d 张牌" % (i+1)
+			tip.accessibility_description = clues[first+i].caption
+			faces[i] = {}
+		else:
+			_show_face(tip,faces[i])
 		table.add_child(tip)
+		targets.append(tip)
+	pack.display_cards(faces)
+	peek = Peek.new()
+	pack.add_child(peek)
+	pack.move_child(peek,0)
+	peek.setup(targets,clues.slice(first,first+PAGE_SIZE),reduced,pack.table)
+	peek.prompt = "轻点翻牌   ·   悬停或按住划过看线索" if backs else ""
 	_lay_cards()
 	pack.age = 0.0 if animate and not reduced else Effect.OPEN_TIME
 	set_process(pack.age < Effect.OPEN_TIME)
+	_interactive(not is_processing())
 	if is_processing():
 		audio.play("pack_charge")
+
+func _interactive(ready_now: bool) -> void:
+	peek.visible = ready_now
+	for target in peek.slots:
+		target.visible = ready_now
 
 func _lay_cards() -> void:
 	if not is_instance_valid(pack):
 		return
 	var count := table.get_child_count()-1
-	var width := minf(table.size.y / 1.45, table.size.x / PAGE_SIZE - 4.0)
+	var width := maxf(1.,minf((table.size.y-35) / 1.45, table.size.x / PAGE_SIZE - CARD_GAP))
 	pack.targets.clear()
 	for i in count:
-		var center := table.size * 0.5 + Vector2((i - (count-1)*0.5)*(width+4.0),0)
+		var center := table.size * 0.5 + Vector2((i - (count-1)*0.5)*(width+CARD_GAP),-7)
 		var box := Rect2(center-Vector2(width,width*1.4)/2,Vector2(width,width*1.4))
 		pack.targets.append(box)
 		var tip := table.get_child(i+1) as Control
@@ -207,6 +257,7 @@ func _process(delta: float) -> void:
 	pack.age = minf(Effect.OPEN_TIME, pack.age + delta)
 	pack.queue_redraw()
 	if pack.age >= Effect.OPEN_TIME:
+		_interactive(true)
 		set_process(false)
 
 func _center(parent: Node, caption: String, pt: int, tint: Color) -> void:
@@ -234,15 +285,18 @@ func _choices(parent: Control, caption: String, key: String, choices: Array) -> 
 		elif key == "gift":
 			button.tooltip_text = Profile.BENEFITS[i]
 		else:
-			var line := ColorRect.new()
-			line.color = Color(Profile.COLORS[i])
-			line.mouse_filter = MOUSE_FILTER_IGNORE
-			button.add_child(line)
-			line.set_anchors_and_offsets_preset(PRESET_BOTTOM_WIDE)
-			line.offset_top = -6
-			line.offset_bottom = -2
-			line.offset_left = 9
-			line.offset_right = -9
+			var swatch := Panel.new()
+			var circle := Art.River.box(Color(Profile.COLORS[i]), 9, 0, 0)
+			circle.border_color = Color("dbd6c880")
+			circle.set_border_width_all(1)
+			swatch.add_theme_stylebox_override("panel",circle)
+			swatch.mouse_filter = MOUSE_FILTER_IGNORE
+			button.add_child(swatch)
+			swatch.set_anchors_preset(PRESET_CENTER_LEFT)
+			swatch.position = Vector2(18,-9)
+			swatch.size = Vector2(18,18)
+			swatch.offset_top = -9
+			swatch.offset_bottom = 9
 		options[key].append(button)
 
 func _draft() -> Dictionary:

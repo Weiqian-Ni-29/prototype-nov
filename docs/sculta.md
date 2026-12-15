@@ -1,6 +1,6 @@
 # 《明日欠收》的立体场景
 
-交互地图采用 37° 正交斜俯视。点「全景」可以看整章，点「观景」收起路标，拖动或用方向键平移，滚轮缩放，空格回到邮差身边。点击冒汽的齿轮或发光的钟塔会触发局部声效。新远征有 30 关，已有 14 关和 22 关存档继续原路线。
+交互地图采用 37° 正交斜俯视。点「全景」看整章，点「观景」收起界面。拖动空地、按住中键拖动或用方向键平移，滚轮缩放，空格定位。点击冒汽的齿轮或发光的钟塔会触发局部声效。新远征有 30 关，已有 14 关和 22 关存档继续原路线。
 
 ## 重建模型
 
@@ -49,9 +49,15 @@ godot_console --headless --path game --import
 
 ## 对齐、播放与验证
 
-[atlas_diorama.gd](../game/scripts/presentation/atlas_diorama.gd) 以原来的地图像素为基准，将每条路径按海拔反投影到三维空间。人物步态读取曲线弧长，栈桥、按钮与位置音效跟随同一镜头。大量重复的栈桥、桥柱和树木由 MultiMesh 合批绘制。
+在 Godot 编辑器里打开 [preview.tscn](../game/tests/preview.tscn) 按 F6。上排切换四章，连续点「点机关」可轮看三处地标。下排播放入战、命中及收尾，点「翻牌」可重置一排五种品质的牌。这个场景直接引用游戏组件，没有存档对象。主场景仍使用 F5。
 
-[atlas_trail.gd](../game/scripts/presentation/atlas_trail.gd) 用桥段编号和弧长记录脚下的位置。点选桥面和确认前往站点共用步行逻辑，只有走到相连的端点才能换桥。未决定岔路时，两条支路共用出发点。选定后，已走过的桥段和通向下一站的桥段按顺序连接。画面中的交叉处不会自动连通。减少动效时保留沿路步行，关闭镜头追踪和闸门动画。
+地图、到站选择与棋盘的 3D 子视口各自启用 4× MSAA。章节日光、轮廓光和窗口局部光由 [atlas_lighting.gd](../game/scripts/presentation/atlas_lighting.gd) 设置。[atlas_architecture.gd](../game/scripts/presentation/atlas_architecture.gd) 合批补上屋檐、栏杆和窗格。[atlas_particles.gd](../game/scripts/presentation/atlas_particles.gd) 以原画坐标放置雨、雾、余烬和星尘。反复点机关时复用同一个短促粒子发射器，隐藏场景和减少动效时停止发射。
+
+换色只覆盖当前角色实例的表面材质。原始衣色编号 0、1、2 依次映射到烟灰、玄黑和茶褐。若局部重建邮差，先执行 `node tools/build_sculta.mjs courier`，再执行 `node tools/animate_sculta.mjs courier` 并重新导入。
+
+[atlas_diorama.gd](../game/scripts/presentation/atlas_diorama.gd) 将道路按海拔反投影到三维空间。[atlas_road.gd](../game/scripts/presentation/atlas_road.gd) 沿曲线生成连续路面和加宽的站台。驿旗的点击区域随三维旗面投影移动，路面中心留给步行。
+
+[atlas_trail.gd](../game/scripts/presentation/atlas_trail.gd) 用路段编号和弧长记录位置，步态和脚步声共用同一周期。单击路面设定落点，长按沿路跟随鼠标，松手停步。两条岔路共用出发点，仅相连的端点允许换路。试走不结算，点可达驿旗或「前往」才确认进站。减少动效时保留沿路步行，关闭镜头追踪和闸门动画。
 
 [chess_diorama.gd](../game/scripts/presentation/chess_diorama.gd) 按战斗窗口的实际纵横比计算列宽。原有按钮仍接收输入。攻击和移动特效在每次更新时同步棋子、浮动数字与落点。行动结算后以战斗数据重新对齐。开启「减少动效」时停止环境和棋子循环，沿用简化的移动流程。
 

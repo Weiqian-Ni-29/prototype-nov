@@ -744,6 +744,85 @@ func check_attack_feedback() -> void:
 	view.queue_free()
 	await process_frame
 
+func check_strike_edges() -> void:
+	# The suite also rejects engine-level errors during the deferred draw.
+	# Exercise the last subpixel-wide frame independent of the host frame rate.
+	var effect := preload("res://scripts/presentation/chess_impact.gd").new()
+	root.add_child(effect)
+	for style in ["melee", "ranged", "block"]:
+		effect.setup(style,"",false)
+		for heading in [Vector2.ZERO,Vector2(-15,17),Vector2.UP]:
+			for t in [0.0,.35,.369999,.37]:
+				effect.seek(t,Vector2(175,180),heading)
+				await process_frame
+			expect(effect.direction.is_normalized(), "Contact direction stays valid in " + style)
+	effect.queue_free()
+	await process_frame
+
+func check_final_strikes() -> void:
+	for scenario in ["victory", "defeat", "exchange", "spell", "minor", "fatigue"]:
+		var battle = fixture()
+		battle.board[4] = battle.board[1]
+		battle.board[1] = {}
+		battle.board[7] = battle.board[10]
+		battle.board[10] = {}
+		var lose: bool = scenario in ["defeat", "exchange", "fatigue"]
+		var reduced: bool = scenario in ["exchange", "spell", "fatigue"]
+		if scenario == "minor":
+			battle.board[1] = battle.board[4]
+			battle.board[4] = battle._piece(battle.definition("foe:boar"), Chess.ENEMY)
+		battle.board[4].armor = 0
+		battle.board[4].hp = 8 if scenario in ["defeat", "fatigue"] else 1
+		battle.board[7].armor = 0
+		battle.board[7].hp = 1 if lose else 12
+		battle.draw_count = 0
+		if scenario == "spell":
+			battle.hands[Chess.PLAYER] = ["ember_spell"]
+		var view := ChessView.new()
+		root.add_child(view)
+		view.setup(battle, null, reduced)
+		await process_frame
+		await process_frame
+		match scenario:
+			"defeat":
+				battle.turn = Chess.ENEMY
+				expect(battle.move(4, 7, Chess.ENEMY), "The rival strikes the traveler.")
+			"spell":
+				expect(battle.play(0, 4, Chess.PLAYER, 7), "The caster deals the final blow.")
+			"fatigue":
+				battle.piles[Chess.PLAYER] = []
+				battle._start_turn_with_armor_feedback(Chess.PLAYER)
+			_:
+				expect(battle.move(7, 4), "The traveler strikes the rival.")
+		var expected := "" if scenario == "minor" else "defeat" if lose else "victory"
+		var transaction: int = battle.run.data.transaction
+		view.present_action()
+		expect(battle.outcome == expected and view.is_action_playing() and view.menu.disabled
+			and view.end_turn_button.disabled, "The board stays locked until the last pose: " + scenario)
+		if scenario == "fatigue":
+			expect(view.falls.has(7) and view.falls[7].ending == "defeat", "Fatigue gives a fallen commander the same farewell.")
+			await create_timer(0.58).timeout
+		elif view.attack_effect:
+			var fx := view.attack_effect
+			var primary := fx.counter if scenario == "exchange" else fx.strike
+			expect(primary.ending == ("minor" if scenario == "minor" else expected)
+				and fx.decisive == (scenario != "minor") and primary.quiet == reduced,
+				"A counter-death and its verdict agree with the model: " + scenario)
+			expect(scenario != "exchange" or fx.strike.ending == "minor", "A double loss shows a single verdict.")
+			view.present_action()
+			expect(view.attack_effect == fx, "Repeating presentation cannot restart a strike.")
+			await fx.impact
+			expect(view.is_action_playing() and fx.contacted, "Hit contact does not release the action lock.")
+			await fx.finished
+		else:
+			expect(false, "Missing strike presentation: " + scenario)
+		expect(not view.is_action_playing() and int(battle.run.data.transaction) == transaction
+			and battle.outcome == expected, "One presentation has exactly one settlement: " + scenario)
+		expect(view.stage.actors.has(7) == (not battle.board[7].is_empty())
+			and view.stage.actors.has(4) == (not battle.board[4].is_empty()), "No defeated 3D figure remains: " + scenario)
+		view.queue_free()
+		await process_frame
+
 func check_fatigue() -> void:
 	var battle = fixture()
 	battle.board[7] = battle._piece(Cards.definition("eve"), Chess.PLAYER)
@@ -898,6 +977,12 @@ func scroll_into_view(control: Control) -> void:
 		if parent is ScrollContainer:
 			parent.ensure_control_visible(control)
 		parent = parent.get_parent()
+
+func await_gate(game: Node) -> void:
+	var deadline := Time.get_ticks_msec()+3800
+	while game.stage_transition and Time.get_ticks_msec()<deadline:
+		await process_frame
+	expect(not game.stage_transition, "The battle gate releases input before the first turn")
 
 func click(node: Button, point_in_button: Vector2 = Vector2(0.5, 0.5)) -> void:
 	expect(node != null and not node.disabled, "Visible enabled button: " + (str(node.name) if node != null else "<missing>"))
@@ -1213,6 +1298,7 @@ func check_ui() -> void:
 	await process_frame
 	var start := game.modal_layer.find_child("ConfirmCardDeck", true, false) as Button
 	await click(start)
+	await await_gate(game)
 	var view = game.ui.find_child("ChessBattle", true, false)
 	expect(view != null and view.is_visible_in_tree(), "Normal encounter shows the chess board")
 	if view != null:
@@ -1908,6 +1994,7 @@ func check_hover_details() -> void:
 	game._open_current_encounter(false)
 	await process_frame
 	await click(game.modal_layer.find_child("ConfirmCardDeck", true, false))
+	await await_gate(game)
 	var view = game.ui.find_child("ChessBattle", true, false)
 	expect(view != null, "Hover fixture reaches the chess board")
 	if view == null:
@@ -2077,6 +2164,8 @@ func execute() -> void:
 	check_companion_recruitment()
 	check_battle_income()
 	await check_attack_feedback()
+	await check_strike_edges()
+	await check_final_strikes()
 	await check_spell_feedback()
 	await check_mobility_spells()
 	await check_target_arrow()

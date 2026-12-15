@@ -6,6 +6,8 @@ const Traveler = preload("res://scripts/domain/traveler.gd")
 const Portrait = preload("res://scripts/presentation/journey_portrait.gdshader")
 const Door = preload("res://scripts/presentation/journey_door.gd")
 const Choice = preload("res://scripts/presentation/journey_choice.gd")
+const Diorama = preload("res://scripts/presentation/atlas_diorama.gd")
+const Trail = preload("res://scripts/presentation/atlas_trail.gd")
 const SKY = [Color("ffbd79"), Color("8bfff1"), Color("ff8557"), Color("acbaff")]
 const LAMPS := {"courier": Vector2(0.846, 0.609), "xiaoman": Vector2(0.65, 0.725)}
 
@@ -15,7 +17,9 @@ var reduced := false
 var selected := -1
 var emphasis := Vector3.ZERO
 var look := Vector2.ZERO
-var background: TextureRect
+var background := Node2D.new()
+var city := Diorama.new()
+var lantern := 0.0
 var landmark: Vector2
 var zoom: float
 var actor: String
@@ -28,12 +32,29 @@ var ribbons: Array[Choice] = []
 var stamp: Label
 var stamp_time := -1.0
 
-func setup(game: Node, image: TextureRect, passage: Dictionary, district: int, focus: Vector2, magnification: float) -> void:
+func setup(game: Node, weather: Node2D, passage: Dictionary, district: int, focus: Vector2, magnification: float, local_step: int, branch: int, width: int) -> void:
 	name = "JourneyStage"
-	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	mouse_filter = Control.MOUSE_FILTER_STOP
 	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	chapter = district
-	background = image
+	# Place a live diorama under the weather and foreground. No route HUD,
+	# save operations or extra simulated expedition are needed for the shot.
+	city.name = "StationCity"
+	add_child(city)
+	city.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	add_child(background)
+	background.add_child(weather)
+	weather.diorama = true
+	weather.setup(chapter,game.reduce_chess_movement)
+	var route := Trail.new()
+	route.visible = false
+	background.add_child(route)
+	route.setup(chapter,local_step,branch,weather,true,width)
+	city.setup(chapter,route,weather,game.reduce_chess_movement)
+	city.walker.hide()
+	city.landing_light.hide()
+	city.courier.pause()
+	city.dress(city.walker, Traveler.normalize(game.run.data.get("traveler", {})).coat)
 	landmark = focus
 	zoom = magnification
 	actor = passage.portrait if not passage.portrait.is_empty() else "courier"
@@ -72,15 +93,44 @@ func setup(game: Node, image: TextureRect, passage: Dictionary, district: int, f
 
 func set_reduced(enabled: bool) -> void:
 	reduced = enabled
+	city.reduced = reduced
+	city.dust.active(is_visible_in_tree() and not reduced)
+	city.sights.quiet = reduced
 	if reduced:
 		time = 0
+		lantern = 0.0
 		stamp_time = -1.0
 		look = Vector2.ZERO
 	_sync_processing()
 	_present(1.0)
 
 func _sync_processing() -> void:
-	set_process(is_visible_in_tree() and not reduced)
+	var playing := is_visible_in_tree() and not reduced
+	set_process(playing)
+	city.set_process(playing)
+	for motor in city.mechanisms:
+		if playing:
+			motor.play()
+		else:
+			motor.pause()
+
+func _gui_input(event: InputEvent) -> void:
+	if not event is InputEventMouseButton or event.button_index != MOUSE_BUTTON_LEFT or not event.pressed:
+		return
+	var point: Vector2 = background.to_local(event.global_position)
+	for i in city.landmarks().size():
+		var site: Dictionary = city.landmarks()[i]
+		if point.distance_to(site.point / city.units) < 80.0:
+			city.activate_landmark(i)
+			return
+	if avatar.get_rect().has_point(event.position):
+		city.weather.cue("tick",point,-13,1.16)
+		if not reduced:
+			lantern = 1.0
+		return
+	var toy := city.toy_at(event.position)
+	if toy:
+		city.nudge(toy)
 
 func set_stamp(label: Label, index: int) -> void:
 	if not ribbons.is_empty() and not reduced:
@@ -118,6 +168,7 @@ func _release(index: int) -> void:
 
 func _process(delta: float) -> void:
 	time += delta
+	lantern = move_toward(lantern,0.0,delta*1.2)
 	if size.x <= 0 or size.y <= 0:
 		return
 	var pointer := (get_local_mouse_position() / size * 2.0 - Vector2.ONE).clamp(-Vector2.ONE, Vector2.ONE)
@@ -146,21 +197,27 @@ func _present(blend: float) -> void:
 	_compose()
 
 func _flame() -> float:
-	return 0.55 + 0.14 * sin(time * 5.1) + 0.08 * sin(time * 13.7) + 0.25 * emphasis.length()
+	return 0.43 + 0.12 * sin(time * 5.1) + 0.07 * sin(time * 13.7) + 0.22 * emphasis.length() + 0.72 * lantern
 
 func _compose() -> void:
-	var fit := maxf(size.x / background.size.x, size.y / background.size.y)
+	if size.x <= 0 or size.y <= 0:
+		return
+	var canvas := city.painting.get_size()
+	var fit := maxf(size.x / canvas.x, size.y / canvas.y)
 	var entry := 0.0 if reduced or (stamp and stamp_time < 0) else 1.0 - smoothstep(0, 0.85, time)
 	background.scale = Vector2.ONE * fit * zoom * (1.0 + 0.025 * entry)
 	var offset := size * Vector2(0.56, 0.42) - landmark * background.scale - look * 9.0
 	if house:
 		# Keep the door clear of the courier's sleeve in narrower windows.
 		offset.x = size.x * 0.58 - Door.WINDOW.x * background.scale.x - look.x * 9.0
-	background.position = offset.clamp((size - background.size * background.scale).min(Vector2.ZERO), Vector2.ZERO)
+	background.position = offset.clamp((size - canvas * background.scale).min(Vector2.ZERO), Vector2.ZERO)
+	var camera_anchor := (size*.5 - background.position) / background.scale
+	city.frame(camera_anchor * city.units, background.scale.x / city.units)
 	var span := minf(size.y * (0.77 if actor == "courier" else 0.71), size.x * 0.46)
 	avatar.size = avatar.texture.get_size() * (span / avatar.texture.get_height())
 	avatar.position = Vector2(size.x * 0.235 - avatar.size.x * 0.5, size.y * 0.137)
 	avatar.position += look * Vector2(11, 5) + Vector2(-42 * entry, 4 * entry)
+	avatar.position.y += 2.0*sin(time*1.9) - 4.0*lantern
 	queue_redraw()
 	air.queue_redraw()
 

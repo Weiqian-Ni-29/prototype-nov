@@ -1,10 +1,11 @@
 extends Node2D
 ## Curves share their arc length with the walking cycle and the camera.
 const HEIGHT := 137.0
-const INK := Color("231c20")
-const GOLD := Color("ffd26a")
 const WALK_SPEED := 320.0
-const DECK_RADIUS := 23.0
+const STROLL_SPEED := 216.0
+const DECK_RADIUS := 34.0
+const MARK_DURATION := 0.54
+const STRIDE_LENGTH := 148.0
 const Journey = preload("res://scripts/domain/journey.gd")
 const ROUTES := [
 	[
@@ -121,7 +122,9 @@ var goal_distance := 0.0
 var station_path := 0
 var station_distance := 0.0
 var reduced: bool
-var time := 0.0
+var pointer_path := -1
+var pace := WALK_SPEED
+var marker_time := 0.0
 var stride := 0.0
 var last_foot := 0
 var current_point := 0
@@ -194,7 +197,6 @@ func setup(chapter: int, stage: int, branch: int, air: Node2D, quiet: bool, widt
 	walker = stops[current_point]
 	goal = walker
 	facing = -1 if chapter == 1 else 1
-	set_process(not quiet)
 
 func _end(path: int) -> Vector2:
 	return paths[path].get_point_position(paths[path].point_count - 1)
@@ -211,10 +213,6 @@ func next_stop() -> int:
 		return 1 + maxi(0, focus_branch) if local_step == 0 else 3
 	return current_point + 1
 
-func _process(delta: float) -> void:
-	time += delta
-	queue_redraw()
-
 func _from_step(index: int) -> int:
 	if not forked:
 		return index
@@ -227,24 +225,84 @@ func shown(index: int) -> bool:
 		return current_point == stops.size() - 1
 	return local_step == 0 or index >= 4 or index % 2 == chosen
 
-func explore(where: Vector2, onward: bool) -> void:
-	# Only a click on the deck may replace the current walking target.
-	var best := DECK_RADIUS
-	var found := -1
+func _pick_path(where: Vector2, onward: bool, held: bool) -> int:
+	# Pick the physical surface first, then check access. A locked bridge
+	# must never redirect a click to an open one on the opposite bank.
+	var scale_factor := sqrt(units)
+	var reach := (DECK_RADIUS + (13.0 if held else 2.0)) * scale_factor
+	var nearest := -1
+	var best := reach
+	var keep := pointer_path if pointer_path >= 0 else travel_path
+	var previous := INF
 	for i in paths.size():
 		if not shown(i):
 			continue
 		var d := paths[i].get_closest_point(where).distance_to(where)
-		if d < best:
+		if i == keep:
+			previous = d
+		# A shared endpoint also belongs to the following (often locked)
+		# segment. Ignore floating-point ties at that seam.
+		if d < best - 0.01:
 			best = d
-			found = i
-	if found not in open_paths or (forked and found == paths.size() - 1):
+			nearest = i
+	if not _open(nearest, onward):
+		return -1
+	# At shared landings the two road centres can be only a few pixels
+	# apart. Avoid switching branches on every tiny mouse movement.
+	if held and previous < reach and previous <= best + 8.0 * scale_factor and _open(keep, onward):
+		return keep
+	return nearest
+
+func _open(index: int, onward: bool) -> bool:
+	return index in open_paths and not (forked and index == paths.size()-1) \
+		and (onward or _from_step(index) < local_step)
+
+func can_explore(where: Vector2, onward: bool) -> bool:
+	return _pick_path(where, onward, false) >= 0
+
+func explore(where: Vector2, onward: bool) -> bool:
+	# Missing the road on a tap leaves an existing walk undisturbed.
+	var index := _pick_path(where, onward, false)
+	if index < 0:
+		return false
+	pointer_path = -1
+	_aim(index, where)
+	return true
+
+func follow_pointer(where: Vector2, onward: bool) -> bool:
+	# A held gesture follows the pointer only while it stays near the road.
+	var index := _pick_path(where, onward, true)
+	if index < 0:
+		stop_walking()
+		return false
+	pointer_path = index
+	_aim(index, where)
+	return true
+
+func _aim(index: int, where: Vector2) -> void:
+	var offset := paths[index].get_closest_offset(where)
+	# Preserve the final fraction of a step toward a stationary pointer.
+	if pointer_path >= 0 and walking and goal_path == index and is_equal_approx(goal_distance,offset):
+		marker_time = 0.0
 		return
-	if not onward and _from_step(found) == local_step:
+	var dead_zone := 4.5 * sqrt(units)
+	if walker.distance_to(where) <= dead_zone or (index == travel_path and absf(travel_distance-offset) <= dead_zone):
+		stop_walking()
 		return
-	_set_goal(found, paths[found].get_closest_offset(where))
+	pace = STROLL_SPEED
+	marker_time = MARK_DURATION if pointer_path < 0 else 0.0
+	_set_goal(index, offset)
+
+func stop_walking() -> void:
+	pointer_path = -1
+	marker_time = 0.0
+	if walking:
+		_set_goal(travel_path, travel_distance)
 
 func walk_to_stop(advance: bool) -> void:
+	pointer_path = -1
+	marker_time = 0.0
+	pace = WALK_SPEED
 	if advance:
 		var index := next_path()
 		_set_goal(index, paths[index].get_baked_length())
@@ -261,6 +319,8 @@ func _set_goal(index: int, distance: float) -> void:
 func walk(delta: float) -> void:
 	if not walking:
 		return
+	if marker_time > 0.0:
+		marker_time = maxf(0.0, marker_time - delta)
 	# Before the route is chosen both arms start at the same pier. Afterwards
 	# the visible bridges form a single ordered chain, traversable both ways.
 	var switching := forked and local_step == 0
@@ -269,7 +329,7 @@ func walk(delta: float) -> void:
 	var limit := goal_distance
 	if travel_path != goal_path:
 		limit = road.get_baked_length() if forward and not switching else 0.0
-	travel_distance = move_toward(travel_distance, limit, WALK_SPEED * sqrt(units) * minf(delta, 0.08))
+	travel_distance = move_toward(travel_distance, limit, pace * sqrt(units) * minf(delta, 0.08))
 	_step_to(road.sample_baked(travel_distance))
 	if travel_distance != limit:
 		return
@@ -289,78 +349,20 @@ func _step_to(next: Vector2) -> void:
 		facing = signf(dx)
 	stride += walker.distance_to(next)
 	walker = next
-	var foot := floori(stride / 82)
-	if last_foot != foot and not reduced:
+	# The rig plants a boot at one quarter and three quarters of its cycle.
+	var foot := floori(stride * 2.0 / STRIDE_LENGTH + 0.5)
+	if last_foot != foot and not reduced and weather != null:
 		weather.cue("step", walker / units, -9.0, 0.94 if foot % 2 else 1.08)
-		last_foot = foot
+	last_foot = foot
 	queue_redraw()
 
 func _draw() -> void:
-	for i in paths.size():
-		if not shown(i):
-			continue
-		var on_path := i == next_path() and (focus_branch != -1 or local_step > 0 or not forked)
-		var visited := _from_step(i) < local_step
-		_ribbon(i, visited, on_path and not visited)
-	for i in stops.size():
-		if forked and local_step > 0 and i in [1,2] and i != chosen + 1:
-			continue
-		var p := stops[i]
-		var active := i == current_point
-		if p.distance_to(walker) < 29:
-			continue
-		var live := i == focus_branch + 1 and focus_branch >= 0
-		var radius := (13.5 if active or live else 9.0) * sqrt(units)
-		draw_circle(p, radius+4, INK, true, -1, true)
-		draw_circle(p, radius, GOLD if i <= current_point or live else Color("fff1d3"), true, -1, true)
-		draw_circle(p, radius-4, Color("b84429") if i > current_point else Color("205359"), true, -1, true)
-		if live:
-			draw_arc(p, (21+3*sin(time*4))*sqrt(units), 0, TAU, 44, GOLD, 2*sqrt(units), true)
-	if walking:
-		draw_arc(goal,20+sin(time*6)*4,0,TAU,44,INK,5,true)
-		draw_arc(goal,20+sin(time*6)*4,0,TAU,44,GOLD,2.5,true)
-		draw_circle(goal,5,Color("a2ffde"),true,-1,true)
-
-func _ribbon(index: int, visited: bool, active: bool) -> void:
-	var curve := paths[index]
-	var points := curve.get_baked_points()
-	var length := curve.get_baked_length()
-	# The courier is rendered in depth below the route overlay. Leave the
-	# section directly under the boots clear as the player walks.
-	var run := PackedVector2Array()
-	for p in points:
-		if p.distance_squared_to(walker)<26*26:
-			_draw_run(run,visited,active)
-			run.clear()
-		else:
-			run.append(p)
-	_draw_run(run,visited,active)
-	if visited:
+	# A short, foreshortened ripple marks only the tapped destination.
+	if not walking or marker_time <= 0 or goal.distance_to(walker) < 24.0:
 		return
-	var width := sqrt(units)
-	var pos := fposmod(time*25.0, 19.0*width) if active else 0.0
-	while pos < length:
-		var color := GOLD if active else Color("fff2d2da")
-		if index == travel_path and pos < travel_distance:
-			color = Color("75ffe8")
-		var a := curve.sample_baked(pos)
-		var b := curve.sample_baked(minf(pos + (10 if active else 6)*width, length))
-		if a.distance_to(walker)>28 and b.distance_to(walker)>28:
-			draw_line(a, b, color, (4 if active else 3)*width, true)
-		pos += 19*width
-	if active:
-		var tip := curve.sample_baked(length * 0.60)
-		if tip.distance_to(walker)<47:
-			return
-		var dir := curve.sample_baked(length * 0.60 - 5).direction_to(tip)
-		var wing := dir.orthogonal() * 8.0
-		var arrow := PackedVector2Array([tip-dir*8+wing,tip+dir*4,tip-dir*8-wing])
-		draw_polyline(arrow, INK, 8.0, true)
-		draw_polyline(arrow, GOLD, 4.0, true)
-
-func _draw_run(run: PackedVector2Array, visited: bool, active: bool) -> void:
-	if run.size()<2:
-		return
-	draw_polyline(run, Color("2c1824a9" if visited or active else "28172780"), (8.0 if active else 6.0)*sqrt(units), true)
-	if visited:
-		draw_polyline(run, Color("49caba"), 3.5*sqrt(units), true)
+	var t := 0.45 if reduced else 1.0 - marker_time / MARK_DURATION
+	var alpha := 1.0 - smoothstep(0.4, 1.0, t)
+	var radius := 10.0 + 10.0 * t
+	draw_set_transform(goal, 0.0, Vector2(1, 0.56) * sqrt(units))
+	draw_arc(Vector2.ZERO, radius, 0, TAU, 32, Color("34261f", 0.66*alpha), 5.0, true)
+	draw_arc(Vector2.ZERO, radius, 0, TAU, 32, Color("ffe2a2", 0.94*alpha), 2.2, true)

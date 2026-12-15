@@ -8,6 +8,7 @@ signal menu_requested
 
 const Battle = preload("res://scripts/domain/chess_battle.gd")
 const AttackEffect = preload("res://scripts/presentation/chess_attack_effect.gd")
+const Impact = preload("res://scripts/presentation/chess_impact.gd")
 const MovementEffect = preload("res://scripts/presentation/chess_movement_effect.gd")
 const Diorama = preload("res://scripts/presentation/chess_diorama.gd")
 const CardTable = preload("res://scripts/presentation/card_table.gd")
@@ -27,18 +28,22 @@ const ARMOR_ICON = preload("res://assets/ui/chess-armor.png")
 const RETREAT_ICON = preload("res://assets/ui/chess-retreat.svg")
 const MENU_ICON = preload("res://assets/ui/story-main-menu.svg")
 const CARD_BACK = preload("res://assets/ui/lantern-card-back-slate.png")
-const HAND_SURFACE = preload("res://assets/ui/battle-hand-cloth-slate.png")
 const MANA_CRYSTAL = preload("res://assets/ui/mana-crystal.png")
-const MANA_LIT = Color("8deaff")
+const INK := Color("101e2b")
+const PANEL := Color("101e2be8")
+const HAIRLINE := Color("b9c9d026")
+const JADE := Color("9bc7b8")
+const BRASS := Color("d9bc85")
+const CLAY := Color("e6a58b")
+const MANA_LIT = Color("abcedb")
 const MANA_SPENT = Color("63798d")
 const STAT_SIZE = 38
 const STAT_INSET = 6
-const GRID_LINE = 2
 const SLOT_LABELS = {"weapon": "武器", "armor": "防具", "accessory": "饰品"}
 const SLOT_ICONS = {"weapon": "trail_blade", "armor": "padded_coat", "accessory": "lamp_charm"}
 const HAND_CARD_WIDTH = 114.0
 const HAND_CARD_HEIGHT = HAND_CARD_WIDTH * 7.0 / 5.0
-const HAND_GUIDE = "点牌抬起 · 选择高亮目标"
+const HAND_GUIDE = "点棋子移动或攻击，点手牌出牌"
 const CARD_STAT_SIZE = 29
 const DECK_CARD_SIZE = Vector2(72.0, 72.0 * 7.0 / 5.0)
 const DECK_STACK_OFFSET = Vector2(1, 2)
@@ -63,6 +68,7 @@ var turn_banner_tween: Tween
 var displayed_turn := -1
 var retreat: Button
 var menu: Button
+var cancel_target: Button
 var end_turn_button: Button
 var enemy_deck_back: TextureRect
 var enemy_cards: Label
@@ -95,6 +101,7 @@ var detail_kind := ""
 var detail_index := -1
 var detail_slot := ""
 var attack_effect: AttackEffect
+var falls := {}
 var stage := Diorama.new()
 var flight_table := CardTable.new()
 var feeder := Feeder.new()
@@ -145,8 +152,9 @@ func setup(model: RefCounted, scene: Texture2D, reduced_motion: bool = false) ->
 	battlefield.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	card_history = CardHistory.new()
 	battlefield.add_child(card_history)
-	var board_panel := UI.panel(battlefield, Color("10252a"), Color("9e7e4c"))
+	var board_panel := UI.panel(battlefield)
 	var board_frame := board_panel.get_parent() as Control
+	board_frame.add_theme_stylebox_override("panel", UI.box(PANEL, HAIRLINE, 9, 14))
 	board_frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var grid_frame := PanelContainer.new()
 	grid_frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -181,19 +189,20 @@ func setup(model: RefCounted, scene: Texture2D, reduced_motion: bool = false) ->
 	grid.resized.connect(_refresh_aim_after_layout)
 	_build_battle_controls(battlefield)
 	card_history.setup(self, cells)
+	card_history.add_theme_stylebox_override("panel", UI.box(PANEL, HAIRLINE, 4, 12))
 
-	var footer := UI.panel(layout, Color("152632"), Color("ad8753"))
+	var footer := UI.panel(layout)
 	hand_dock = footer.get_parent()
 	hand_dock.name = "HandDock"
 	hand_dock.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
 	hand_dock.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	_add_surface(hand_dock, HAND_SURFACE)
+	hand_dock.add_theme_stylebox_override("panel", UI.box(PANEL, HAIRLINE, 10, 14))
 	var hand_header := HBoxContainer.new()
 	footer.add_child(hand_header)
-	hand_label = UI.label(hand_header, "", 18, UI.GOLD)
+	hand_label = UI.label(hand_header, "", 18, BRASS)
 	hand_label.name = "ChessHandCount"
 	hand_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	hand_status = UI.label(hand_header, HAND_GUIDE, 14, UI.MUTED)
+	hand_status = UI.label(hand_header, HAND_GUIDE, 17, UI.INK)
 	hand_status.name = "ChessHandStatus"
 	var hand_table := HBoxContainer.new()
 	footer.add_child(hand_table)
@@ -224,7 +233,7 @@ func setup(model: RefCounted, scene: Texture2D, reduced_motion: bool = false) ->
 	hover_detail.custom_minimum_size = Vector2(300, 0)
 	hover_detail.z_index = 60
 	hover_detail.hide()
-	hover_detail.add_theme_stylebox_override("panel", UI.box(Color("202630"), UI.GOLD, 8, 5))
+	hover_detail.add_theme_stylebox_override("panel", UI.box(Color("101e2bfa"), Color(BRASS, 0.45), 12, 14))
 	add_child(hover_detail)
 	hover_detail_body = VBoxContainer.new()
 	hover_detail_body.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -244,7 +253,7 @@ func setup(model: RefCounted, scene: Texture2D, reduced_motion: bool = false) ->
 		_present_stat_gain({"armor_gains": opening_armor}, Vector2.INF)
 
 func _fit_battle_layout() -> void:
-	rail.custom_minimum_size.x = clampf(roundf(size.x * 0.071), 100, 152)
+	rail.custom_minimum_size.x = clampf(roundf(size.x * 0.08), 112, 152)
 	hand.custom_minimum_size.y = clampf(roundf(size.y * 0.197), 177, 202)
 	_dock_hand()
 	if hover_detail.visible:
@@ -257,14 +266,6 @@ func _dock_hand() -> void:
 	hand_dock.offset_bottom = 0
 	battlefield.offset_bottom = -depth - 9
 
-func _add_surface(frame: PanelContainer, texture: Texture2D) -> void:
-	var image := TextureRect.new()
-	image.texture = texture
-	image.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	image.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	frame.add_child(image)
-	frame.move_child(image, 0)
-
 func _show_turn_banner() -> void:
 	if not battle.outcome.is_empty():
 		turn_banner.hide()
@@ -275,8 +276,8 @@ func _show_turn_banner() -> void:
 	if turn_banner_tween != null:
 		turn_banner_tween.kill()
 	var player_turn := displayed_turn == Battle.PLAYER
-	var accent := UI.GREEN if player_turn else UI.ORANGE
-	turn_banner.add_theme_stylebox_override("panel", UI.box(Color("202b3b") if player_turn else Color("49352c"), accent, 18, 9))
+	var accent := JADE if player_turn else CLAY
+	turn_banner.add_theme_stylebox_override("panel", UI.box(PANEL, Color(accent, 0.45), 18, 14))
 	turn_banner_text.add_theme_color_override("font_color", accent)
 	turn_banner_text.text = "我方回合" if player_turn else "敌方回合"
 	turn_banner.modulate.a = 0.0
@@ -295,6 +296,7 @@ func render(hold_square: int = -1, hold_board: bool = false) -> void:
 	retreat.disabled = not usable or not battle.can_retreat()
 	end_turn_button.disabled = not usable
 	end_turn_button.text = "敌方回合" if battle.turn == Battle.ENEMY else "结束回合"
+	cancel_target.visible = usable and (selected_card >= 0 or selected_square >= 0)
 	var legal := _legal()
 	var picked := _selected_card_definition()
 	aim_kind = _aim_kind(picked)
@@ -329,7 +331,7 @@ func is_action_playing() -> bool:
 	return _is_board_effect_playing() or pending_reveal
 
 func _is_board_effect_playing() -> bool:
-	return is_attack_playing() or movement_effect != null or stat_gain_effect != null or equipment_effect != null
+	return is_attack_playing() or movement_effect != null or stat_gain_effect != null or equipment_effect != null or not falls.is_empty()
 
 func present_action() -> void:
 	if is_action_playing():
@@ -346,6 +348,11 @@ func present_action() -> void:
 	var play: Dictionary = battle.played_cards[-1] if count > revealed_card_count else {}
 	if not play.get("slot", "").is_empty():
 		event = {"equipment": play, "target": play.target, "gains": event}
+	# An empty draw pile can remove several actors on one beat, including a
+	# commander. There is no incoming attack in this case. Keep the previous
+	# figures on stage until their farewell, then show any other changes.
+	if not event.has("attacker") and play.is_empty() and _present_fatigue(event):
+		return
 	if not play.is_empty() and play.side == Battle.ENEMY:
 		_present_enemy_card(play, event)
 	else:
@@ -368,7 +375,8 @@ func _present_board_event(event: Dictionary, healing_origin: Vector2 = Vector2.I
 func _lock_board_action() -> void:
 	aim_kind = ""
 	aim_arrow.clear_preview()
-	hand_status.text = HAND_GUIDE
+	cancel_target.hide()
+	hand_status.text = "敌方行动中" if battle.turn == Battle.ENEMY else "行动中"
 	_hide_detail()
 	_hide_turn_banner()
 	menu.disabled = true
@@ -402,7 +410,47 @@ func _present_attack(event: Dictionary) -> void:
 	attack_effect.pose_changed.connect(stage.attack_pose.bind(attack_effect))
 	attack_effect.impact.connect(attack_impact.emit)
 	attack_effect.finished.connect(_finish_attack)
-	attack_effect.play(event, cells[event.from], cells[event.target], _build_piece_face)
+	attack_effect.play(event, cells[event.from], cells[event.target], _build_piece_face, reduce_movement, battle.outcome)
+
+func _present_fatigue(event: Dictionary) -> bool:
+	var final: bool = battle.outcome in ["victory", "defeat"]
+	if not final and (battle.battle_history.is_empty() or battle.battle_history.back().get("title") != "疲劳"):
+		return false
+	var length := 0.0
+	var leader: Dictionary = battle.commanders[Battle.PLAYER if battle.outcome == "defeat" else Battle.ENEMY]
+	for square in stage.actors:
+		var uid: int = stage.actors[square].uid
+		if battle.board.any(func(unit): return unit.get("uid") == uid):
+			continue
+		var fx := Impact.new()
+		fx.z_index = 10
+		add_child(fx)
+		fx.setup("fatigue", battle.outcome if final and leader.uid == uid else "minor", reduce_movement, leader.name)
+		length = maxf(length, fx.lifetime())
+		falls[square] = fx
+	if falls.is_empty():
+		return false
+	_lock_board_action()
+	hand_status.text = "牌库已空，承受疲劳伤害"
+	var tween := create_tween()
+	tween.tween_method(_fade_fallen, 0.0, length, length)
+	tween.tween_callback(func():
+		for square in falls:
+			cells[square].modulate.a = 1.0
+			falls[square].queue_free()
+		falls.clear()
+		_present_board_event(event))
+	return true
+
+func _fade_fallen(seconds: float) -> void:
+	for square in falls:
+		var fx: Impact = falls[square]
+		var cell := cells[square]
+		var point := get_global_transform().affine_inverse() * cell.get_global_rect().get_center()
+		fx.seek(seconds, point - Vector2(cell.size.x * 0.24, 0))
+		var fade := smoothstep(0.04, 0.18 if reduce_movement else 0.42, seconds)
+		cell.modulate.a = 1.0 - fade
+		stage.fall(square, fade)
 
 func _present_movement(event: Dictionary) -> void:
 	_lock_board_action()
@@ -499,7 +547,7 @@ func _present_enemy_card(play: Dictionary, event: Dictionary) -> void:
 		or event.has("armor_gains") or event.has("equipment"))
 	_hide_turn_banner()
 	menu.disabled = true
-	hand_status.text = HAND_GUIDE
+	hand_status.text = "敌方出牌"
 	reveal_card = Panel.new()
 	reveal_card.name = "EnemyCardReveal"
 	reveal_card.z_index = 50
@@ -652,17 +700,29 @@ func _update_aim() -> void:
 	var cue := "attack" if aim_targets.get(square) == "attack" else aim_kind
 	aim_arrow.aim(_aim_origin(), destination, destination.get_center() if aim_keyboard else point,
 		AIM_TINTS[cue], valid, reduce_movement or aim_keyboard, _aim_shape(cue))
-	hand_status.text = HAND_GUIDE if valid else _aim_problem(square)
+	hand_status.text = _default_hand_status() if valid else _aim_problem(square)
 
 func _default_hand_status() -> String:
-	return "当前没有合法目标。" if selected_card >= 0 and aim_targets.is_empty() else HAND_GUIDE
+	if battle.turn == Battle.ENEMY:
+		return "等待敌方行动"
+	if selected_card >= 0:
+		if aim_targets.is_empty():
+			return "当前没有合法目标。"
+		var card := _selected_card_definition()
+		var target := "空格" if card.kind == "partner" or card.has("relocate") else "棋子"
+		return "%s   ·   点高亮%s" % [card.name, target]
+	if selected_square >= 0:
+		if aim_targets.is_empty():
+			return "可选择法术牌，或取消选择"
+		return "点高亮空格移动，或点高亮敌人攻击"
+	return HAND_GUIDE if battle.can_move_piece() else "本回合已行动，仍可出牌"
 
 func _aim_problem(square: int) -> String:
 	var reason: String = battle.targeting_problem(selected_square, square, _selected_card_definition())
 	return reason if not reason.is_empty() else "请选择高亮目标。"
 
 func _cancel_aim() -> void:
-	if aim_kind.is_empty() and selected_square < 0:
+	if selected_card < 0 and selected_square < 0:
 		return
 	selected_square = -1
 	selected_card = -1
@@ -680,7 +740,7 @@ func _input(event: InputEvent) -> void:
 		card_history.close_history()
 		get_viewport().set_input_as_handled()
 		return
-	var has_aim := not aim_kind.is_empty() or selected_square >= 0
+	var has_aim := selected_card >= 0 or selected_square >= 0
 	if has_aim and not is_action_playing() and not event.is_echo() and event.is_action_pressed("ui_cancel"):
 		_cancel_aim()
 		get_viewport().set_input_as_handled()
@@ -746,6 +806,8 @@ func _select_card(index: int) -> void:
 	else:
 		selected_square = -1
 	selected_card = -1 if selected_card == index else index
+	if selected_card >= 0 and detail_kind == "card":
+		_hide_detail()
 	render()
 
 func _notify_action() -> void:
@@ -765,7 +827,21 @@ func _icon_button(actions: HBoxContainer, node_name: String, label: String, icon
 	button.custom_minimum_size = Vector2(48, 40)
 	button.tooltip_text = label
 	button.accessibility_name = label
+	_action_style(button)
 	return button
+
+func _action_style(button: Button, primary := false) -> void:
+	var fill := BRASS if primary else PANEL
+	var label := INK if primary else UI.INK
+	button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	button.add_theme_stylebox_override("normal", UI.box(fill, HAIRLINE, 6, 12))
+	button.add_theme_stylebox_override("hover", UI.box(fill.lightened(0.1), Color(JADE, 0.45), 6, 12))
+	button.add_theme_stylebox_override("pressed", UI.box(fill.darkened(0.12), Color(JADE, 0.5), 6, 12))
+	button.add_theme_stylebox_override("disabled", UI.box(Color("263340"), HAIRLINE, 6, 12))
+	button.add_theme_stylebox_override("focus", UI.box(Color.TRANSPARENT, JADE, 0, 12))
+	for role in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+		button.add_theme_color_override(role, label)
+	button.add_theme_color_override("font_disabled_color", UI.MUTED)
 
 func _render_tile(tile: Button, square: int, action: String, hide_face: bool = false, hold_face: bool = false,
 		displayed_unit: Dictionary = {}) -> void:
@@ -774,52 +850,46 @@ func _render_tile(tile: Button, square: int, action: String, hide_face: bool = f
 	var row := floori(float(square) / Battle.COLS)
 	var col := square % Battle.COLS
 	var square_label := ("敌方" if row < 2 else "己方") + Battle.square_name(square)
-	var light := (row + col) % 2 == 0
-	var tint := (Color("8b4a2f") if light else Color("5f3026")) if row < 2 else (Color("126969") if light else Color("0e414d"))
-	var border := Color("ad8355") if row < 2 else Color("608d88")
+	var tint := Color(INK, 0.14 if (row + col) % 2 == 0 else 0.30)
+	var border := Color("bbd2db57")
 	var enemy_action: Dictionary = battle.last_enemy_action
 	var showcased: bool = pending_reveal and battle.played_cards[-1].effects.any(func(result): return result.square == square)
 	var enemy_target: bool = showcased or not hide_face and square == enemy_action.get("target", -1)
-	if not empty and not hide_face:
-		tint = tint.lightened(0.05)
-		border = UI.GOLD
-	if square == selected_square:
-		tint = Color("206e76")
-		border = Color("ffdc73")
-	elif action in ["attack", "spell_hit"]:
-		tint = Color("76513c")
-		border = UI.ORANGE
-	elif not action.is_empty():
-		tint = Color("20626b")
-		border = UI.GREEN
-	elif enemy_target:
-		tint = tint.lightened(0.14)
-		border = UI.ORANGE
-	elif not hide_face and square == enemy_action.get("from", -1):
-		border = Color("c99264")
 	var highlighted := square == selected_square or not action.is_empty() or enemy_target
-	var opacity := 0.20 if highlighted else 0.025
+	if square == selected_square:
+		tint = Color(JADE, 0.14)
+		border = JADE
+	elif action in ["attack", "spell_hit"]:
+		tint = Color("b84f3538")
+		border = CLAY
+	elif not action.is_empty():
+		tint = Color("66bca52b")
+		border = Color(JADE, 0.8)
+	elif enemy_target:
+		tint = Color(CLAY, 0.11)
+		border = CLAY
+	elif not hide_face and square == enemy_action.get("from", -1):
+		tint = Color(CLAY, 0.06)
+	var style := UI.box(tint, border, 0, 10 if highlighted else 0)
 	if not highlighted:
-		border.a = 0.28
-	var style := UI.box(Color(tint, opacity), border, 0, 0)
-	# An occupied square owns its edge against an empty one. For matching neighbors,
-	# only the square on the left or above draws the shared edge.
-	var left_edge: bool = col == 0 or (not empty and battle.board[square - 1].is_empty())
-	var right_edge: bool = col == Battle.COLS - 1 or not empty or battle.board[square + 1].is_empty()
-	var top_edge: bool = row == 0 or (row != 2 and not empty and battle.board[square - Battle.COLS].is_empty())
-	var bottom_edge: bool = row == Battle.ROWS - 1 or not empty or battle.board[square + Battle.COLS].is_empty()
-	style.border_width_left = GRID_LINE if left_edge else 0
-	style.border_width_right = GRID_LINE if right_edge else 0
-	style.border_width_top = GRID_LINE if top_edge else 0
-	style.border_width_bottom = GRID_LINE + 1 if row == 1 else GRID_LINE if bottom_edge else 0
-	if showcased:
-		style.set_border_width_all(GRID_LINE + 1)
-	for state in ["normal", "pressed", "disabled"]:
+		# One hairline per shared edge. No frame around each vacant square.
+		style.border_width_top = 0
+		style.border_width_left = 0
+		style.border_width_right = int(col < Battle.COLS - 1)
+		style.border_width_bottom = int(row < Battle.ROWS - 1)
+	else:
+		style.set_expand_margin_all(-2.0)
+		if square == selected_square:
+			style.set_border_width_all(2)
+	for state in ["normal", "disabled"]:
 		tile.add_theme_stylebox_override(state, style)
 	var hover_style := style.duplicate() as StyleBoxFlat
-	hover_style.bg_color = Color(tint.lightened(0.09), opacity)
+	hover_style.bg_color = Color(tint.lightened(0.3), 0.25)
 	tile.add_theme_stylebox_override("hover", hover_style)
+	tile.add_theme_stylebox_override("pressed", hover_style)
+	tile.add_theme_stylebox_override("focus", UI.box(Color.TRANSPARENT, Color(BRASS, 0.72), 0, 10))
 	tile.disabled = not battle.can_act() or empty and action.is_empty() and aim_kind.is_empty()
+	tile.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if not tile.disabled and (not empty or not action.is_empty()) else Control.CURSOR_ARROW
 	if hold_face and not empty and not hide_face:
 		var preview := tile.get_node_or_null("PieceFace/Identity/AttackPreview") as Control
 		if preview != null:
@@ -831,8 +901,10 @@ func _render_tile(tile: Button, square: int, action: String, hide_face: bool = f
 		tile.accessibility_name = square_label
 		return
 	if empty:
-		tile.text = "+" if action == "deploy" else "◇" if action == "move" else ""
-		tile.accessibility_name = square_label + "空格"
+		tile.text = "登场" if action == "deploy" else "移动" if action == "move" else ""
+		tile.add_theme_color_override("font_color", Color("c0ebd9"))
+		tile.add_theme_font_size_override("font_size", 21)
+		tile.accessibility_name = square_label + "空格" + tile.text
 		return
 	tile.text = ""
 	_build_piece_face(tile, unit, action)
@@ -866,7 +938,8 @@ func _build_piece_face(tile: Control, unit: Dictionary, action: String) -> void:
 		crown_space.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		crown_space.custom_minimum_size.x = 23
 		heading.add_child(crown_space)
-	var title := UI.label(heading, unit.name, 20)
+	var active := selected_square >= 0 and tile == cells[selected_square]
+	var title := UI.label(heading, unit.name, 20, JADE if active else UI.INK)
 	title.theme_type_variation = &"BrushHeading"
 	title.add_theme_color_override("font_outline_color",Color("14141f"))
 	title.add_theme_constant_override("outline_size",4)
@@ -875,20 +948,20 @@ func _build_piece_face(tile: Control, unit: Dictionary, action: String) -> void:
 	var portrait := UI.art(identity, unit, Vector2.ZERO)
 	portrait.name = "Portrait"
 	portrait.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	var active := selected_square >= 0 and tile == cells[selected_square]
 	# Keep the portrait rectangle as a stable reticle and tooltip target.
 	portrait.self_modulate.a = 0.0
 	if active:
 		portrait.resized.connect(_refresh_aim_after_layout)
 	if action == "attack":
-		var damage := UI.label(identity, "可攻击 · %d" % battle.attack_power(battle.board[selected_square]), 12, UI.ORANGE)
+		var damage := UI.label(identity, "攻击 %d" % battle.attack_power(battle.board[selected_square]), 16, CLAY)
 		damage.name = "AttackPreview"
-		damage.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-		damage.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		damage.size_flags_horizontal = Control.SIZE_SHRINK_END
+		damage.add_theme_stylebox_override("normal", UI.box(PANEL, Color(CLAY, 0.55), 4, 8))
 	var rack := HBoxContainer.new()
 	rack.name = "EquipmentSlots"
 	rack.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	rack.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	rack.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	rack.add_theme_constant_override("separation", 5)
 	content.add_child(rack)
 	var targeted_slot := _selected_equipment_slot() if action == "equip" else ""
@@ -898,6 +971,7 @@ func _build_piece_face(tile: Control, unit: Dictionary, action: String) -> void:
 		_build_equipment_slot(rack, slot, battle.equipment_at(unit, slot), _slot_icon(unit, slot), targeted_slot == slot)
 	var size_identity := func():
 		identity.custom_minimum_size.x = clampf(tile.size.x * 0.45, 54.0, 162.0)
+		rack.custom_minimum_size.y = clampf(tile.size.y * 0.72, 77.0, 104.0)
 	content.resized.connect(size_identity)
 	size_identity.call()
 	if unit.leader:
@@ -930,18 +1004,16 @@ func _build_equipment_slot(rack: HBoxContainer, slot: String, item: Dictionary, 
 	cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	cell.add_theme_constant_override("separation", 2)
 	rack.add_child(cell)
-	var category := UI.label(cell, SLOT_LABELS[slot], 15, UI.GREEN if targeted else UI.GOLD)
-	category.add_theme_color_override("font_outline_color",Color("14141f"))
-	category.add_theme_constant_override("outline_size",4)
+	var category := UI.label(cell, SLOT_LABELS[slot], 15, JADE if targeted else UI.INK if equipped else UI.MUTED)
 	category.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	category.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	var frame := PanelContainer.new()
 	frame.name = "Socket"
 	frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	var fill := Color(0.058, 0.094, 0.14, 0.83 if equipped else 0.62)
-	var border := UI.GREEN if targeted else Color("b0996d") if equipped else Color(0.7, 0.61, 0.46, 0.42)
-	frame.add_theme_stylebox_override("panel", UI.box(fill, border, 3, 4))
+	var fill := Color(INK, 0.83 if equipped else 0.38)
+	var border := JADE if targeted else Color(BRASS, 0.55) if equipped else HAIRLINE
+	frame.add_theme_stylebox_override("panel", UI.box(fill, border, 3, 9))
 	cell.add_child(frame)
 	var content := VBoxContainer.new()
 	content.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -951,8 +1023,8 @@ func _build_equipment_slot(rack: HBoxContainer, slot: String, item: Dictionary, 
 	art.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	if not equipped:
 		art.self_modulate = Color(0.98, 0.94, 0.81, 0.52)
-	var caption: String = item.name.get_slice(" · ", 0) if equipped else "空槽"
-	var label := UI.label(content, caption, 12, UI.INK if equipped else Color("c3b090"))
+		return
+	var label := UI.label(content, item.name.get_slice(" · ", 0), 12, UI.INK)
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	cell.resized.connect(func(): label.visible = cell.size.x >= 57.0)
@@ -996,7 +1068,7 @@ func _mark_commander(tile: Control) -> void:
 func _build_battle_controls(parent: HBoxContainer) -> void:
 	rail = VBoxContainer.new()
 	rail.name = "ChessMana"
-	rail.add_theme_constant_override("separation", 5)
+	rail.add_theme_constant_override("separation", 7)
 	parent.add_child(rail)
 	var navigation := HBoxContainer.new()
 	navigation.alignment = BoxContainer.ALIGNMENT_END
@@ -1010,10 +1082,11 @@ func _build_battle_controls(parent: HBoxContainer) -> void:
 		if not is_action_playing():
 			_cancel_aim()
 			menu_requested.emit())
-	var enemy := UI.panel(rail, Color("352e29"), Color("8b7057"))
+	var enemy := UI.panel(rail)
 	enemy.get_parent().name = "ChessEnemyResources"
-	enemy.add_theme_constant_override("separation", 3)
-	var enemy_title := UI.label(enemy, "敌方", 15, UI.ORANGE)
+	enemy.get_parent().add_theme_stylebox_override("panel", UI.box(PANEL, HAIRLINE, 9, 14))
+	enemy.add_theme_constant_override("separation", 5)
+	var enemy_title := UI.label(enemy, "敌方", 17, CLAY)
 	enemy_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	var cards := HBoxContainer.new()
 	cards.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -1025,7 +1098,7 @@ func _build_battle_controls(parent: HBoxContainer) -> void:
 	enemy_deck_back = _card_back()
 	back_slot.add_child(enemy_deck_back)
 	enemy_deck_back.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	enemy_cards = UI.label(cards, "", 12, UI.INK)
+	enemy_cards = UI.label(cards, "", 15, UI.INK)
 	enemy_cards.name = "EnemyCardCounts"
 	enemy_cards.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	var enemy_mana := HBoxContainer.new()
@@ -1034,21 +1107,26 @@ func _build_battle_controls(parent: HBoxContainer) -> void:
 	var crystal := _crystal()
 	crystal.custom_minimum_size = Vector2(16, 19)
 	enemy_mana.add_child(crystal)
-	enemy_mana_ratio = UI.label(enemy_mana, "", 15, UI.INK)
+	enemy_mana_ratio = UI.label(enemy_mana, "", 17, MANA_LIT)
+	enemy_mana_ratio.theme_type_variation = &"CombatDigits"
 	enemy_mana_ratio.name = "EnemyManaRatio"
 	var spacer := Control.new()
 	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	rail.add_child(spacer)
-	var title := UI.label(rail, "法力水晶", 15, UI.GOLD)
+	cancel_target = UI.button(rail, "取消选择", _cancel_aim)
+	cancel_target.name = "ChessCancelTarget"
+	cancel_target.custom_minimum_size.y = 46
+	cancel_target.add_theme_font_size_override("font_size", 17)
+	_action_style(cancel_target)
+	var resources := UI.panel(rail)
+	resources.get_parent().add_theme_stylebox_override("panel", UI.box(PANEL, HAIRLINE, 7, 14))
+	var title := UI.label(resources, "我方法力", 17, JADE)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	mana_row = VBoxContainer.new()
 	mana_row.name = "ManaCrystals"
 	mana_row.add_theme_constant_override("separation", 2)
-	rail.add_child(mana_row)
-	var ratio_plate := PanelContainer.new()
-	ratio_plate.add_theme_stylebox_override("panel", UI.box(Color("262d39"), Color("83856b"), 3, 5))
-	rail.add_child(ratio_plate)
-	mana_ratio = UI.label(ratio_plate, "", 21, UI.INK)
+	resources.add_child(mana_row)
+	mana_ratio = UI.label(resources, "", 21, MANA_LIT)
 	mana_ratio.theme_type_variation = &"CombatDigits"
 	mana_ratio.name = "ManaRatio"
 	mana_ratio.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -1056,10 +1134,10 @@ func _build_battle_controls(parent: HBoxContainer) -> void:
 		if not is_action_playing() and battle.end_turn():
 			_notify_action())
 	end_turn_button.name = "ChessEndTurn"
-	end_turn_button.custom_minimum_size.y = 42
+	end_turn_button.custom_minimum_size.y = 52
 	end_turn_button.theme_type_variation = &"BrushButton"
-	end_turn_button.add_theme_font_size_override("font_size", 19)
-	UI.accent(end_turn_button)
+	end_turn_button.add_theme_font_size_override("font_size", 21)
+	_action_style(end_turn_button, true)
 
 func _update_enemy_resources() -> void:
 	var held: int = battle.hands[Battle.ENEMY].size()
@@ -1076,7 +1154,7 @@ func _update_mana_display() -> void:
 	var current: int = battle.mana[Battle.PLAYER]
 	while mana_crystals.size() < capacity:
 		var crystal := _crystal()
-		crystal.custom_minimum_size.y = 24
+		crystal.custom_minimum_size.y = 20
 		mana_row.add_child(crystal)
 		mana_row.move_child(crystal, 0)
 		mana_crystals.append(crystal)
@@ -1119,7 +1197,7 @@ func _build_deck(parent: HBoxContainer) -> void:
 		layer.size = DECK_CARD_SIZE
 		stack.add_child(layer)
 		deck_layers.push_front(layer)
-	pile = UI.label(column, "", 14, UI.INK)
+	pile = UI.label(column, "", 15, UI.INK)
 	pile.name = "ChessPile"
 	pile.add_theme_color_override("font_outline_color", Color("161c26"))
 	pile.add_theme_constant_override("outline_size", 3)
@@ -1160,6 +1238,7 @@ func _render_hand() -> void:
 			var entry: Dictionary = battle.definition(hand_ids[i])
 			var button := UI.button(hand, "", _select_card.bind(i))
 			button.name = "HandCard%d" % i
+			button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 			button.accessibility_name = "%s，%d 费" % [entry.name, entry.cost]
 			button.accessibility_description = UI.Marks.description(entry)
 			if entry.kind == "partner":
@@ -1186,8 +1265,13 @@ func _render_hand() -> void:
 			var highlighted: bool = i == selected_card or state in ["hover", "pressed"]
 			var border := Color("68736e")
 			if affordable:
-				border = UI.GOLD if highlighted else MANA_LIT if battle.can_act() else Color("96957a")
-			button.add_theme_stylebox_override(state, UI.box(tint, border, 6, 8))
+				border = JADE if highlighted else MANA_LIT if battle.can_act() else Color("96957a")
+			var frame := UI.box(tint, border, 6, 8)
+			if selected_card == i:
+				frame.set_expand_margin_all(3)
+				frame.set_border_width_all(3)
+			button.add_theme_stylebox_override(state, frame)
+		button.add_theme_stylebox_override("focus", UI.box(Color.TRANSPARENT, Color(BRASS, 0.80), 0, 8))
 		var in_flight := _card_is_drawing(i)
 		button.disabled = in_flight or is_action_playing() or not battle.can_act()
 		if i >= hand_buttons.size() - pending_animation:

@@ -54,26 +54,4 @@ static func title(parent: Container, text: String, chapter: int = -1) -> Texture
 
 static func stroke(button: Button, paint: Paint, points: int) -> void:
 	button.theme_type_variation = &"BrushButton"
-	button.add_theme_font_size_override("font_size",points)
-	button.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-	button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	var dark := Color("251914")
-	var paper := Color("fff2d3")
-	for state in ["normal","hover","pressed"]:
-		var index := paint
-		if state == "hover":
-			index = Paint.GOLD if paint != Paint.GOLD else Paint.RED
-		elif state == "pressed":
-			index = Paint.INK if paint == Paint.RED else Paint.RED
-		var style := StyleBoxTexture.new()
-		style.texture = STROKES
-		style.region_rect = SWATCHES[index]
-		style.content_margin_left = 24
-		style.content_margin_right = 24
-		style.content_margin_top = 6
-		style.content_margin_bottom = 6
-		button.add_theme_stylebox_override(state,style)
-		var color := dark if index == Paint.GOLD else paper
-		button.add_theme_color_override("font_color" if state == "normal" else "font_"+state+"_color", color)
-		if state == "normal":
-			button.add_theme_color_override("font_focus_color",color)
+	preload("res://scripts/presentation/river_ui.gd").action(button,paint == Paint.GOLD,points)

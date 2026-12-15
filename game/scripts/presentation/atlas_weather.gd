@@ -14,11 +14,12 @@ var next_bell := 6.0
 var voices := {}
 var wind: AudioStreamPlayer
 var loop: AudioStreamPlayer2D
+var sounds: Array[Node]
 
 func setup(index: int, reduced: bool) -> void:
 	chapter = index
 	quiet = reduced
-	for cue in ["bell", "steam", "step", "tick"]:
+	for cue in ["bell", "steam", "step", "tick", "latch"]:
 		var source := AudioStreamPlayer2D.new()
 		source.stream = load("res://assets/audio/atlas_%s.wav" % cue)
 		source.max_distance = 1950
@@ -44,6 +45,8 @@ func setup(index: int, reduced: bool) -> void:
 		rain.volume_db = -22
 		add_child(rain)
 		rain.play()
+	# The diorama will also attach its non-audio effects to this canvas.
+	sounds = get_children()
 	visibility_changed.connect(_sync_visibility)
 	_sync_visibility()
 
@@ -54,11 +57,11 @@ func set_reduced(enabled: bool) -> void:
 func _sync_visibility() -> void:
 	var showing := is_visible_in_tree()
 	set_process(showing and not quiet)
-	for player in get_children():
+	for player in sounds:
 		player.stream_paused = not showing
 
 func _exit_tree() -> void:
-	for player in get_children():
+	for player in sounds:
 		player.stop()
 		player.stream = null
 
@@ -146,7 +149,7 @@ func _tide() -> void:
 		var p := fposmod(time * 0.45 + i * 0.157, 1.0)
 		var at := Vector2(622 + 83 * sin(i * 99.0), 864 + 33 * cos(i * 87.0))
 		if i % 2 == 0:
-			at += Vector2(625, -103)
+			at += Vector2(319, -32)
 		if i % 5 == 1:
 			at = Vector2(1240 + sin(i * 34.0) * 84, 535 + cos(i * 86.0) * 31)
 		draw_set_transform(at + Vector2(p * 33, 0), 0, Vector2(1,0.18))
@@ -154,10 +157,17 @@ func _tide() -> void:
 	draw_set_transform(Vector2.ZERO)
 	var beam := Vector2.from_angle(PI + 0.17 + sin(time * 0.65) * 0.24)
 	var beacon: Vector2 = BELLS[0]
-	draw_colored_polygon(PackedVector2Array([beacon,beacon+beam.rotated(0.085)*1100,beacon+beam.rotated(-0.085)*1100]), Color("fff2b31a"))
+	# Feather the sides and the distant end into the harbour haze.
+	for i in 7:
+		var edge := .028 + i*.014
+		var far := beam * (870 + i*57)
+		draw_polygon(PackedVector2Array([beacon,beacon+far.rotated(edge),beacon+far.rotated(-edge)]),
+			PackedColorArray([Color("ffe5a608"),Color("ffe5a600"),Color("ffe5a600")]))
 
 func _rain() -> void:
-	for i in (0 if diorama else 93):
+	if diorama:
+		return
+	for i in 93:
 		var p := fposmod(time * 1.3 + i * 0.31, 1.0)
 		var x := 955 + 32 * sin(i * 15.3)
 		var start := Vector2(x, 196 + 222 * p)
@@ -167,8 +177,6 @@ func _rain() -> void:
 	for i in 295:
 		var p := Vector2(fposmod(i*193.24 - 207*time, 1672), fposmod(i*71.41 + time * (668 + i%5*41), 941))
 		draw_line(p, p + Vector2(-4, 16), Color("dcfaff55"), 1.35, true)
-	if diorama:
-		return
 	var t := 0.5 - 0.5*cos(time * 0.22)
 	var cable := Vector2(1060,784)
 	var end := Vector2(1387,650)
@@ -185,7 +193,7 @@ func _rain() -> void:
 	draw_set_transform(Vector2.ZERO)
 
 func _furnace() -> void:
-	for i in 74:
+	for i in (0 if diorama else 74):
 		var p := fposmod(time * 0.34 + i * 0.087, 1.0)
 		var origin := Vector2(709 + 189 * sin(i * 65.0), 722)
 		if i % 3 == 0:
@@ -209,7 +217,7 @@ func _orrery() -> void:
 		var angle := time*(0.32 - i*0.06) * (1 if i % 2 else -1)
 		draw_arc(core, radius, angle, angle+PI*1.46, 90, Color("fff5bcaa"), 1.5, true)
 		draw_circle(core + Vector2.from_angle(angle)*radius, 6, SPARK, true, -1, true)
-	for i in 95:
+	for i in (0 if diorama else 95):
 		var at := Vector2(fposmod(i*129.69+time*9, 1672), fposmod(i*173.71 - time*(7+i%9), 941))
 		draw_circle(at, 1.9 + sin(time*2+i*27), Color("fff9caaa"), true, -1, true)
 	if diorama:

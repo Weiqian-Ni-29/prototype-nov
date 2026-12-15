@@ -36,6 +36,39 @@ def tone(t, hz, decay):
     return np.sin(TAU * t * hz) * np.exp(-decay * t)
 
 
+def transitions():
+    """Short cues with their own seed, so updating them never changes ambience."""
+    global RNG
+    RNG = np.random.default_rng(4621)
+    t = timebase(1.13)
+    # A falling pitched thump and a pair of dissimilar iron panels. The tail
+    # is already quiet when the doors clear the edges of the viewport.
+    hit = np.sin(TAU * (48*t + 1.67*(1 - np.exp(-48*t)))) * np.exp(-5.8*t)
+    hit += .42 * noise(t, 114, 25) * np.exp(-9*t)
+    hit += .34 * noise(t, 1800, 1220) * np.exp(-64*t)
+    for offset, root in [(0, 138), (.021, 155)]:
+        s = np.maximum(0, t-offset)
+        for harmonic, amp in [(1, .51), (2.6, .27), (5.15, .22), (9.3, .08)]:
+            hit += amp * tone(s, root*harmonic, 7+harmonic*1.6)
+    for echo in [.057, .111, .172]:
+        lag = int(RATE * echo)
+        hit[lag:] += (.21-echo*.67)*hit[:-lag].copy()
+    save("iron", np.tanh(hit*1.16))
+    t = timebase(.82)
+    draft = noise(t, 166, 90) + noise(t, 690, 355)*.38
+    crackle = noise(t, 3470, 1900) * (.37+.29*np.sin(TAU*(37*t+4*np.sin(13*t))))
+    save("embers", (draft + crackle) * (1-np.exp(-39*t)) * np.exp(-3.7*t))
+    t = timebase(1.83)
+    sweep = np.sin(np.pi*t/1.83)**.85
+    ship = sum(tone(t, freq, 1.8)*amp for freq,amp in [(109,1), (110.3,.55), (218,.5), (336,.19)])
+    save("ferry", (ship * 2.2 + noise(t, 770, 460)*.22 + noise(t, 185, 92)*.26) * sweep)
+    rollers = np.sin(TAU*(4*t+1.22*t*t))**16
+    save("cable", sweep * (noise(t, 156, 37)*.4 + tone(t, 318+11*t,.75)
+         + (noise(t, 1280, 380)*.33 + np.sin(TAU*140*t))*rollers))
+    save("glider", sweep * (noise(t, 170, 92)*.64 + noise(t, 940, 279)*.24
+         + .26*np.sin(TAU*(247*t-43*t*t)) + .27*np.sin(TAU*(67*t+12*t*t))))
+
+
 def build():
     t = timebase(8)
     gust = np.sin(TAU * t / 8)
@@ -69,6 +102,7 @@ def build():
     save("step", (noise(t, 380, 205) * .6 + noise(t, 2600, 1340) * .25) * np.exp(-31*t)
          + tone(t, 144 - t*230, 25) + .49 * tone(t, 263, 31))
     save("tick", tone(t, 946, 70) + tone(t, 1305, 81) + noise(t, 3400, 800) * np.exp(-95*t))
+    transitions()
 
 
 if __name__ == "__main__":
